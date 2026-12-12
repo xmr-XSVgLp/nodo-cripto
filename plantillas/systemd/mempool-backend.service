@@ -1,0 +1,14 @@
+[Unit]
+Description=mempool backend
+Wants=bitcoind.service electrs.service
+After=bitcoind.service electrs.service
+
+[Service]
+Type=simple
+WorkingDirectory=${HOME_DIR}/mempool/backend
+ExecStart=/usr/bin/node --max-old-space-size=2048 dist/index.js
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target

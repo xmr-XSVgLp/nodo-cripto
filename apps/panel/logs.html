@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Logs · nodo</title>
+<style>
+  :root {
+    --bg: #0e1116; --panel: #161b22; --panel2: #1c222b; --line: #262d38;
+    --text: #e6e9ee; --muted: #8b94a3; --dim: #5d6675;
+    --ok: #3fb950; --warn: #d29922; --bad: #f85149; --info: #58a6ff;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #f4f6f8; --panel: #ffffff; --panel2: #f7f9fb; --line: #e1e5ea; --text: #1b1f24; --muted: #5f6b7a; --dim: #8a95a3; --warn: #9a6700; --bad: #cf222e; }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 14px; padding: 18px 24px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0; font-weight: 600; letter-spacing: .2px; }
+  header .spacer { flex: 1; }
+  .nav { display: flex; gap: 4px; margin-left: 8px; }
+  .nav a { color: var(--muted); text-decoration: none; font-size: 13px; padding: 4px 10px; border-radius: 6px; border: 1px solid transparent; }
+  .nav a:hover { color: var(--text); background: var(--panel2); }
+  .nav a.on { color: var(--text); background: var(--panel); border-color: var(--line); font-weight: 600; }
+  .updated { color: var(--muted); font-size: 12.5px; }
+
+  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 24px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .bar label { color: var(--muted); font-size: 12.5px; display: inline-flex; align-items: center; gap: 6px; }
+  select, input[type=search], button {
+    font: inherit; font-size: 13px; color: var(--text); background: var(--panel2); border: 1px solid var(--line);
+    border-radius: 6px; padding: 5px 9px;
+  }
+  input[type=search] { width: 240px; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  button.on { border-color: var(--info); color: var(--info); }
+  .counts { display: inline-flex; gap: 8px; font-size: 12.5px; color: var(--muted); }
+  .counts b { font-weight: 600; }
+  .c-err { color: var(--bad); } .c-warn { color: var(--warn); }
+
+  #wrap { flex: 1; overflow: auto; padding: 6px 0 24px; }
+  #log { font: 12.5px/1.55 var(--mono); }
+  .row { display: grid; grid-template-columns: 150px 130px 1fr; gap: 12px; padding: 1px 24px; border-left: 3px solid transparent; }
+  .row:hover { background: var(--panel2); }
+  .row .t { color: var(--dim); white-space: nowrap; }
+  .row .s { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .m { white-space: pre-wrap; word-break: break-word; }
+  .row.warn { border-left-color: var(--warn); } .row.warn .m { color: var(--warn); }
+  .row.error { border-left-color: var(--bad); background: color-mix(in srgb, var(--bad) 7%, transparent); } .row.error .m { color: var(--bad); }
+  .day { padding: 10px 24px 4px; color: var(--muted); font: 600 12px system-ui, sans-serif; text-transform: uppercase; letter-spacing: .5px; }
+  mark { background: color-mix(in srgb, var(--info) 35%, transparent); color: inherit; border-radius: 2px; }
+  .empty, .error-box { padding: 40px 24px; color: var(--muted); text-align: center; }
+  .error-box { color: var(--bad); }
+  #jump { position: fixed; right: 24px; bottom: 20px; display: none; box-shadow: 0 4px 16px rgba(0,0,0,.3); }
+  @media (max-width: 760px) {
+    .row { grid-template-columns: 1fr; gap: 0; padding: 4px 14px; }
+    .row .t, .row .s { font-size: 11.5px; }
+    input[type=search] { width: 100%; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Panel de nodos</h1>
+  <nav class="nav"><a href="./">Estado</a><a href="precios">Precios</a><a href="logs" class="on">Logs</a><a href="/" title="Explorador de Bitcoin (mempool)">Mempool ↗</a><a data-xmr-port="8081" href="#" hidden title="Explorador de bloques de Monero">Explorador XMR ↗</a></nav>
+  <span class="spacer"></span>
+  <span class="updated" id="updated"></span>
+</header>
+
+<div class="bar">
+  <label>Fuente <select id="src"><option value="all">Todos</option></select></label>
+  <label>Líneas <select id="lines">
+    <option>200</option><option selected>500</option><option>1000</option><option>2000</option><option>5000</option>
+  </select></label>
+  <label>Nivel <select id="level">
+    <option value="all">Todo</option><option value="warn">Avisos y errores</option><option value="error">Solo errores</option>
+  </select></label>
+  <input type="search" id="q" placeholder="Filtrar texto…" autocomplete="off">
+  <button id="live" class="on" title="Recargar cada 5 segundos">● En directo</button>
+  <button id="dl" title="Descargar lo que se ve como .txt">Descargar</button>
+  <span class="spacer" style="flex:1"></span>
+  <span class="counts" id="counts"></span>
+</div>
+
+<div id="wrap"><div id="log"><div class="empty">Cargando…</div></div></div>
+<button id="jump">↓ Ir al final</button>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const COLORS = {
+  bitcoind: '#f7931a', electrs: '#58a6ff', 'electrs-ssl': '#79c0ff', 'mempool-backend': '#a371f7', 'mempool-frontend': '#d2a8ff',
+  monerod: '#ff6600', 'monero-rpc-auth': '#ff9b5c', 'tor-nodo': '#b083f0', 'i2pd-nodo': '#3fb950', panel: '#8b94a3', 'xmr-explorer': '#ffb37a', 'xmr-explorer-ssl': '#ffc999',
+};
+const params = new URLSearchParams(location.search);
+if (params.get('src')) $('src').value = params.get('src');
+let entries = [], labels = {}, live = true, sourcesLoaded = false, last = 0, timer = null, loading = false;
+
+const fmtTime = (ts) => new Date(ts).toLocaleTimeString('es-ES', { hour12: false }) + '.' + String(ts % 1000).padStart(3, '0');
+const fmtDay = (ts) => new Date(ts).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+
+function filtered() {
+  const lv = $('level').value, q = $('q').value.trim().toLowerCase();
+  return entries.filter((e) =>
+    (lv === 'all' || (lv === 'warn' ? e.level !== 'info' : e.level === 'error')) &&
+    (!q || e.msg.toLowerCase().includes(q) || e.src.toLowerCase().includes(q)));
+}
+function hl(text, q) {
+  if (!q) return esc(text);
+  const lower = text.toLowerCase(); let out = '', i = 0, j;
+  while ((j = lower.indexOf(q, i)) !== -1) { out += esc(text.slice(i, j)) + '<mark>' + esc(text.slice(j, j + q.length)) + '</mark>'; i = j + q.length; }
+  return out + esc(text.slice(i));
+}
+function atBottom() { const w = $('wrap'); return w.scrollHeight - w.scrollTop - w.clientHeight < 40; }
+
+function render() {
+  const wrap = $('wrap'), stick = atBottom();
+  const list = filtered(), q = $('q').value.trim().toLowerCase();
+  const nErr = entries.filter((e) => e.level === 'error').length, nWarn = entries.filter((e) => e.level === 'warn').length;
+  $('counts').innerHTML = `<span><b>${list.length}</b> de ${entries.length} líneas</span>` +
+    `<span class="c-warn"><b>${nWarn}</b> avisos</span><span class="c-err"><b>${nErr}</b> errores</span>`;
+  if (!list.length) { $('log').innerHTML = `<div class="empty">${entries.length ? 'Ninguna línea coincide con el filtro.' : 'No hay líneas.'}</div>`; return; }
+  let html = '', day = '';
+  for (const e of list) {
+    const d = e.ts ? fmtDay(e.ts) : '';
+    if (d !== day) { day = d; html += `<div class="day">${esc(d)}</div>`; }
+    const c = COLORS[e.src] || 'var(--muted)';
+    html += `<div class="row ${e.level}"><span class="t">${e.ts ? fmtTime(e.ts) : ''}</span>` +
+      `<span class="s" style="color:${c}" title="${esc(labels[e.src] || e.src)}">${esc(e.src)}</span>` +
+      `<span class="m">${hl(e.msg, q)}</span></div>`;
+  }
+  $('log').innerHTML = html;
+  if (stick || !last) wrap.scrollTop = wrap.scrollHeight;
+}
+
+async function load() {
+  if (loading) return; loading = true;
+  try {
+    const r = await fetch(`api/logs?src=${encodeURIComponent($('src').value)}&lines=${$('lines').value}`, { cache: 'no-store' });
+    const j = await r.json();
+    if (!sourcesLoaded && j.sources) {
+      const cur = $('src').value;
+      $('src').innerHTML = j.sources.map((s) => `<option value="${esc(s.id)}">${esc(s.label)}</option>`).join('');
+      $('src').value = j.sources.some((s) => s.id === cur) ? cur : 'all';
+      for (const s of j.sources) labels[s.id] = s.label;
+      sourcesLoaded = true;
+    }
+    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+    entries = j.entries || [];
+    render();
+    last = Date.now();
+  } catch (e) {
+    $('log').innerHTML = `<div class="error-box">No se pudieron cargar los logs: ${esc(e.message)}</div>`;
+  } finally { loading = false; }
+}
+
+function schedule() { clearInterval(timer); if (live) timer = setInterval(load, 5000); }
+function reload() {
+  const u = new URL(location.href); u.searchParams.set('src', $('src').value); history.replaceState(null, '', u);
+  last = 0; load();
+}
+$('src').addEventListener('change', reload);
+$('lines').addEventListener('change', reload);
+$('level').addEventListener('change', render);
+let qt; $('q').addEventListener('input', () => { clearTimeout(qt); qt = setTimeout(render, 150); });
+$('live').addEventListener('click', () => {
+  live = !live; $('live').classList.toggle('on', live); $('live').textContent = live ? '● En directo' : '❚❚ En pausa';
+  schedule(); if (live) load();
+});
+$('dl').addEventListener('click', () => {
+  const txt = filtered().map((e) => `${e.ts ? new Date(e.ts).toISOString() : ''}  ${e.src}  ${e.level.toUpperCase()}  ${e.msg}`).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([txt + '\n'], { type: 'text/plain' }));
+  a.download = `logs-${$('src').value}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.txt`;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+$('wrap').addEventListener('scroll', () => { $('jump').style.display = atBottom() ? 'none' : 'block'; });
+$('jump').addEventListener('click', () => { $('wrap').scrollTop = $('wrap').scrollHeight; });
+setInterval(() => { if (last) $('updated').textContent = live ? `actualizado hace ${Math.max(0, Math.round((Date.now() - last) / 1000))} s` : 'en pausa'; }, 1000);
+load(); schedule();
+</script>
+<script>
+// Enlace al explorador de Monero (otro puerto del mismo nodo); solo se muestra si está instalado
+fetch('api/status', { cache: 'no-store' }).then((r) => r.json()).then((d) => {
+  const p = d && d.system && d.system.xmrExplorerPort; const a = document.querySelector('a[data-xmr-port]');
+  if (p && a) { a.href = `https://${location.hostname}:${p}/`; a.hidden = false; }
+}).catch(() => {});
+</script>
+</body>
+</html>

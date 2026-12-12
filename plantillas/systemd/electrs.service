@@ -1,0 +1,18 @@
+[Unit]
+Description=electrs (servidor Electrum)
+RequiresMountsFor=${DATA_DIR}
+Wants=bitcoind.service
+After=bitcoind.service
+
+[Service]
+Type=simple
+WorkingDirectory=${HOME_DIR}/electrs
+ExecStart=${HOME_DIR}/electrs/target/release/electrs --log-filters INFO
+Restart=on-failure
+RestartSec=30
+LimitNOFILE=65536
+TimeoutStopSec=300
+KillSignal=SIGINT
+
+[Install]
+WantedBy=default.target

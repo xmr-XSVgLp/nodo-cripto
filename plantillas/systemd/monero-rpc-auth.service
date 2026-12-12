@@ -1,0 +1,14 @@
+[Unit]
+Description=RPC completo de Monero en la red local (${LAN_IP}:18081 y :18089 -> 127.0.0.1:18081)
+After=monerod.service network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/node ${HOME_DIR}/monero-rpc-auth/proxy.js
+Environment=LISTEN_HOST=${LAN_IP} LISTEN_PORTS=18081,18089
+Environment=ALLOW_IPS=${ALLOW_IPS}
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

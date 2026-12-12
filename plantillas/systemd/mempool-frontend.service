@@ -1,0 +1,16 @@
+[Unit]
+Description=mempool web (HTTPS 443/8443, HTTP 80 -> HTTPS; HTTP 8080 solo local para Tor) y acceso al panel
+Wants=mempool-backend.service
+After=mempool-backend.service
+
+[Service]
+Type=simple
+WorkingDirectory=${HOME_DIR}/mempool
+ExecStart=/usr/bin/node ${HOME_DIR}/mempool/serve-frontend.js
+Environment=PORT=8080 HOST=127.0.0.1 PANEL_PORT=8090
+Environment=HTTPS_PORTS=443,8443 HTTP_REDIRECT_PORTS=80 TLS_CERT=${HOME_DIR}/.electrs-ssl/cert.pem TLS_KEY=${HOME_DIR}/.electrs-ssl/key.pem
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

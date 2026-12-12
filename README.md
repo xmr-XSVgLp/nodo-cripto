@@ -1,0 +1,222 @@
+# nodo-cripto
+
+Instala en **Debian 13** un nodo propio de **Bitcoin** y **Monero** que sale a internet **solo por Tor e I2P**, con exploradores de bloques y un panel de estado. Todo funciona como **servicios de usuario de systemd**, sin root, y arranca solo al encender la máquina.
+
+| Componente | Para qué |
+|---|---|
+| **Bitcoin Core** (`bitcoind`) | Nodo completo de Bitcoin, solo por Tor y con envío privado de transacciones |
+| **electrs** | Servidor Electrum para Electrum, Sparrow, Trezor Suite… (50001 sin cifrar, 50002 con SSL) |
+| **mempool** | Explorador de bloques de Bitcoin (web HTTPS en el 443) |
+| **Monero** (`monerod`) | Nodo Monero: P2P por Tor, transacciones y entradas solo por Tor e I2P |
+| **Explorador de Monero** | [onion-monero-blockchain-explorer](https://github.com/moneroexamples/onion-monero-blockchain-explorer), un "mempool de Monero" (HTTPS en el 8081) |
+| **Proxy RPC de Monero** | RPC completo de Monero en la red local (18081 / 18089): sin contraseña desde las redes que elijas y con contraseña desde el resto |
+| **Tor** e **I2P** (`i2pd`) | Instancias propias del usuario, con direcciones `.onion` para electrs, mempool, Monero y el explorador |
+| **Panel de estado** | `https://<nodo>/panel`: estado de todo, nodos conectados, precios, logs y cómo conectar las carteras |
+
+Las descargas se comprueban antes de instalarlas:
+- **Bitcoin Core:** SHA-256, y además al menos 3 firmas de sus constructores (claves de `bitcoin-core/guix.sigs`).
+- **Monero:** `hashes.txt`, firmado por binaryFate (se comprueba la huella de su clave).
+- **i2pd:** SHA-256 fijo en `nodo.conf`.
+- **electrs, mempool y el explorador:** se compilan desde el código fuente, en la versión (etiqueta de git) indicada.
+
+**Las contraseñas no están en el repositorio:** se generan en cada instalación (`~/.nodo-secretos`, `~/.monero-rpc-login`).
+
+---
+
+## Requisitos
+
+- **Debian 13 (trixie)**, recién instalado, con un **usuario normal que pueda usar `sudo`**. Puede ser una VM de Proxmox.
+- **RAM:** 12 GB o más. 16 GB van holgados.
+- **CPU:** 4 núcleos o más. Compilar todo tarda de 1 a 3 horas.
+- **Disco para las cadenas:** unos **1,1 TB** hoy, que van creciendo. Pon **2 TB** o más.
+  - Bitcoin: unos 850 GB de bloques, más 40 GB de chainstate e índices.
+  - electrs: unos 60 GB.
+  - Monero podado: unos 110 GB (unos 250 GB sin podar).
+- **Disco del sistema:** 64 GB o más. El código y lo compilado ocupan unos 25 GB.
+- Si la red tiene **AdGuard / Pi-hole**, no deben bloquear los dominios de descarga. El script los comprueba al empezar y te dice cuáles fallan.
+
+### SSD o HDD
+Lo ideal es que todo esté en **SSD**. Si el disco grande es un **HDD** (por ejemplo USB):
+- Pon en él solo los bloques de Bitcoin, con `BITCOIN_BLOCKSDIR` en `nodo.conf`.
+- Deja `DATA_DIR` (chainstate, electrs y Monero) en un SSD.
+
+Con el chainstate de Bitcoin o la base de Monero en un HDD, la primera sincronización puede tardar **semanas** en vez de días.
+
+---
+
+## Preparar el disco de las cadenas
+
+**En Proxmox**, pasa el disco a la VM por su id. Así sigue siendo el mismo disco aunque cambie el orden de los USB:
+```bash
+ls -l /dev/disk/by-id/ | grep -v part
+```
+```bash
+qm set <VMID> -scsi1 /dev/disk/by-id/<id-del-disco>,backup=0
+```
+`backup=0` hace que las copias de seguridad de Proxmox no intenten copiar las cadenas.
+
+**En la VM**, dale formato y móntalo. Esto **borra el disco**: comprueba antes con `lsblk` que `/dev/sdb` es el correcto.
+```bash
+lsblk -o NAME,SIZE,MODEL,SERIAL
+```
+```bash
+sudo mkfs.ext4 -L blockchain /dev/sdb
+```
+```bash
+sudo mkdir -p /mnt/Blockchain
+```
+```bash
+echo 'LABEL=blockchain /mnt/Blockchain ext4 defaults,noatime,nofail 0 2' | sudo tee -a /etc/fstab
+```
+```bash
+sudo systemctl daemon-reload && sudo mount /mnt/Blockchain && sudo chown "$USER": /mnt/Blockchain
+```
+
+---
+
+## Instalación
+
+```bash
+sudo apt install -y git
+```
+```bash
+git clone https://github.com/<tu-usuario>/nodo-cripto.git ~/nodo-cripto && cd ~/nodo-cripto
+```
+```bash
+cp nodo.conf.example nodo.conf
+```
+```bash
+nano nodo.conf
+```
+Revisa al menos `DATA_DIR`, `NODE_NAME` (el nombre DNS del nodo en tu red) y `ALLOW_IPS`. Luego:
+```bash
+./install.sh
+```
+
+Se ejecuta **con tu usuario, no como root**, desde una sesión SSH o desde la consola. Pide la contraseña de `sudo` al principio, para los paquetes y la base de datos.
+
+Puedes **repetirlo** cuando quieras:
+- Lo que ya está hecho se salta.
+- Si una configuración cambia, se guarda antes una copia `.bak-FECHA` y se reinicia solo ese servicio.
+
+También se puede ejecutar un paso suelto:
+```bash
+./install.sh --lista
+```
+```bash
+./install.sh panel
+```
+
+Pasos, en orden: `sistema ssl tor i2p bitcoin electrs mempool monero rpcproxy explorador panel resumen`.
+
+### Cuánto tarda
+
+| Qué | Tiempo aproximado |
+|---|---|
+| Instalar y compilar todo | 1–3 h (Monero y la web de mempool son lo más lento) |
+| Sincronizar Bitcoin solo por Tor | **varios días** (más rápido con `BITCOIN_TOR_ONLY=0` mientras sincroniza) |
+| Indexar electrs (después de Bitcoin) | 6–24 h |
+| Sincronizar Monero | 1–3 días |
+
+Mientras sincronizan, los exploradores y las carteras no van a funcionar del todo: es normal. Para ver cómo va:
+```bash
+./estado.sh
+```
+
+Para ir más rápido la primera vez, puedes poner `BITCOIN_TOR_ONLY=0` y `BITCOIN_DBCACHE=4096` en `nodo.conf`. Cuando Bitcoin esté al día, vuelve a `BITCOIN_TOR_ONLY=1` y `BITCOIN_DBCACHE=2048` y ejecuta `./install.sh bitcoin`.
+
+---
+
+## Cómo conectarse
+
+Al terminar, `./install.sh` muestra un resumen con todas las direcciones. Siempre puedes volver a verlo con `./install.sh resumen`.
+
+| Uso | Dirección |
+|---|---|
+| Panel de estado | `https://<NODE_NAME>/panel` |
+| Explorador de Bitcoin | `https://<NODE_NAME>` |
+| Explorador de Monero | `https://<NODE_NAME>:8081` |
+| Electrum / Sparrow / Trezor Suite | `<NODE_NAME>:50002:s` (SSL) o `<NODE_NAME>:50001:t` |
+| Carteras Monero | `<NODE_NAME>:18089` (o `:18081`) |
+| Desde fuera de casa | las direcciones `.onion` del resumen y del panel |
+
+El certificado es **autofirmado**: la primera vez el navegador y las carteras avisan. Comprueba que la huella SHA-256 coincide con la del resumen o la del panel.
+
+### Puertos abiertos en la red local
+
+| Puerto | Qué |
+|---|---|
+| 80, 443, 8443 | Web de mempool y panel (80 redirige a HTTPS) |
+| 8081 | Explorador de Monero (HTTPS) |
+| 50001, 50002 | electrs (sin cifrar / SSL) |
+| 18081, 18089 | RPC de Monero (proxy con contraseña fuera de `ALLOW_IPS`) |
+
+Todo lo demás (RPC de Bitcoin, P2P, Tor, I2P, base de datos) escucha solo en `127.0.0.1`. **No abras ningún puerto a internet en el router**: desde fuera se entra por Tor.
+
+---
+
+## Dónde está cada cosa
+
+| Qué | Ruta |
+|---|---|
+| Configuración del instalador | `~/nodo-cripto/nodo.conf` |
+| Contraseñas generadas | `~/.nodo-secretos` (RPC de Bitcoin, MariaDB) y `~/.monero-rpc-login` |
+| Bitcoin | `DATA_DIR/Bitcoin/` (`bitcoin.conf`, `debug.log`), binarios en `~/.local/bin/` |
+| electrs | `~/electrs/` (`electrs.toml`), base en `DATA_DIR/electrs-db/` |
+| mempool | `~/mempool/` (`backend/mempool-config.json`, `serve-frontend.js`), base MariaDB `mempool` |
+| Monero | `DATA_DIR/Monero/` (`bitmonero.conf`, `lmdb/`, `bitmonero.log`), `~/.local/bin/monerod` |
+| Explorador de Monero | `~/onion-monero-blockchain-explorer/build/xmrblocks` (compilado con `~/monero-src`) |
+| Tor | `~/.tor-nodo/` (`torrc`, claves de las `.onion` en `hs-*`) |
+| I2P | `~/.i2pd/` (`i2pd.conf`, `tunnels.conf`, claves) |
+| Certificado | `~/.electrs-ssl/` (`cert.pem`, `key.pem`, `server.pem`) |
+| Panel | `~/panel/` |
+| Servicios | `~/.config/systemd/user/*.service` |
+
+**Guarda una copia** de `~/.tor-nodo/hs-*` y `~/.i2pd/*.dat` si quieres conservar las mismas direcciones `.onion` e I2P al reinstalar. Sin ellas, se crean direcciones nuevas.
+
+## Comandos útiles
+
+Estado de todos los servicios:
+```bash
+systemctl --user status bitcoind electrs mempool-backend monerod xmr-explorer tor-nodo i2pd-nodo panel --no-pager
+```
+Logs de un servicio en directo:
+```bash
+journalctl --user -u monerod -f
+```
+Log de Bitcoin Core:
+```bash
+tail -f /mnt/Blockchain/Bitcoin/debug.log
+```
+Reiniciar un servicio:
+```bash
+systemctl --user restart electrs
+```
+Para parar todo, para `bitcoind` el último y déjale tiempo: puede tardar varios minutos en cerrar.
+
+## Actualizar
+
+Cambia la versión en `nodo.conf` (`BITCOIN_VERSION`, `MONERO_VERSION`, `ELECTRS_VERSION`, `MEMPOOL_VERSION`, `I2PD_VERSION` + `I2PD_DEB_SHA256`) y ejecuta el paso correspondiente:
+
+| Qué actualizas | Paso |
+|---|---|
+| Bitcoin Core | `./install.sh bitcoin` |
+| Monero | `./install.sh monero` (el explorador va aparte: `XMR_EXPLORER_COMMIT` y `XMR_EXPLORER_MONERO_SRC`) |
+| electrs | `./install.sh electrs` |
+| mempool | `./install.sh mempool` |
+| I2P | `./install.sh i2p` |
+
+## Problemas típicos
+
+| Síntoma | Qué mirar |
+|---|---|
+| "Tu DNS bloquea: …" | Permite esos dominios en AdGuard / Pi-hole, o pon otro DNS en la VM, y repite. |
+| Bitcoin sin conexiones | Recién arrancado, Tor tarda unos minutos. `systemctl --user status tor-nodo`. |
+| El panel o la web no cargan desde otro equipo | Firewall entre redes (OPNsense, etc.): permite los puertos de la tabla de arriba hacia la IP del nodo. |
+| `monero-rpc-auth` no arranca | Escucha en `LAN_IP`: si la IP de la VM cambia, ejecuta `./install.sh ssl rpcproxy`. |
+| Falla al compilar la web de mempool | Suele ser por falta de RAM: baja `JOBS` o da más memoria a la VM. |
+| El explorador de Monero da error en transacciones antiguas | Con `MONERO_PRUNE=1` faltan datos de las transacciones antiguas. Para tenerlas todas, hay que resincronizar sin podar. |
+
+## Licencia
+
+Los scripts de este repositorio son MIT. Cada programa que instala tiene su propia licencia: Bitcoin Core (MIT), electrs (MIT), mempool (AGPL-3.0), Monero (BSD-3), onion-monero-blockchain-explorer (BSD-3), Tor (BSD-3), i2pd (BSD-3).

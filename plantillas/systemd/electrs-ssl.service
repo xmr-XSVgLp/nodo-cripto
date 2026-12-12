@@ -1,0 +1,13 @@
+[Unit]
+Description=electrs SSL (puerto 50002 -> electrs 127.0.0.1:50001)
+Wants=electrs.service
+After=electrs.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/socat OPENSSL-LISTEN:50002,reuseaddr,fork,cert=${HOME_DIR}/.electrs-ssl/server.pem,verify=0 TCP:127.0.0.1:50001
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

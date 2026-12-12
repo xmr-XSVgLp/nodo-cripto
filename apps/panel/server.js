@@ -1,0 +1,533 @@
+// Panel de estado de los nodos (Bitcoin, electrs, mempool, Monero, Tor, I2P).
+// Solo lectura: recoge el estado cada pocos segundos y lo sirve en /api/status.
+// Escucha en 127.0.0.1:8090; desde la red se entra por https://<nodo>/panel (lo reenvía serve-frontend.js).
+const http = require('http');
+const net = require('net');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFile } = require('child_process');
+
+const PORT = parseInt(process.env.PANEL_PORT || '8090', 10);
+const HOST = process.env.PANEL_HOST || '127.0.0.1';
+const INTERVAL_MS = 10000;
+const HOME = os.homedir();
+const BITCOIN_CLI = path.join(HOME, '.local/bin/bitcoin-cli');
+const DATA_DIR = process.env.DATA_DIR || '/mnt/Blockchain';
+const BTC_DATADIR = process.env.BTC_DATADIR || path.join(DATA_DIR, 'Bitcoin');
+const NODE_NAME = process.env.NODE_NAME || '';
+const ALLOW_IPS = process.env.ALLOW_IPS || '';
+const XMR_EXPLORER_PORT = parseInt(process.env.XMR_EXPLORER_PORT || '8081', 10);
+const SERVICES = [
+  ['bitcoind', 'Bitcoin Core'], ['electrs', 'electrs'], ['electrs-ssl', 'electrs SSL'],
+  ['mempool-backend', 'mempool backend'], ['mempool-frontend', 'mempool web'],
+  ['monerod', 'Monero'], ['monero-rpc-auth', 'Monero RPC (contraseña)'], ['xmr-explorer', 'Explorador Monero'], ['xmr-explorer-ssl', 'Explorador Monero SSL'],
+  ['tor-nodo', 'Tor'], ['i2pd-nodo', 'I2P'], ['panel', 'Panel'],
+].filter(([u]) => u === 'panel' || fs.existsSync(path.join(HOME, '.config/systemd/user', `${u}.service`)));
+
+// ---------- utilidades ----------
+function run(cmd, args, timeout = 8000) {
+  return new Promise((resolve, reject) => {
+    execFile(cmd, args, { timeout, maxBuffer: 32 * 1024 * 1024 }, (err, stdout, stderr) => {
+      if (err) return reject(new Error((stderr || err.message).toString().trim().split('\n')[0]));
+      resolve(stdout.toString());
+    });
+  });
+}
+const btc = async (method, ...params) => JSON.parse(await run(BITCOIN_CLI, [`-datadir=${BTC_DATADIR}`, method, ...params]));
+
+const RPC_AGENT = new http.Agent({ keepAlive: true, maxSockets: 1 });
+// Petición HTTP que devuelve JSON. Con `auth` ("usuario:contraseña") responde a un reto Digest (RPC de monerod).
+function httpJson(url, { method = 'GET', body = null, timeout = 6000, auth = null } = {}, authHeader = null) {
+  return new Promise((resolve, reject) => {
+    const payload = body ? JSON.stringify(body) : null;
+    const headers = payload ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } : {};
+    if (authHeader) headers.Authorization = authHeader;
+    const req = http.request(url, { method, timeout, headers, agent: auth ? RPC_AGENT : undefined }, (res) => {
+      let data = '';
+      res.on('data', (c) => (data += c));
+      res.on('end', () => {
+        if (res.statusCode === 401 && auth && !authHeader) {
+          const challenges = [];
+          for (let i = 0; i < res.rawHeaders.length; i += 2) if (/^www-authenticate$/i.test(res.rawHeaders[i])) challenges.push(res.rawHeaders[i + 1]);
+          const ch = challenges.find((c) => /^Digest/i.test(c) && !/MD5-sess/i.test(c)) || challenges.find((c) => /^Digest/i.test(c));
+          if (!ch) return reject(new Error('HTTP 401'));
+          return httpJson(url, { method, body, timeout, auth }, digestHeader(ch, auth, method, new URL(url).pathname)).then(resolve, reject);
+        }
+        if (res.statusCode >= 400) return reject(new Error(`HTTP ${res.statusCode}`));
+        try { resolve(JSON.parse(data)); } catch { resolve(data); }
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('sin respuesta')));
+    req.on('error', reject);
+    if (payload) req.write(payload);
+    req.end();
+  });
+}
+
+function digestHeader(challenge, auth, method, uri) {
+  const crypto = require('crypto');
+  const md5 = (x) => crypto.createHash('md5').update(x).digest('hex');
+  const p = {};
+  challenge.replace(/^Digest\s+/i, '').replace(/(\w+)=("([^"]*)"|[^,]*)/g, (_, k, v, q) => { p[k.toLowerCase()] = q !== undefined ? q : v; });
+  const i = auth.indexOf(':'); const user = auth.slice(0, i), pass = auth.slice(i + 1);
+  const cnonce = crypto.randomBytes(8).toString('hex'), nc = '00000001';
+  let ha1 = md5(`${user}:${p.realm}:${pass}`);
+  if (/MD5-sess/i.test(p.algorithm || '')) ha1 = md5(`${ha1}:${p.nonce}:${cnonce}`);
+  const ha2 = md5(`${method}:${uri}`);
+  const qop = (p.qop || '').split(',').map((x) => x.trim()).includes('auth') ? 'auth' : null;
+  const response = qop ? md5(`${ha1}:${p.nonce}:${nc}:${cnonce}:${qop}:${ha2}`) : md5(`${ha1}:${p.nonce}:${ha2}`);
+  let h = `Digest username="${user}", realm="${p.realm}", nonce="${p.nonce}", uri="${uri}"`;
+  if (qop) h += `, cnonce="${cnonce}", nc=${nc}, qop=${qop}`;
+  h += `, response="${response}"`;
+  if (p.opaque) h += `, opaque="${p.opaque}"`;
+  if (p.algorithm) h += `, algorithm=${p.algorithm}`;
+  return h;
+}
+
+// Usuario y contraseña del RPC completo de monerod (fichero privado, nunca se envía al navegador)
+const MONERO_AUTH = (() => { try { return fs.readFileSync(path.join(HOME, '.monero-rpc-login'), 'utf8').trim(); } catch { return null; } })();
+
+function electrumCall(method, params = [], timeout = 6000) {
+  return new Promise((resolve, reject) => {
+    const s = net.connect(50001, '127.0.0.1');
+    let buf = '';
+    const t = setTimeout(() => { s.destroy(); reject(new Error('sin respuesta')); }, timeout);
+    s.on('connect', () => s.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) + '\n'));
+    s.on('data', (d) => {
+      buf += d;
+      const i = buf.indexOf('\n');
+      if (i >= 0) { clearTimeout(t); s.end(); try { resolve(JSON.parse(buf.slice(0, i)).result); } catch (e) { reject(e); } }
+    });
+    s.on('error', (e) => { clearTimeout(t); reject(e); });
+  });
+}
+
+const readText = (f) => { try { return fs.readFileSync(f, 'utf8').trim(); } catch { return null; } };
+const safe = async (fn) => { try { return await fn(); } catch (e) { return { error: e.message }; } };
+const countBy = (arr, key) => arr.reduce((acc, x) => { const k = key(x); acc[k] = (acc[k] || 0) + 1; return acc; }, {});
+
+
+// ---------- GeoIP local (base de datos del paquete tor-geoipdb; no se consulta nada en internet) ----------
+const GEOIP4 = '/usr/share/tor/geoip', GEOIP6 = '/usr/share/tor/geoip6';
+let geo4 = null, geo6 = null;
+function loadGeo4() {
+  const lines = fs.readFileSync(GEOIP4, 'utf8').split('\n').filter((l) => l && l[0] !== '#');
+  const lo = new Float64Array(lines.length), hi = new Float64Array(lines.length), cc = new Array(lines.length);
+  lines.forEach((l, i) => { const [a, b, c] = l.split(','); lo[i] = +a; hi[i] = +b; cc[i] = c; });
+  return { lo, hi, cc };
+}
+const ip6big = (s) => {
+  let [h, t] = s.split('::'); const hp = h ? h.split(':') : [], tp = t !== undefined ? (t ? t.split(':') : []) : [];
+  const parts = t !== undefined ? [...hp, ...Array(8 - hp.length - tp.length).fill('0'), ...tp] : hp;
+  return parts.reduce((acc, x) => (acc << 16n) + BigInt(parseInt(x || '0', 16)), 0n);
+};
+function loadGeo6() {
+  const lines = fs.readFileSync(GEOIP6, 'utf8').split('\n').filter((l) => l && l[0] !== '#');
+  const lo = [], hi = [], cc = [];
+  for (const l of lines) { const [a, b, c] = l.split(','); lo.push(ip6big(a)); hi.push(ip6big(b)); cc.push(c); }
+  return { lo, hi, cc };
+}
+function bsearch(db, v) {
+  let a = 0, b = db.lo.length - 1;
+  while (a <= b) { const m = (a + b) >> 1; if (v < db.lo[m]) b = m - 1; else if (v > db.hi[m]) a = m + 1; else return db.cc[m]; }
+  return null;
+}
+function country(ip) {
+  try {
+    if (!ip) return null;
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(ip)) {
+      if (!geo4) geo4 = loadGeo4();
+      const v = ip.split('.').reduce((acc, x) => acc * 256 + parseInt(x, 10), 0);
+      const c = bsearch(geo4, v); return c && c !== '??' ? c : null;
+    }
+    if (ip.includes(':')) {
+      if (!geo6) geo6 = loadGeo6();
+      const c = bsearch(geo6, ip6big(ip)); return c && c !== '??' ? c : null;
+    }
+  } catch { }
+  return null;
+}
+// "1.2.3.4:8333" / "[2001::1]:8333" / "xxx.onion:8333" -> { host, port }
+function splitAddr(a) {
+  const m = String(a).match(/^\[(.+)\]:(\d+)$/) || String(a).match(/^(.+):(\d+)$/);
+  return m ? { host: m[1], port: +m[2] } : { host: String(a), port: null };
+}
+
+// ---------- recogida de datos ----------
+async function services() {
+  const units = SERVICES.map(([u]) => `${u}.service`);
+  const out = await run('systemctl', ['--user', 'show', ...units, '-p', 'Id,ActiveState,SubState,ActiveEnterTimestampMonotonic,NRestarts,UnitFileState']);
+  const uptimeUs = os.uptime() * 1e6;
+  return out.trim().split(/\n\n+/).map((block) => {
+    const p = Object.fromEntries(block.split('\n').map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
+    const id = p.Id.replace(/\.service$/, '');
+    const since = parseInt(p.ActiveEnterTimestampMonotonic || '0', 10);
+    return {
+      id, name: (SERVICES.find(([u]) => u === id) || [])[1] || id,
+      active: p.ActiveState, sub: p.SubState, enabled: p.UnitFileState,
+      restarts: parseInt(p.NRestarts || '0', 10),
+      uptimeSec: p.ActiveState === 'active' && since ? Math.max(0, Math.round((uptimeUs - since) / 1e6)) : null,
+    };
+  });
+}
+
+async function bitcoin() {
+  const [chain, netinfo, peers, mempool] = await Promise.all([
+    btc('getblockchaininfo'), btc('getnetworkinfo'), btc('getpeerinfo'), btc('getmempoolinfo'),
+  ]);
+  const best = await btc('getblock', chain.bestblockhash, '1').catch(() => null);
+  return {
+    version: netinfo.subversion, blocks: chain.blocks, headers: chain.headers,
+    progress: chain.verificationprogress, ibd: chain.initialblockdownload,
+    sizeOnDisk: chain.size_on_disk, lastBlockTime: best ? best.time : chain.time,
+    peers: { total: peers.length, in: peers.filter((p) => p.inbound).length, out: peers.filter((p) => !p.inbound).length,
+      byNetwork: countBy(peers, (p) => p.network) },
+    onion: (netinfo.localaddresses || []).map((a) => `${a.address}:${a.port}`),
+    reachable: netinfo.networks.filter((n) => n.reachable).map((n) => n.name),
+    mempool: { txs: mempool.size, bytes: mempool.bytes, usage: mempool.usage, minFee: mempool.mempoolminfee },
+    warnings: netinfo.warnings,
+    list: peers.map((p) => {
+      const { host } = splitAddr(p.addr);
+      const hidden = p.inbound && (p.network === 'onion' || p.network === 'i2p') ;
+      return {
+        addr: hidden ? null : p.addr, network: p.network, inbound: p.inbound, type: p.connection_type,
+        client: (p.subver || '').replace(/^\/|\/$/g, ''), ping: p.pingtime ?? null,
+        since: p.conntime, recv: p.bytesrecv, sent: p.bytessent,
+        country: ['ipv4', 'ipv6'].includes(p.network) ? country(host) : null,
+      };
+    }),
+  };
+}
+
+async function electrs() {
+  const [tip, version] = await Promise.all([
+    electrumCall('blockchain.headers.subscribe'),
+    electrumCall('server.version', ['panel', '1.4']).catch(() => null),
+  ]);
+  return { height: tip.height, version: Array.isArray(version) ? version[0] : null };
+}
+
+async function mempoolApi() {
+  const [height, fees, mp] = await Promise.all([
+    httpJson('http://127.0.0.1:8999/api/v1/blocks/tip/height'),
+    httpJson('http://127.0.0.1:8999/api/v1/fees/recommended').catch(() => null),
+    httpJson('http://127.0.0.1:8999/api/v1/mempool').catch(() => null),
+  ]);
+  return { height: Number(height), fees, count: mp && mp.count, vsize: mp && mp.vsize };
+}
+
+async function monero() {
+  const info = await httpJson('http://127.0.0.1:18081/get_info', { timeout: 8000, auth: MONERO_AUTH });
+  const conns = await httpJson('http://127.0.0.1:18081/json_rpc',
+    { method: 'POST', body: { jsonrpc: '2.0', id: '0', method: 'get_connections' }, timeout: 8000, auth: MONERO_AUTH })
+    .then((r) => (r.result && r.result.connections) || []).catch(() => []);
+  const zone = { 1: 'clearnet vía Tor', 2: 'IPv6', 3: 'I2P', 4: 'Tor' };
+  return {
+    version: info.version, height: info.height, target: info.target_height,
+    synchronized: info.synchronized, busySyncing: info.busy_syncing,
+    txPool: info.tx_pool_size, dbSize: info.database_size, nettype: info.nettype,
+    out: info.outgoing_connections_count, in: info.incoming_connections_count,
+    byZone: countBy(conns, (c) => `${zone[c.address_type] || c.address_type} ${c.incoming ? 'entrante' : 'saliente'}`),
+    updateAvailable: info.update_available,
+    list: conns.map((c) => {
+      const net = { 1: 'ipv4', 2: 'ipv6', 3: 'i2p', 4: 'onion' }[c.address_type] || String(c.address_type);
+      const host = c.host || splitAddr(c.address).host;
+      return {
+        addr: c.address, network: net, inbound: c.incoming, height: c.height, since: Math.round(Date.now() / 1000) - (c.live_time || 0),
+        state: c.state, recv: c.recv_count, sent: c.send_count, pruned: !!c.pruning_seed,
+        viaTor: net === 'ipv4' || net === 'ipv6',
+        country: net === 'ipv4' || net === 'ipv6' ? country(host) : null,
+      };
+    }),
+  };
+}
+
+async function i2p() {
+  const html = await new Promise((resolve, reject) => {
+    const req = http.get('http://127.0.0.1:7070/', { timeout: 5000 }, (res) => {
+      let d = ''; res.on('data', (c) => (d += c)); res.on('end', () => resolve(d));
+    });
+    req.on('timeout', () => req.destroy(new Error('sin respuesta')));
+    req.on('error', reject);
+  });
+  const text = html.replace(/<br\s*\/?>/g, '\n').replace(/<[^>]*>/g, ' ').replace(/&#[0-9]+;/g, ' ');
+  const grab = (re) => { const m = text.match(re); return m ? m[1].trim() : null; };
+  return {
+    status: grab(/Network status:\s*([^\n]+)/),
+    tunnelSuccess: grab(/Tunnel creation success rate:\s*([0-9]+%)/),
+    routers: grab(/Routers:\s*([0-9]+)/),
+    clientTunnels: grab(/Client Tunnels:\s*([0-9]+)/),
+    transitTunnels: grab(/Transit Tunnels:\s*([0-9]+)/),
+    uptime: grab(/Uptime:\s*([^\n]+)/),
+    version: grab(/Version:\s*([0-9.]+)/),
+  };
+}
+
+function tor() {
+  const hs = (n) => readText(path.join(HOME, '.tor-nodo', n, 'hostname'));
+  return {
+    onions: { electrs: hs('hs-electrs') && `${hs('hs-electrs')}:50001`, mempool: hs('hs-mempool'), monero: hs('hs-monero') && `${hs('hs-monero')}:18084`, xmrExplorer: hs('hs-xmr-explorer') },
+  };
+}
+
+function system() {
+  const disk = (p) => { try { const s = fs.statfsSync(p); return { total: s.blocks * s.bsize, free: s.bavail * s.bsize }; } catch { return null; } };
+  let temp = null;
+  try {
+    for (const z of fs.readdirSync('/sys/class/thermal').filter((d) => d.startsWith('thermal_zone'))) {
+      const v = parseInt(readText(`/sys/class/thermal/${z}/temp`), 10);
+      if (v > 0) { temp = Math.max(temp || 0, v / 1000); }
+    }
+  } catch {}
+  const mem = readText('/proc/meminfo') || '';
+  const kb = (k) => { const m = mem.match(new RegExp(`^${k}:\\s+(\\d+)`, 'm')); return m ? parseInt(m[1], 10) * 1024 : null; };
+  return {
+    hostname: os.hostname(), uptimeSec: Math.round(os.uptime()), load: os.loadavg(), cpus: os.cpus().length,
+    mem: { total: kb('MemTotal'), available: kb('MemAvailable') },
+    swap: { total: kb('SwapTotal'), free: kb('SwapFree') },
+    disks: { blockchain: disk(DATA_DIR), system: disk('/') },
+    nodeName: NODE_NAME, allowIps: ALLOW_IPS, xmrExplorerPort: SERVICES.some(([u]) => u === 'xmr-explorer') ? XMR_EXPLORER_PORT : null,
+    temp,
+    lanIp: (() => { for (const l of Object.values(os.networkInterfaces())) for (const a of l || []) if (a.family === 'IPv4' && !a.internal) return a.address; return null; })(),
+  };
+}
+
+function certInfo() {
+  try {
+    const { X509Certificate } = require('crypto');
+    const c = new X509Certificate(fs.readFileSync(path.join(HOME, '.electrs-ssl/cert.pem')));
+    return { validTo: c.validTo, names: c.subjectAltName, sha256: c.fingerprint256 };
+  } catch { return null; }
+}
+
+
+// ---------- logs ----------
+// Fuentes: el journal de cada servicio de usuario y dos archivos (Bitcoin Core escribe en debug.log, no en el journal).
+const LOG_FILES = {
+  'bitcoind-debug': { label: 'Bitcoin Core (debug.log)', file: path.join(BTC_DATADIR, 'debug.log') },
+  'monerod-file': { label: 'Monero (bitmonero.log)', file: path.join(DATA_DIR, 'Monero/bitmonero.log') },
+};
+const LOG_SOURCES = [
+  { id: 'all', label: 'Todos' },
+  ...SERVICES.map(([u, l]) => ({ id: u, label: l })),
+  ...Object.entries(LOG_FILES).map(([id, f]) => ({ id, label: f.label })),
+];
+const ANSI = /\x1b\[[0-9;]*[A-Za-z]/g;
+// Por si algún programa escribe una contraseña o un token en el log: se oculta el valor.
+const REDACT = [
+  [/\b(rpc)?(password|passwd|pass|rpcauth|auth|token|secret|cookie|apikey|api_key)(\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s,;}\]]+)/gi, (m, a, k, sep) => `${a || ''}${k}${sep}<oculto>`],
+  [/(authorization:\s*)(digest|basic|bearer)\s+.*/gi, '$1<oculto>'],
+];
+const redact = (t) => REDACT.reduce((acc, [re, rep]) => acc.replace(re, rep), t);
+function levelOf(prio, msg) {
+  if (prio !== undefined && prio !== null && prio <= 3) return 'error';
+  if (prio === 4) return 'warn';
+  if (/\b(error|errors|fatal|failed|failure|crit(ical)?|panic|exception|denegado)\b|\bERR:|\tERROR\t/i.test(msg)) return 'error';
+  if (/\b(warn|warning|stale|timeout|timed out)\b|\tWARNING\t/i.test(msg)) return 'warn';
+  return 'info';
+}
+function clean(msg) { return redact(String(msg).replace(ANSI, '').replace(/\r/g, '')); }
+
+async function journalLogs(units, lines) {
+  const args = ['--user', '--no-pager', '-o', 'json', '-n', String(lines),
+    '--output-fields=MESSAGE,PRIORITY,_SYSTEMD_USER_UNIT,USER_UNIT,SYSLOG_IDENTIFIER'];
+  for (const u of units) args.push('-u', `${u}.service`);
+  const out = await run('journalctl', args, 15000);
+  const res = [];
+  for (const line of out.split('\n')) {
+    if (!line) continue;
+    let j; try { j = JSON.parse(line); } catch { continue; }
+    let msg = j.MESSAGE;
+    if (Array.isArray(msg)) msg = Buffer.from(msg).toString('utf8');
+    if (msg == null) continue;
+    const unit = String(j.USER_UNIT || j._SYSTEMD_USER_UNIT || j.SYSLOG_IDENTIFIER || '').replace(/\.service$/, '');
+    const prio = j.PRIORITY !== undefined ? parseInt(j.PRIORITY, 10) : null;
+    const text = clean(msg);
+    for (const t of text.split('\n')) if (t.trim()) res.push({ ts: Math.floor(Number(j.__REALTIME_TIMESTAMP) / 1000), src: unit, level: levelOf(prio, t), msg: t });
+  }
+  return res;
+}
+
+function tailFile(file, lines) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const size = fs.fstatSync(fd).size;
+    const want = Math.min(size, Math.max(64 * 1024, lines * 400), 8 * 1024 * 1024);
+    const buf = Buffer.alloc(want);
+    fs.readSync(fd, buf, 0, want, size - want);
+    const arr = buf.toString('utf8').split('\n');
+    if (want < size) arr.shift(); // primera línea cortada
+    return arr.filter((l) => l.trim()).slice(-lines);
+  } finally { fs.closeSync(fd); }
+}
+function fileLogs(id, lines) {
+  const src = id === 'bitcoind-debug' ? 'bitcoind' : 'monerod';
+  let lastTs = 0;
+  return tailFile(LOG_FILES[id].file, lines).map((raw) => {
+    let ts = null; let msg = raw; let prio = null;
+    let m = raw.match(/^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)\s(.*)$/); // debug.log
+    if (m) { ts = Date.parse(m[1]); msg = m[2]; }
+    m = raw.match(/^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d\.\d+)\t\[[^\]]*\]\t(\w+)\t\S+\t\S+\t(.*)$/); // bitmonero.log (UTC)
+    if (m) { ts = Date.parse(`${m[1]}T${m[2]}Z`); msg = m[4]; prio = { ERROR: 3, WARNING: 4 }[m[3]] ?? 6; }
+    if (ts === null || Number.isNaN(ts)) ts = lastTs; // líneas de continuación
+    lastTs = ts;
+    msg = clean(msg);
+    return { ts, src, level: levelOf(prio, msg), msg };
+  });
+}
+
+async function getLogs(src, lines) {
+  if (src === 'all') {
+    const [j, b] = await Promise.all([
+      journalLogs(SERVICES.map(([u]) => u), lines),
+      Promise.resolve().then(() => fileLogs('bitcoind-debug', lines)).catch(() => []),
+    ]);
+    return j.concat(b).sort((x, y) => x.ts - y.ts).slice(-lines);
+  }
+  if (LOG_FILES[src]) return fileLogs(src, lines);
+  if (SERVICES.some(([u]) => u === src)) return journalLogs([src], lines);
+  throw new Error('fuente desconocida');
+}
+
+
+// ---------- precios (CoinGecko, por Tor) ----------
+// Se piden por el SOCKS de tor-nodo (127.0.0.1:9050) para que CoinGecko no vea tu IP.
+// API pública gratuita sin clave, con límite por IP (y las salidas de Tor se comparten), así que se piden pocas cosas:
+//  - 1 petición cada PRICE_INTERVAL_MS: /coins/markets en EUR (BTC y XMR). XMR/BTC se calcula como XMR/EUR ÷ BTC/EUR.
+//  - 2 peticiones cada CHART_INTERVAL_MS: histórico de 7 días en EUR de BTC y de XMR (la gráfica XMR/BTC sale de dividirlos).
+// Si CoinGecko responde con error (p. ej. 429 por límite), se espera cada vez más (hasta 30 min) y se muestran los últimos datos.
+const PRICE_INTERVAL_MS = 5 * 60 * 1000;
+const CHART_INTERVAL_MS = 30 * 60 * 1000;
+const CG = 'https://api.coingecko.com/api/v3';
+let prices = { updatedAt: null, error: null, via: 'Tor (127.0.0.1:9050)' };
+let charts = { bitcoin: [], monero: [] }; let chartsAt = 0;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function cgGet(pathq) {
+  const out = await run('curl', ['-sS', '--fail', '--max-time', '45', '--socks5-hostname', '127.0.0.1:9050',
+    '-H', 'Accept: application/json', '-A', 'Mozilla/5.0', `${CG}${pathq}`], 50000);
+  return JSON.parse(out);
+}
+async function refreshCharts() {
+  const out = {};
+  for (const id of ['bitcoin', 'monero']) {
+    const j = await cgGet(`/coins/${id}/market_chart?vs_currency=eur&days=7`);
+    out[id] = (j.prices || []).filter((p) => Array.isArray(p) && isFinite(p[1]));
+    await sleep(3000);
+  }
+  charts = out; chartsAt = Date.now();
+}
+// Divide dos series (XMR/EUR ÷ BTC/EUR) emparejando cada punto con el de hora más cercana.
+function ratioSeries(num, den) {
+  if (!num.length || !den.length) return [];
+  let j = 0; const out = [];
+  for (const [t, v] of num) {
+    while (j + 1 < den.length && Math.abs(den[j + 1][0] - t) <= Math.abs(den[j][0] - t)) j++;
+    if (Math.abs(den[j][0] - t) < 2 * 3600e3 && den[j][1]) out.push([t, v / den[j][1]]);
+  }
+  return out;
+}
+function pairFrom(m, series) {
+  const r = {
+    price: m.current_price, change24h: m.price_change_percentage_24h_in_currency ?? m.price_change_percentage_24h,
+    change7d: m.price_change_percentage_7d_in_currency ?? null,
+    high24h: m.high_24h, low24h: m.low_24h, marketCap: m.market_cap, volume: m.total_volume,
+    ath: m.ath, athDate: m.ath_date, rank: m.market_cap_rank, lastUpdated: m.last_updated,
+  };
+  return withSeries(r, series);
+}
+function withSeries(r, series) {
+  r.sparkline = series.map((p) => p[1]); r.sparkTimes = series.map((p) => p[0]);
+  if (series.length > 1 && r.change7d == null) r.change7d = (r.price / series[0][1] - 1) * 100;
+  return r;
+}
+async function refreshPrices() {
+  if (Date.now() - chartsAt > CHART_INTERVAL_MS) {
+    try { await refreshCharts(); } catch (e) { console.error(`Gráficas: ${e.message}`); }
+    await sleep(3000);
+  }
+  const eur = await cgGet('/coins/markets?vs_currency=eur&ids=bitcoin,monero&price_change_percentage=24h,7d');
+  const b = Array.isArray(eur) && eur.find((x) => x.id === 'bitcoin');
+  const x = Array.isArray(eur) && eur.find((x) => x.id === 'monero');
+  if (!b || !x) throw new Error('respuesta incompleta de CoinGecko');
+  const btc_eur = pairFrom(b, charts.bitcoin || []);
+  const xmr_eur = pairFrom(x, charts.monero || []);
+  const ser = ratioSeries(charts.monero || [], charts.bitcoin || []);
+  const rel = (a, c) => (a == null || c == null ? null : ((1 + a / 100) / (1 + c / 100) - 1) * 100);
+  const xmr_btc = withSeries({
+    price: xmr_eur.price / btc_eur.price,
+    change24h: rel(xmr_eur.change24h, btc_eur.change24h),
+    change7d: rel(xmr_eur.change7d, btc_eur.change7d),
+    derived: true,
+  }, ser);
+  const day = ser.filter((p) => p[0] >= Date.now() - 24 * 3600e3).map((p) => p[1]).concat(xmr_btc.price);
+  xmr_btc.high24h = Math.max(...day); xmr_btc.low24h = Math.min(...day);
+  prices = { ...prices, btc_eur, xmr_eur, xmr_btc, updatedAt: Date.now(), chartsAt, error: null, errorAt: null };
+}
+let priceFails = 0;
+async function priceLoop() {
+  try { await refreshPrices(); priceFails = 0; } catch (e) {
+    priceFails++;
+    prices = { ...prices, error: `${e.message}`.slice(0, 200), errorAt: Date.now() };
+    console.error(`Precios: ${prices.error}`);
+  }
+  // sin fallos: cada 5 min; con fallos: 5, 10, 20, 30 min (respeta el límite de CoinGecko)
+  const wait = priceFails ? Math.min(PRICE_INTERVAL_MS * 2 ** (priceFails - 1), 30 * 60 * 1000) : PRICE_INTERVAL_MS;
+  prices.nextAt = Date.now() + wait;
+  setTimeout(priceLoop, wait);
+}
+priceLoop();
+
+// ---------- caché ----------
+let snapshot = { updatedAt: null };
+let busy = false;
+async function refresh() {
+  if (busy) return;
+  busy = true;
+  try {
+    const [svc, b, e, m, x, i] = await Promise.all([safe(services), safe(bitcoin), safe(electrs), safe(mempoolApi), safe(monero), safe(i2p)]);
+    snapshot = { updatedAt: Date.now(), services: svc, bitcoin: b, electrs: e, mempool: m, monero: x, i2p: i, tor: tor(), system: system(), cert: certInfo() };
+  } finally { busy = false; }
+}
+refresh();
+setInterval(refresh, INTERVAL_MS);
+
+// ---------- servidor web ----------
+const INDEX = path.join(__dirname, 'index.html');
+http.createServer((req, res) => {
+  const url = req.url.split('?')[0];
+  if (url === '/api/status') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify(snapshot));
+  }
+  if (url === '/api/logs') {
+    const q = new URL(req.url, 'http://x').searchParams;
+    const src = q.get('src') || 'all';
+    const lines = Math.min(Math.max(parseInt(q.get('lines') || '500', 10) || 500, 10), 5000);
+    getLogs(src, lines).then((entries) => {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({ src, lines, sources: LOG_SOURCES, entries, now: Date.now() }));
+    }, (e) => {
+      res.writeHead(src === 'all' || LOG_SOURCES.some((x) => x.id === src) ? 500 : 400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: e.message, sources: LOG_SOURCES }));
+    });
+    return;
+  }
+  if (url === '/api/prices') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify({ ...prices, intervalMs: PRICE_INTERVAL_MS, now: Date.now() }));
+  }
+  if (url === '/precios' || url === '/precios.html') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+    return fs.createReadStream(path.join(__dirname, 'precios.html')).pipe(res);
+  }
+  if (url === '/logs' || url === '/logs.html') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+    return fs.createReadStream(path.join(__dirname, 'logs.html')).pipe(res);
+  }
+  if (url === '/' || url === '/index.html') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+    return fs.createReadStream(INDEX).pipe(res);
+  }
+  res.writeHead(404); res.end('not found');
+}).listen(PORT, HOST, () => console.log(`panel en http://${HOST}:${PORT}`));

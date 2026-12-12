@@ -1,0 +1,16 @@
+[Unit]
+Description=Monero (monerod) solo por Tor e I2P
+After=tor-nodo.service i2pd-nodo.service
+Wants=tor-nodo.service i2pd-nodo.service
+RequiresMountsFor=${DATA_DIR}
+
+[Service]
+Type=simple
+ExecStart=${HOME_DIR}/.local/bin/monerod --config-file=${DATA_DIR}/Monero/bitmonero.conf --non-interactive
+Restart=always
+RestartSec=15
+TimeoutStopSec=300
+LimitNOFILE=65536
+
+[Install]
+WantedBy=default.target

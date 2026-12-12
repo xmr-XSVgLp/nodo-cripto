@@ -1,0 +1,72 @@
+# Configuración de nodo-cripto.
+# Copia este archivo a "nodo.conf" y cámbialo a tu gusto antes de ejecutar ./install.sh
+#   cp nodo.conf.example nodo.conf
+# nodo.conf no se sube a git (está en .gitignore).
+
+# --- Discos -----------------------------------------------------------------
+# Carpeta donde van las cadenas (disco grande). Debe estar montada antes de instalar.
+DATA_DIR=/mnt/Blockchain
+# Opcional: los bloques de Bitcoin (~850 GB) en otra carpeta, p. ej. un HDD,
+# dejando chainstate e índices (más rápidos en SSD) en DATA_DIR/Bitcoin. Vacío = todo en DATA_DIR.
+BITCOIN_BLOCKSDIR=
+
+# --- Red --------------------------------------------------------------------
+# Nombre con el que entras al nodo desde la red local (DNS de tu router). Va en el
+# certificado y en el panel. Si no tienes DNS local, pon la IP.
+NODE_NAME=nodo.lan
+# Nombres o IPs extra para el certificado, separados por comas (p. ej. "nodo,otro.lan,10.0.0.5")
+EXTRA_SANS=
+# IP de la máquina en la red local. Vacío = se detecta sola (la de la ruta por defecto).
+LAN_IP=
+# Redes que entran al RPC de Monero (18081/18089) SIN contraseña. Separadas por comas, IPs o CIDR.
+# El resto de IPs tiene que dar usuario y contraseña (se generan en ~/.monero-rpc-login).
+ALLOW_IPS=192.168.0.0/16
+
+# --- Qué instalar (1 = sí, 0 = no) --------------------------------------------
+INSTALL_BITCOIN=1
+INSTALL_ELECTRS=1
+INSTALL_MEMPOOL=1
+INSTALL_MONERO=1
+INSTALL_I2P=1
+INSTALL_MONERO_RPC_PROXY=1
+INSTALL_XMR_EXPLORER=1
+INSTALL_PANEL=1
+
+# --- Bitcoin Core -------------------------------------------------------------
+BITCOIN_VERSION=32.1
+# Firmas válidas de constructores de Bitcoin Core que se exigen para aceptar la descarga
+BITCOIN_MIN_SIGS=3
+# Memoria para la base de datos (MB). Con 12 GB de RAM en la VM, 2048–4096 va bien.
+BITCOIN_DBCACHE=2048
+BITCOIN_TXINDEX=1
+# 1 = solo por Tor (más privado, la primera sincronización es bastante más lenta)
+# 0 = internet normal + Tor
+BITCOIN_TOR_ONLY=1
+# 1 = enviar las transacciones de las carteras por conexiones Tor de un solo uso (necesita BITCOIN_TOR_ONLY=1)
+BITCOIN_PRIVATEBROADCAST=1
+
+# --- electrs y mempool --------------------------------------------------------
+ELECTRS_VERSION=v0.12.1
+MEMPOOL_VERSION=v3.3.2
+
+# --- Monero -------------------------------------------------------------------
+MONERO_VERSION=0.18.5.5
+# 1 = cadena podada (~110 GB en vez de ~250 GB). El explorador funciona, pero en
+# transacciones antiguas puede no mostrar todos los detalles (firmas de anillo).
+MONERO_PRUNE=1
+# Puerto HTTPS del explorador de Monero en la red local
+XMR_EXPLORER_PORT=8081
+# Versión (commit) del explorador y código de Monero con el que se compila. Su rama master ya
+# sigue a la versión en desarrollo de Monero, y Monero 0.18.5 quitó funciones que usa. El
+# explorador solo lee la base de datos (mismo formato en todas las 0.18): funciona con MONERO_VERSION.
+XMR_EXPLORER_COMMIT=29593b709edeb23daba035009ccd134a5862543a
+XMR_EXPLORER_MONERO_SRC=0.18.4.0
+
+# --- I2P ----------------------------------------------------------------------
+# .deb oficial de GitHub para Debian 13 (trixie). Si cambias la versión, cambia también el SHA-256.
+I2PD_VERSION=3.0.0
+I2PD_DEB_SHA256=c48c9e2e44fb67e9c650b01225ccf816d8b2cecf3246a5112ccdcf5a6e4fbe70
+
+# --- Compilación ----------------------------------------------------------------
+# Hilos para compilar (vacío = todos los núcleos). Bájalo si la VM tiene poca RAM.
+JOBS=

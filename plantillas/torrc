@@ -1,0 +1,22 @@
+# Tor del nodo — generado por nodo-cripto (install.sh)
+DataDirectory ${HOME_DIR}/.tor-nodo/data
+SocksPort 127.0.0.1:9050
+ControlPort 127.0.0.1:9051
+CookieAuthentication 1
+Log notice stdout
+
+HiddenServiceDir ${HOME_DIR}/.tor-nodo/hs-electrs
+HiddenServiceVersion 3
+HiddenServicePort 50001 127.0.0.1:50001
+
+HiddenServiceDir ${HOME_DIR}/.tor-nodo/hs-mempool
+HiddenServiceVersion 3
+HiddenServicePort 80 127.0.0.1:8080
+
+HiddenServiceDir ${HOME_DIR}/.tor-nodo/hs-monero
+HiddenServiceVersion 3
+HiddenServicePort 18084 127.0.0.1:18084
+
+HiddenServiceDir ${HOME_DIR}/.tor-nodo/hs-xmr-explorer
+HiddenServiceVersion 3
+HiddenServicePort 80 127.0.0.1:8082

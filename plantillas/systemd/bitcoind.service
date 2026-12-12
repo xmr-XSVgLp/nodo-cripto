@@ -1,0 +1,16 @@
+[Unit]
+Description=Bitcoin Core (bitcoind)
+RequiresMountsFor=${DATA_DIR}
+Wants=tor-nodo.service
+After=network-online.target tor-nodo.service
+
+[Service]
+Type=simple
+ExecStart=${HOME_DIR}/.local/bin/bitcoind -datadir=${BTC_DATADIR} -printtoconsole=0
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=600
+KillSignal=SIGTERM
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,13 @@
+[Unit]
+Description=Explorador de Monero con SSL (puerto ${XMR_EXPLORER_PORT} -> 127.0.0.1:8082)
+Wants=xmr-explorer.service
+After=xmr-explorer.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/socat OPENSSL-LISTEN:${XMR_EXPLORER_PORT},reuseaddr,fork,cert=${HOME_DIR}/.electrs-ssl/server.pem,verify=0 TCP:127.0.0.1:8082
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

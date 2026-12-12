@@ -1,0 +1,15 @@
+[Unit]
+Description=Explorador de bloques de Monero (xmrblocks, 127.0.0.1:8082)
+Wants=monerod.service
+After=monerod.service
+RequiresMountsFor=${DATA_DIR}
+
+[Service]
+Type=simple
+WorkingDirectory=${HOME_DIR}/onion-monero-blockchain-explorer/build
+ExecStart=${HOME_DIR}/onion-monero-blockchain-explorer/build/xmrblocks -b ${DATA_DIR}/Monero/lmdb -x 127.0.0.1 -p 8082 -d http://127.0.0.1:18081 --enable-json-api --enable-autorefresh-option
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target

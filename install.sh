@@ -1,0 +1,460 @@
+#!/usr/bin/env bash
+# nodo-cripto: instala un nodo Bitcoin (Bitcoin Core + electrs + mempool) y Monero
+# (monerod + explorador de bloques) que salen a internet solo por Tor / I2P, con panel de estado.
+#
+# Uso:
+#   ./install.sh                 instala (o actualiza) todo lo activado en nodo.conf
+#   ./install.sh bitcoin panel   solo esos pasos
+#   ./install.sh --lista         muestra los pasos
+#
+# Se ejecuta con tu usuario normal (no root); pide la contraseña de sudo para instalar paquetes.
+# Se puede repetir sin miedo: lo que ya está hecho se salta y las configuraciones que cambian
+# se guardan antes con copia .bak-FECHA.
+set -Eeuo pipefail
+trap 'fallo "Error en la línea $LINENO: $BASH_COMMAND"' ERR
+
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib/comun.sh
+source "$REPO/lib/comun.sh"
+
+PASOS=(sistema ssl tor i2p bitcoin electrs mempool monero rpcproxy explorador panel resumen)
+
+# ---------------------------------------------------------------------------------------------
+cargar_config() {
+  [[ -f "$REPO/nodo.conf" ]] || fallo "Falta nodo.conf. Créalo con:  cp nodo.conf.example nodo.conf  (y revísalo)"
+  # shellcheck source=nodo.conf.example
+  source "$REPO/nodo.conf"
+  [[ $EUID -ne 0 ]] || fallo "Ejecútalo con tu usuario normal, no como root (pedirá sudo cuando haga falta)."
+
+  export HOME_DIR="$HOME"
+  export DATA_DIR="${DATA_DIR%/}"
+  export BTC_DATADIR="$DATA_DIR/Bitcoin"
+  export NODE_NAME ALLOW_IPS XMR_EXPLORER_PORT BITCOIN_DBCACHE BITCOIN_TXINDEX
+  LAN_IP="${LAN_IP:-$(detectar_ip)}"
+  [[ -n "$LAN_IP" ]] || fallo "No se pudo detectar la IP de red. Ponla en LAN_IP en nodo.conf."
+  export LAN_IP
+  export BTC_RPC_USER=mempool
+  : "${BITCOIN_BLOCKSDIR:=}" "${EXTRA_SANS:=}" "${JOBS:=}"
+  : "${XMR_EXPLORER_COMMIT:=29593b709edeb23daba035009ccd134a5862543a}" "${XMR_EXPLORER_MONERO_SRC:=0.18.4.0}"
+}
+
+# ---------------------------------------------------------------------------------------------
+paso_sistema() {
+  titulo "Sistema: paquetes, puertos web, arranque sin sesión y carpetas"
+  sudo -v || fallo "Hace falta sudo para instalar paquetes."
+
+  # Servidores de los que se descarga algo. Si el DNS (AdGuard, Pi-hole…) bloquea alguno, mejor saberlo ya.
+  local h bloqueados=()
+  for h in deb.debian.org github.com raw.githubusercontent.com api.github.com release-assets.githubusercontent.com \
+           bitcoincore.org www.getmonero.org dlsrc.getmonero.org registry.npmjs.org index.crates.io static.crates.io; do
+    dns_bloqueado "$h" && bloqueados+=("$h")
+  done
+  (( ${#bloqueados[@]} == 0 )) || fallo "Tu DNS bloquea: ${bloqueados[*]}. Permítelos (o usa otro DNS) y vuelve a ejecutar."
+
+  local p=(curl ca-certificates gnupg git openssl socat tor tor-geoipdb gettext-base python3 bzip2 xz-utils
+           iproute2 build-essential pkg-config cmake)
+  si "$INSTALL_ELECTRS" && p+=(cargo rustc clang libclang-dev)
+  si "$INSTALL_MEMPOOL" && p+=(nodejs npm mariadb-server rsync cargo rustc)
+  if si "$INSTALL_PANEL" || si "$INSTALL_MONERO_RPC_PROXY"; then p+=(nodejs); fi
+  si "$INSTALL_XMR_EXPLORER" && p+=(libboost-all-dev libasio-dev libunbound-dev libunwind-dev libssl-dev libcurl4-openssl-dev
+           libgtest-dev libreadline-dev libzmq3-dev libsodium-dev libhidapi-dev libhidapi-libusb0 miniupnpc
+           libminiupnpc-dev libexpat1-dev doxygen graphviz)
+  info "apt: instalando ${#p[@]} paquetes…"
+  sudo apt-get update -qq
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${p[@]}" >/dev/null
+  ok "paquetes instalados"
+
+  # Usamos un Tor propio del usuario (tor-nodo); el del sistema ocuparía el puerto 9050
+  if systemctl list-unit-files tor.service >/dev/null 2>&1; then
+    sudo systemctl disable --now tor.service tor@default.service >/dev/null 2>&1 || true
+    ok "Tor del sistema desactivado (se usa tor-nodo)"
+  fi
+
+  # Que un usuario normal pueda abrir los puertos 80 y 443 (web de mempool)
+  if si "$INSTALL_MEMPOOL"; then
+    echo 'net.ipv4.ip_unprivileged_port_start=80' | sudo tee /etc/sysctl.d/90-puertos-web.conf >/dev/null
+    sudo sysctl -q -p /etc/sysctl.d/90-puertos-web.conf
+    ok "puertos 80 y 443 permitidos para el usuario"
+  fi
+
+  # Servicios de usuario que arrancan al encender aunque nadie inicie sesión
+  sudo loginctl enable-linger "$USER"
+  ok "linger activado para $USER"
+
+  if [[ ! -d "$DATA_DIR" ]]; then sudo mkdir -p "$DATA_DIR"; fi
+  if ! mountpoint -q "$DATA_DIR"; then
+    aviso "$DATA_DIR no es un punto de montaje: las cadenas irán al disco del sistema."
+    aviso "Si tienes un disco para ellas, móntalo ahí (y en /etc/fstab) antes de seguir."
+  fi
+  if [[ ! -w "$DATA_DIR" ]]; then sudo chown "$USER:" "$DATA_DIR"; fi
+  local libre; libre=$(df -BG --output=avail "$DATA_DIR" | tail -1 | tr -dc 0-9)
+  info "espacio libre en $DATA_DIR: ${libre} GB"
+  (( libre > 1400 )) || aviso "Bitcoin + electrs + Monero ocupan ~1,1 TB y crecen. Con menos de 1,4 TB libres se quedará corto."
+  if [[ -n "$BITCOIN_BLOCKSDIR" ]]; then mkdir -p "$BITCOIN_BLOCKSDIR" || sudo install -d -o "$USER" "$BITCOIN_BLOCKSDIR"; fi
+  mkdir -p "$HOME/.local/bin" "$UNIT_DIR"
+}
+
+# ---------------------------------------------------------------------------------------------
+paso_ssl() {
+  titulo "Certificado TLS autofirmado (electrs 50002, web de mempool, explorador de Monero)"
+  local d="$HOME/.electrs-ssl" sans="DNS:localhost,IP:127.0.0.1,IP:$LAN_IP,DNS:$(hostname)" x
+  mkdir -p "$d"; chmod 700 "$d"
+  if [[ "$NODE_NAME" =~ ^[0-9.]+$ ]]; then sans+=",IP:$NODE_NAME"; else sans+=",DNS:$NODE_NAME"; fi
+  IFS=, read -ra extra <<< "$EXTRA_SANS"
+  for x in "${extra[@]}"; do
+    x="${x// /}"; [[ -z "$x" ]] && continue
+    if [[ "$x" =~ ^[0-9.]+$ ]]; then sans+=",IP:$x"; else sans+=",DNS:$x"; fi
+  done
+
+  [[ -f "$d/key.pem" ]] || { openssl genrsa -out "$d/key.pem" 3072 2>/dev/null; chmod 600 "$d/key.pem"; info "clave nueva"; }
+  # Se (re)emite si no existe o si le falta algún nombre / IP (p. ej. tras cambiar de IP). La clave se conserva.
+  local falta=0 actual=""
+  [[ -f "$d/cert.pem" ]] && actual="$(openssl x509 -in "$d/cert.pem" -noout -ext subjectAltName 2>/dev/null | tail -n1 | tr -d ' ' | sed 's/IPAddress/IP/g')"
+  IFS=, read -ra lista <<< "$sans"
+  for x in "${lista[@]}"; do [[ ",$actual," == *",${x},"* ]] || falta=1; done
+  if (( falta )); then
+    openssl req -new -x509 -key "$d/key.pem" -out "$d/cert.pem" -days 3650 -sha256 \
+      -subj "/CN=$NODE_NAME" -addext "subjectAltName=$sans" 2>/dev/null
+    cat "$d/cert.pem" "$d/key.pem" > "$d/server.pem"; chmod 600 "$d/server.pem"
+    ok "certificado emitido para: ${sans//,/ }"
+    systemctl --user try-restart electrs-ssl mempool-frontend xmr-explorer-ssl 2>/dev/null || true
+  else
+    ok "certificado ya válido para todos los nombres"
+  fi
+}
+
+# ---------------------------------------------------------------------------------------------
+paso_tor() {
+  titulo "Tor (proxy SOCKS 9050 y servicios onion)"
+  mkdir -p "$HOME/.tor-nodo"; chmod 700 "$HOME/.tor-nodo"
+  local c=0
+  generar torrc "$HOME/.tor-nodo/torrc" && c=1 || true
+  servicio tor-nodo && c=1 || true
+  arrancar tor-nodo "$c"
+  esperar_archivo "$HOME/.tor-nodo/hs-monero/hostname" 60 || fallo "Tor no ha creado las direcciones onion (journalctl --user -u tor-nodo)"
+  ok "direcciones onion creadas"
+}
+
+# ---------------------------------------------------------------------------------------------
+paso_i2p() {
+  si "$INSTALL_I2P" && si "$INSTALL_MONERO" || { info "I2P desactivado en nodo.conf"; return 0; }
+  titulo "I2P (i2pd $I2PD_VERSION) para Monero"
+  local v=""
+  v="$(i2pd --version 2>/dev/null | head -n1 | awk '{print $3}' || true)"
+  if [[ "$v" != "$I2PD_VERSION" ]]; then
+    if [[ "$(. /etc/os-release; echo "$VERSION_CODENAME")" == trixie ]]; then
+      local t; t="$(tmpdir)"
+      local deb="i2pd_${I2PD_VERSION}-1trixie1_amd64.deb"
+      info "descargando $deb de GitHub (PurpleI2P)…"
+      descargar "https://github.com/PurpleI2P/i2pd/releases/download/${I2PD_VERSION}/$deb" "$t/$deb"
+      echo "$I2PD_DEB_SHA256  $t/$deb" | sha256sum -c --quiet - || fallo "El SHA-256 de $deb no coincide con I2PD_DEB_SHA256"
+      ok "SHA-256 correcto"
+      sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$t/$deb" >/dev/null 2>&1 || sudo apt-get install -y "$t/$deb"
+    else
+      aviso "No es Debian 13: se instala el i2pd de los repositorios de la distribución."
+      sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq i2pd >/dev/null
+    fi
+  fi
+  sudo systemctl disable --now i2pd.service >/dev/null 2>&1 || true   # usamos i2pd-nodo (del usuario)
+  ok "i2pd $(i2pd --version 2>/dev/null | head -n1 | awk '{print $3}') instalado"
+
+  mkdir -p "$HOME/.i2pd/tunnels.d"; chmod 700 "$HOME/.i2pd"
+  local c=0
+  generar i2pd.conf "$HOME/.i2pd/i2pd.conf" && c=1 || true
+  generar tunnels.conf "$HOME/.i2pd/tunnels.conf" && c=1 || true
+  servicio i2pd-nodo && c=1 || true
+  arrancar i2pd-nodo "$c"
+  esperar_archivo "$HOME/.i2pd/monero-p2p.dat" 60 || fallo "i2pd no ha creado las claves del túnel de Monero"
+  ok "dirección I2P de Monero: $(i2p_b32 "$HOME/.i2pd/monero-p2p.dat")"
+}
+
+# ---------------------------------------------------------------------------------------------
+instalar_bitcoin_core() {
+  local v="$BITCOIN_VERSION" t f base n
+  if "$HOME/.local/bin/bitcoind" -version 2>/dev/null | head -n1 | grep -qE "v${v//./\\.}(\.0)?( |\$)"; then
+    ok "Bitcoin Core $v ya instalado"; return 0
+  fi
+  t="$(tmpdir)"; f="bitcoin-${v}-x86_64-linux-gnu.tar.gz"; base="https://bitcoincore.org/bin/bitcoin-core-${v}"
+  info "descargando Bitcoin Core $v…"
+  descargar "$base/$f" "$t/$f"
+  descargar "$base/SHA256SUMS" "$t/SHA256SUMS"
+  descargar "$base/SHA256SUMS.asc" "$t/SHA256SUMS.asc"
+  (cd "$t" && sha256sum --ignore-missing --quiet -c SHA256SUMS) || fallo "El SHA-256 de $f no coincide"
+  ok "SHA-256 correcto"
+
+  # Firmas: claves de los constructores publicadas en github.com/bitcoin-core/guix.sigs
+  export GNUPGHOME="$t/gnupg"; mkdir -m 700 "$GNUPGHOME"
+  local lista
+  lista="$(curl -fsS https://api.github.com/repos/bitcoin-core/guix.sigs/contents/builder-keys \
+           | python3 -I -c 'import json,sys; [print(x["download_url"]) for x in json.load(sys.stdin) if x["name"].endswith(".gpg")]')" \
+    || fallo "No se pudo obtener la lista de claves de guix.sigs"
+  while read -r u; do curl -fsS "$u" | gpg --batch --quiet --import 2>/dev/null || true; done <<< "$lista"
+  n="$(gpg --batch --status-fd 1 --verify "$t/SHA256SUMS.asc" "$t/SHA256SUMS" 2>/dev/null | grep -c '^\[GNUPG:\] GOODSIG' || true)"
+  unset GNUPGHOME
+  (( n >= BITCOIN_MIN_SIGS )) || fallo "Solo $n firmas válidas en SHA256SUMS (se piden $BITCOIN_MIN_SIGS)"
+  ok "$n firmas válidas de constructores de Bitcoin Core"
+
+  tar -xzf "$t/$f" -C "$t"
+  install -m 755 "$t/bitcoin-${v}/bin/bitcoind" "$t/bitcoin-${v}/bin/bitcoin-cli" "$HOME/.local/bin/"
+  ok "Bitcoin Core $v instalado en ~/.local/bin"
+}
+
+paso_bitcoin() {
+  si "$INSTALL_BITCOIN" || { info "Bitcoin desactivado en nodo.conf"; return 0; }
+  titulo "Bitcoin Core $BITCOIN_VERSION"
+  instalar_bitcoin_core
+  mkdir -p "$BTC_DATADIR"
+
+  local e=""
+  [[ -n "$BITCOIN_BLOCKSDIR" ]] && e+="blocksdir=$BITCOIN_BLOCKSDIR"$'\n'
+  e+=$'# --- Red: Tor ---\nlisten=1\nlistenonion=1\ntorcontrol=127.0.0.1:9051\nbind=127.0.0.1:8333\nbind=127.0.0.1:8334=onion\n'
+  if si "$BITCOIN_TOR_ONLY"; then
+    e+=$'# Solo por Tor: nadie en la red Bitcoin ve la IP de casa\nproxy=127.0.0.1:9050\nonlynet=onion\n'
+    si "$BITCOIN_PRIVATEBROADCAST" && e+=$'# Transacciones de las carteras por conexiones Tor de un solo uso\nprivatebroadcast=1\n'
+  else
+    e+=$'# Internet normal y, para nodos .onion, Tor\nonion=127.0.0.1:9050\n'
+  fi
+  export BITCOIN_EXTRA="$e"
+  BTC_RPC_PASS="$(secreto BTC_RPC_PASS)"; export BTC_RPC_PASS
+
+  local c=0
+  generar bitcoin.conf "$BTC_DATADIR/bitcoin.conf" 600 && c=1 || true
+  servicio bitcoind && c=1 || true
+  arrancar bitcoind "$c"
+  info "Bitcoin Core empieza a sincronizar desde cero (por Tor puede tardar varios días)."
+  info "Progreso:  ~/.local/bin/bitcoin-cli -datadir=$BTC_DATADIR getblockchaininfo | grep -E 'blocks|progress'"
+}
+
+# ---------------------------------------------------------------------------------------------
+clonar() { # repo carpeta etiqueta [--recursive]
+  local url="$1" dir="$2" tag="$3"
+  if [[ ! -d "$dir/.git" ]]; then
+    git clone -q ${4:+--recursive} "$url" "$dir"
+  fi
+  git -C "$dir" fetch -q --tags origin
+  git -C "$dir" -c advice.detachedHead=false checkout -q -f "$tag"
+  [[ -n "${4:-}" ]] && git -C "$dir" submodule update -q --init --recursive
+  return 0
+}
+
+paso_electrs() {
+  si "$INSTALL_ELECTRS" && si "$INSTALL_BITCOIN" || { info "electrs desactivado en nodo.conf"; return 0; }
+  titulo "electrs $ELECTRS_VERSION (servidor Electrum)"
+  local d="$HOME/electrs"
+  clonar https://github.com/romanz/electrs.git "$d" "$ELECTRS_VERSION"
+  if [[ "$(cat "$d/.nodo-version" 2>/dev/null)" != "$ELECTRS_VERSION" || ! -x "$d/target/release/electrs" ]]; then
+    info "compilando electrs (10–30 min)…"
+    (cd "$d" && cargo build --locked --release -j "$(nucleos)")
+    echo "$ELECTRS_VERSION" > "$d/.nodo-version"
+  fi
+  ok "electrs compilado"
+  mkdir -p "$DATA_DIR/electrs-db"
+  BTC_RPC_PASS="$(secreto BTC_RPC_PASS)"; export BTC_RPC_PASS
+  local c=0
+  generar electrs.toml "$d/electrs.toml" 600 && c=1 || true
+  servicio electrs && c=1 || true
+  arrancar electrs "$c"
+  local s=0; servicio electrs-ssl && s=1 || true
+  arrancar electrs-ssl "$s"
+  info "electrs empieza a indexar cuando Bitcoin Core termine de sincronizar."
+}
+
+# ---------------------------------------------------------------------------------------------
+paso_mempool() {
+  si "$INSTALL_MEMPOOL" && si "$INSTALL_ELECTRS" || { info "mempool desactivado (necesita electrs)"; return 0; }
+  titulo "mempool $MEMPOOL_VERSION (explorador de Bitcoin)"
+  DB_PASS="$(secreto DB_PASS)"; export DB_PASS
+  sudo mariadb <<SQL
+CREATE DATABASE IF NOT EXISTS mempool;
+CREATE USER IF NOT EXISTS 'mempool'@'localhost' IDENTIFIED BY '$DB_PASS';
+CREATE USER IF NOT EXISTS 'mempool'@'127.0.0.1' IDENTIFIED BY '$DB_PASS';
+ALTER USER 'mempool'@'localhost' IDENTIFIED BY '$DB_PASS';
+ALTER USER 'mempool'@'127.0.0.1' IDENTIFIED BY '$DB_PASS';
+GRANT ALL PRIVILEGES ON mempool.* TO 'mempool'@'localhost';
+GRANT ALL PRIVILEGES ON mempool.* TO 'mempool'@'127.0.0.1';
+FLUSH PRIVILEGES;
+SQL
+  ok "base de datos MariaDB 'mempool' lista"
+
+  local d="$HOME/mempool"
+  clonar https://github.com/mempool/mempool.git "$d" "$MEMPOOL_VERSION"
+  if [[ "$(cat "$d/.nodo-version" 2>/dev/null)" != "$MEMPOOL_VERSION" || ! -f "$d/backend/dist/index.js" || ! -d "$d/frontend/dist/mempool/browser" ]]; then
+    info "compilando el backend (incluye la parte en Rust)…"
+    # La parte en Rust (rust/gbt) se compila y se copia a backend/rust-gbt antes de instalar el
+    # backend: con el npm de Debian (< 9.4.2) "npm ci" busca esa carpeta antes de crearla.
+    (cd "$d/rust/gbt" && npm run build-release && npm run to-backend)
+    (cd "$d/backend" && { npm ci --no-install-links --no-audit --no-fund --loglevel=error \
+         || npm install --no-install-links --no-audit --no-fund --loglevel=error; } \
+       && npm run build --silent)
+    info "compilando la web (15–40 min, usa bastante RAM)…"
+    (cd "$d/frontend" && export NODE_OPTIONS=--max-old-space-size=4096 \
+       && { npm ci --no-audit --no-fund --loglevel=error || npm install --no-audit --no-fund --loglevel=error; } \
+       && npm run build --silent)
+    echo "$MEMPOOL_VERSION" > "$d/.nodo-version"
+  fi
+  ok "mempool compilado"
+  BTC_RPC_PASS="$(secreto BTC_RPC_PASS)"; export BTC_RPC_PASS
+  local c=0 f=0
+  generar mempool-config.json "$d/backend/mempool-config.json" 600 && c=1 || true
+  if ! cmp -s "$REPO/apps/mempool/serve-frontend.js" "$d/serve-frontend.js"; then
+    install -m 644 "$REPO/apps/mempool/serve-frontend.js" "$d/serve-frontend.js"; f=1
+  fi
+  servicio mempool-backend && c=1 || true
+  servicio mempool-frontend && f=1 || true
+  arrancar mempool-backend "$c"
+  arrancar mempool-frontend "$f"
+}
+
+# ---------------------------------------------------------------------------------------------
+instalar_monerod() {
+  local v="$MONERO_VERSION" t f h
+  if "$HOME/.local/bin/monerod" --version 2>/dev/null | grep -q "v${v}[^0-9]"; then ok "monerod $v ya instalado"; return 0; fi
+  t="$(tmpdir)"; f="monero-linux-x64-v${v}.tar.bz2"
+  export GNUPGHOME="$t/gnupg"; mkdir -m 700 "$GNUPGHOME"
+  # Clave de binaryFate (firma los hashes oficiales); huella publicada en getmonero.org
+  descargar https://raw.githubusercontent.com/monero-project/monero/master/utils/gpg_keys/binaryfate.asc "$t/binaryfate.asc"
+  gpg --batch --quiet --import "$t/binaryfate.asc" 2>/dev/null
+  gpg --batch --with-colons --fingerprint 2>/dev/null | grep -q '^fpr:::::::::81AC591FE9C4B65C5806AFC3F0AF4D462A0BDF92:' \
+    || fallo "La clave de binaryFate no tiene la huella esperada"
+  descargar https://www.getmonero.org/downloads/hashes.txt "$t/hashes.txt"
+  gpg --batch --status-fd 1 --verify "$t/hashes.txt" 2>/dev/null | grep -q '^\[GNUPG:\] VALIDSIG 81AC591FE9C4B65C5806AFC3F0AF4D462A0BDF92' \
+    || fallo "La firma de hashes.txt no es válida"
+  unset GNUPGHOME
+  ok "hashes.txt firmado por binaryFate"
+  h="$(grep -E "^[0-9a-f]{64}  $f\$" "$t/hashes.txt" | awk '{print $1}')"
+  [[ -n "$h" ]] || fallo "hashes.txt no tiene $f. ¿Hay una versión más nueva? Cambia MONERO_VERSION en nodo.conf."
+  info "descargando Monero $v…"
+  descargar "https://dlsrc.getmonero.org/cli/$f" "$t/$f" "https://downloads.getmonero.org/cli/$f"
+  echo "$h  $t/$f" | sha256sum -c --quiet - || fallo "El SHA-256 de $f no coincide"
+  ok "SHA-256 correcto"
+  tar -xjf "$t/$f" -C "$t"
+  install -m 755 "$t"/monero-x86_64-linux-gnu-v"${v}"/monerod "$HOME/.local/bin/monerod"
+  ok "monerod $v instalado en ~/.local/bin"
+}
+
+paso_monero() {
+  si "$INSTALL_MONERO" || { info "Monero desactivado en nodo.conf"; return 0; }
+  titulo "Monero $MONERO_VERSION (solo Tor e I2P)"
+  [[ -s "$HOME/.tor-nodo/hs-monero/hostname" ]] || fallo "Falta la dirección onion de Monero: ejecuta antes el paso tor"
+  if si "$INSTALL_I2P" && [[ ! -s "$HOME/.i2pd/monero-p2p.dat" ]]; then fallo "Faltan las claves I2P de Monero: ejecuta antes el paso i2p"; fi
+  instalar_monerod
+  mkdir -p "$DATA_DIR/Monero"
+  XMR_ONION="$(cat "$HOME/.tor-nodo/hs-monero/hostname")"; export XMR_ONION
+  if si "$INSTALL_I2P"; then XMR_I2P="$(i2p_b32 "$HOME/.i2pd/monero-p2p.dat")"; else XMR_I2P=""; fi; export XMR_I2P
+  if si "$MONERO_PRUNE"; then MONERO_PRUNE_LINES=$'# Cadena podada\nprune-blockchain=1\nsync-pruned-blocks=1'; else MONERO_PRUNE_LINES="# Cadena completa (sin podar)"; fi
+  export MONERO_PRUNE_LINES
+  local c=0 conf="$DATA_DIR/Monero/bitmonero.conf"
+  generar bitmonero.conf "$conf" && c=1 || true
+  if ! si "$INSTALL_I2P" && grep -q 'i2p' "$conf"; then sed -i '/i2p/d' "$conf"; c=1; fi
+  servicio monerod && c=1 || true
+  arrancar monerod "$c"
+  info "Monero empieza a sincronizar desde cero (1–3 días)."
+}
+
+# ---------------------------------------------------------------------------------------------
+paso_rpcproxy() {
+  si "$INSTALL_MONERO_RPC_PROXY" && si "$INSTALL_MONERO" || { info "Proxy RPC de Monero desactivado en nodo.conf"; return 0; }
+  titulo "RPC de Monero en la red local ($LAN_IP:18081 y :18089)"
+  mkdir -p "$HOME/monero-rpc-auth"
+  local c=0
+  if ! cmp -s "$REPO/apps/monero-rpc-auth/proxy.js" "$HOME/monero-rpc-auth/proxy.js"; then
+    install -m 644 "$REPO/apps/monero-rpc-auth/proxy.js" "$HOME/monero-rpc-auth/proxy.js"; c=1
+  fi
+  if [[ ! -s "$HOME/.monero-rpc-login" ]]; then
+    (umask 077; printf 'monero:%s\n' "$(openssl rand -hex 16)" > "$HOME/.monero-rpc-login")
+    ok "usuario y contraseña generados en ~/.monero-rpc-login"
+  fi
+  servicio monero-rpc-auth && c=1 || true
+  arrancar monero-rpc-auth "$c"
+}
+
+# ---------------------------------------------------------------------------------------------
+paso_explorador() {
+  si "$INSTALL_XMR_EXPLORER" && si "$INSTALL_MONERO" || { info "Explorador de Monero desactivado en nodo.conf"; return 0; }
+  titulo "Explorador de bloques de Monero (onion-monero-blockchain-explorer)"
+  local m="$HOME/monero-src" e="$HOME/onion-monero-blockchain-explorer" tag="v$XMR_EXPLORER_MONERO_SRC"
+  if [[ "$(cat "$m/.nodo-version" 2>/dev/null)" != "$tag" ]]; then
+    info "descargando el código de Monero $tag (lo necesita el explorador)…"
+    clonar https://github.com/monero-project/monero.git "$m" "$tag" --recursive
+    rm -rf "$m/build"
+    info "compilando Monero (30–90 min)…"
+    (cd "$m" && USE_SINGLE_BUILDDIR=1 CFLAGS=-fPIC CXXFLAGS=-fPIC make -j "$(nucleos)" release)
+    echo "$tag" > "$m/.nodo-version"
+    rm -f "$e/.nodo-version"
+  fi
+  ok "librerías de Monero compiladas"
+  # La rama master del explorador ya sigue a la versión en desarrollo de Monero (FCMP++), y Monero
+  # 0.18.5 quitó funciones que usa el explorador. Se compila una versión fija del explorador
+  # (XMR_EXPLORER_COMMIT) con el código de Monero con el que la publicaron (XMR_EXPLORER_MONERO_SRC).
+  # Solo lee la base de datos (mismo formato en todas las 0.18), así que funciona con el monerod más nuevo.
+  clonar https://github.com/moneroexamples/onion-monero-blockchain-explorer.git "$e" "$XMR_EXPLORER_COMMIT"
+  if [[ "$(cat "$e/.nodo-version" 2>/dev/null)" != "$tag-$(git -C "$e" rev-parse --short HEAD)" || ! -x "$e/build/xmrblocks" ]]; then
+    info "compilando el explorador…"
+    rm -rf "$e/build"; mkdir -p "$e/build"
+    (cd "$e/build" && cmake -DMONERO_DIR="$m" -DCMAKE_BUILD_TYPE=Release .. >/dev/null && make -j "$(nucleos)")
+    echo "$tag-$(git -C "$e" rev-parse --short HEAD)" > "$e/.nodo-version"
+  fi
+  ok "explorador compilado"
+  local c=0; servicio xmr-explorer && c=1 || true
+  arrancar xmr-explorer "$c"
+  local s=0; servicio xmr-explorer-ssl && s=1 || true
+  arrancar xmr-explorer-ssl "$s"
+  info "Mientras Monero sincroniza, el explorador muestra solo hasta donde vaya la cadena."
+}
+
+# ---------------------------------------------------------------------------------------------
+paso_panel() {
+  si "$INSTALL_PANEL" || { info "Panel desactivado en nodo.conf"; return 0; }
+  titulo "Panel de estado"
+  mkdir -p "$HOME/panel"
+  local c=0 f
+  for f in server.js index.html logs.html precios.html; do
+    if ! cmp -s "$REPO/apps/panel/$f" "$HOME/panel/$f"; then install -m 644 "$REPO/apps/panel/$f" "$HOME/panel/$f"; c=1; fi
+  done
+  servicio panel && c=1 || true
+  arrancar panel "$c"
+  si "$INSTALL_MEMPOOL" || aviso "Sin mempool no hay servidor web delante: el panel solo se ve en http://127.0.0.1:8090 dentro del nodo."
+}
+
+# ---------------------------------------------------------------------------------------------
+paso_resumen() {
+  titulo "Resumen"
+  local hs="$HOME/.tor-nodo" fp
+  fp="$(openssl x509 -in "$HOME/.electrs-ssl/cert.pem" -noout -fingerprint -sha256 2>/dev/null | cut -d= -f2)"
+  cat <<EOF
+
+  Red local ($NODE_NAME / $LAN_IP):
+    Panel de estado        https://$NODE_NAME/panel
+    Explorador Bitcoin     https://$NODE_NAME
+    Explorador Monero      https://$NODE_NAME:$XMR_EXPLORER_PORT
+    Electrum / Trezor      $NODE_NAME:50002:s   (sin SSL: $NODE_NAME:50001:t)
+    Monero (carteras)      $NODE_NAME:18089     (sin contraseña desde $ALLOW_IPS)
+
+  Por Tor (desde cualquier sitio):
+    Electrum / Trezor      $(cat "$hs/hs-electrs/hostname" 2>/dev/null):50001:t
+    Explorador Bitcoin     http://$(cat "$hs/hs-mempool/hostname" 2>/dev/null)
+    Explorador Monero      http://$(cat "$hs/hs-xmr-explorer/hostname" 2>/dev/null)
+
+  Huella SHA-256 del certificado:
+    $fp
+
+  Contraseñas generadas: ~/.nodo-secretos y ~/.monero-rpc-login (no las compartas).
+  Estado de todo:        ./estado.sh
+EOF
+}
+
+# ---------------------------------------------------------------------------------------------
+main() {
+  if [[ "${1:-}" == --lista || "${1:-}" == -h || "${1:-}" == --help ]]; then
+    echo "Pasos (en orden): ${PASOS[*]}"; echo "Uso: ./install.sh [paso ...]"; exit 0
+  fi
+  cargar_config
+  local pasos=("$@") p
+  (( ${#pasos[@]} )) || pasos=("${PASOS[@]}")
+  for p in "${pasos[@]}"; do
+    declare -F "paso_$p" >/dev/null || fallo "Paso desconocido: $p (pasos: ${PASOS[*]})"
+  done
+  for p in "${pasos[@]}"; do "paso_$p"; done
+}
+
+main "$@"

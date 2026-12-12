@@ -1,0 +1,12 @@
+[Unit]
+Description=Tor del nodo (proxy SOCKS y servicios onion)
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/tor -f ${HOME_DIR}/.tor-nodo/torrc
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target

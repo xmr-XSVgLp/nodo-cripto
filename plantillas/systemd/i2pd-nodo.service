@@ -1,0 +1,12 @@
+[Unit]
+Description=I2P (i2pd) del usuario para el nodo Monero
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/i2pd --conf=${HOME_DIR}/.i2pd/i2pd.conf
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

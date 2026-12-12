@@ -1,0 +1,4 @@
+# Configuración local y secretos: nunca al repositorio
+nodo.conf
+*.bak-*
+.nodo-secretos

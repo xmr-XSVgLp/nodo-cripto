@@ -1,0 +1,8 @@
+# electrs — generado por nodo-cripto (install.sh)
+network = "bitcoin"
+auth = "${BTC_RPC_USER}:${BTC_RPC_PASS}"
+daemon_rpc_addr = "127.0.0.1:8332"
+daemon_p2p_addr = "127.0.0.1:8333"
+db_dir = "${DATA_DIR}/electrs-db"
+# 0.0.0.0 = también sin cifrar en la red local (50001). Con SSL se entra por el 50002 (electrs-ssl).
+electrum_rpc_addr = "0.0.0.0:50001"
