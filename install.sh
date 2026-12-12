@@ -399,6 +399,14 @@ paso_explorador() {
   arrancar xmr-explorer "$c"
   local s=0; servicio xmr-explorer-ssl && s=1 || true
   arrancar xmr-explorer-ssl "$s"
+  # Vigilante: xmrblocks se cuelga a veces cuando monerod agranda la base de datos
+  install -D -m 755 "$REPO/apps/xmr-explorer/vigilar.sh" "$HOME/.local/bin/xmr-explorer-vigilar"
+  servicio xmr-explorer-vigilante || true
+  generar systemd/xmr-explorer-vigilante.timer "$UNIT_DIR/xmr-explorer-vigilante.timer" || true
+  systemctl --user daemon-reload
+  systemctl --user enable --now xmr-explorer-vigilante.timer >/dev/null 2>&1 \
+    && ok "vigilante del explorador activo (lo reinicia si deja de contestar)" \
+    || aviso "no se pudo activar xmr-explorer-vigilante.timer"
   info "Mientras Monero sincroniza, el explorador muestra solo hasta donde vaya la cadena."
 }
 

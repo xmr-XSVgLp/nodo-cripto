@@ -215,6 +215,7 @@ Cambia la versión en `nodo.conf` (`BITCOIN_VERSION`, `MONERO_VERSION`, `ELECTRS
 | El panel o la web no cargan desde otro equipo | Firewall entre redes (OPNsense, etc.): permite los puertos de la tabla de arriba hacia la IP del nodo. |
 | `monero-rpc-auth` no arranca | Escucha en `LAN_IP`: si la IP de la VM cambia, ejecuta `./install.sh ssl rpcproxy`. |
 | Falla al compilar la web de mempool | Suele ser por falta de RAM: baja `JOBS` o da más memoria a la VM. |
+| El explorador de Monero no carga (se queda esperando) | Se cuelga a veces cuando Monero agranda su base de datos, sobre todo mientras sincroniza. `xmr-explorer-vigilante.timer` lo reinicia solo en unos minutos; para hacerlo a mano: `systemctl --user restart xmr-explorer`. |
 | El explorador de Monero da error en transacciones antiguas | Con `MONERO_PRUNE=1` faltan datos de las transacciones antiguas. Para tenerlas todas, hay que resincronizar sin podar. |
 
 ## Licencia

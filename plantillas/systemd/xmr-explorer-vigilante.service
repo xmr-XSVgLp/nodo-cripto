@@ -1,0 +1,6 @@
+[Unit]
+Description=Reinicia el explorador de Monero si deja de contestar
+
+[Service]
+Type=oneshot
+ExecStart=${HOME_DIR}/.local/bin/xmr-explorer-vigilar
