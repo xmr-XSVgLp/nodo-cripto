@@ -136,6 +136,8 @@ async function jobState() {
   } catch { /* la unidad ya no existe */ }
   let log = '';
   try { log = await run('journalctl', ['--user', '-u', job.unit, '-o', 'cat', '--no-pager', '-n', '400']); } catch { /* sin log */ }
+  // Fuera los mensajes del propio systemd sobre la unidad temporal ("Started …", "Failed to open …/transient/…")
+  log = log.split('\n').filter((l) => !l.startsWith(`${job.unit}.service:`) && !/^(Started|Finished|Stopped) nodo-admin-/.test(l) && !/^\S*\[systemd-run\]/.test(l)).join('\n');
   // El envoltorio escribe "nodo-admin: fin <código>" al acabar install.sh
   const fin = log.match(/^nodo-admin: fin (\d+)$/m);
   const running = !fin && (state === 'active' || state === 'activating');

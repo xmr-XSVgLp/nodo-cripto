@@ -222,7 +222,7 @@ paso_bitcoin() {
   generar bitcoin.conf "$BTC_DATADIR/bitcoin.conf" 600 && c=1 || true
   servicio bitcoind && c=1 || true
   arrancar bitcoind "$c"
-  info "Bitcoin Core empieza a sincronizar desde cero (por Tor puede tardar varios días)."
+  info "La primera vez, Bitcoin Core sincroniza la cadena desde cero (por Tor puede tardar varios días)."
   info "Progreso:  ~/.local/bin/bitcoin-cli -datadir=$BTC_DATADIR getblockchaininfo | grep -E 'blocks|progress'"
 }
 
