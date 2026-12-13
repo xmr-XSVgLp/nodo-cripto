@@ -140,6 +140,16 @@ Al terminar, `./install.sh` muestra un resumen con todas las direcciones. Siempr
 | Carteras Monero | `<NODE_NAME>:18089` (o `:18081`) |
 | Desde fuera de casa | las direcciones `.onion` del resumen y del panel |
 
+### Página de admin del panel
+
+En `https://<NODE_NAME>/panel/admin` puedes arrancar, parar y reiniciar los servicios, cambiar la caché y el modo Tor de Bitcoin Core, y elegir desde qué redes se entra sin contraseña al RPC de Monero (o cambiar esa contraseña). Los ajustes se guardan en `nodo.conf` y se aplican con `install.sh` en segundo plano; la página muestra cómo va.
+
+Antes hay que ponerle una contraseña (de 12 caracteres o más) desde una terminal en el nodo. Solo se guarda su hash, en `~/.nodo-admin`:
+```bash
+./install.sh admin
+```
+La sesión caduca a los 30 minutos sin usarla. Tras 5 contraseñas mal seguidas, la entrada se bloquea 15 minutos. Como el resto del panel, solo se abre desde la red local, nunca por Tor.
+
 El certificado es **autofirmado**: la primera vez el navegador y las carteras avisan. Comprueba que la huella SHA-256 coincide con la del resumen o la del panel.
 
 ### Puertos abiertos en la red local
@@ -169,7 +179,7 @@ Todo lo demás (RPC de Bitcoin, P2P, Tor, I2P, base de datos) escucha solo en `1
 | Tor | `~/.tor-nodo/` (`torrc`, claves de las `.onion` en `hs-*`) |
 | I2P | `~/.i2pd/` (`i2pd.conf`, `tunnels.conf`, claves) |
 | Certificado | `~/.electrs-ssl/` (`cert.pem`, `key.pem`, `server.pem`) |
-| Panel | `~/panel/` |
+| Panel | `~/panel/` (contraseña de admin: hash en `~/.nodo-admin`) |
 | Servicios | `~/.config/systemd/user/*.service` |
 
 **Guarda una copia** de `~/.tor-nodo/hs-*` y `~/.i2pd/*.dat` si quieres conservar las mismas direcciones `.onion` e I2P al reinstalar. Sin ellas, se crean direcciones nuevas.

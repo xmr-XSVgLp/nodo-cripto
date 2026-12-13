@@ -34,6 +34,7 @@ cargar_config() {
   [[ -n "$LAN_IP" ]] || fallo "No se pudo detectar la IP de red. Ponla en LAN_IP en nodo.conf."
   export LAN_IP
   export BTC_RPC_USER=mempool
+  export REPO_DIR="$REPO"
   : "${BITCOIN_BLOCKSDIR:=}" "${EXTRA_SANS:=}" "${JOBS:=}"
   : "${XMR_EXPLORER_COMMIT:=29593b709edeb23daba035009ccd134a5862543a}" "${XMR_EXPLORER_MONERO_SRC:=0.18.4.0}"
 }
@@ -416,12 +417,29 @@ paso_panel() {
   titulo "Panel de estado"
   mkdir -p "$HOME/panel"
   local c=0 f
-  for f in server.js index.html logs.html precios.html; do
+  for f in server.js admin.js index.html logs.html precios.html admin.html; do
     if ! cmp -s "$REPO/apps/panel/$f" "$HOME/panel/$f"; then install -m 644 "$REPO/apps/panel/$f" "$HOME/panel/$f"; c=1; fi
   done
   servicio panel && c=1 || true
   arrancar panel "$c"
   si "$INSTALL_MEMPOOL" || aviso "Sin mempool no hay servidor web delante: el panel solo se ve en http://127.0.0.1:8090 dentro del nodo."
+  [[ -s "$HOME/.nodo-admin" ]] || info "Para usar la página de admin del panel, pon una contraseña:  ./install.sh admin"
+}
+
+# Contraseña de la página de admin del panel. Solo se guarda su hash (scrypt) en ~/.nodo-admin.
+paso_admin() {
+  titulo "Contraseña de la página de admin del panel"
+  [[ -t 0 ]] || fallo "Este paso pide la contraseña por teclado: ejecútalo desde una terminal."
+  [[ -s "$HOME/.nodo-admin" ]] && info "Ya hay una contraseña: se cambiará por la nueva."
+  local p1 p2 h
+  read -rsp "    Contraseña nueva (12 caracteres o más): " p1; echo
+  read -rsp "    Repítela: " p2; echo
+  [[ "$p1" == "$p2" ]] || fallo "Las contraseñas no coinciden."
+  (( ${#p1} >= 12 )) || fallo "Demasiado corta: pon al menos 12 caracteres."
+  h="$(printf '%s' "$p1" | node "$REPO/apps/panel/admin.js" --hash)" || fallo "No se pudo calcular el hash."
+  unset p1 p2
+  (umask 077; printf '%s\n' "$h" > "$HOME/.nodo-admin")
+  ok "contraseña guardada (solo el hash, en ~/.nodo-admin). Entra en https://$NODE_NAME/panel/admin"
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -454,7 +472,8 @@ EOF
 # ---------------------------------------------------------------------------------------------
 main() {
   if [[ "${1:-}" == --lista || "${1:-}" == -h || "${1:-}" == --help ]]; then
-    echo "Pasos (en orden): ${PASOS[*]}"; echo "Uso: ./install.sh [paso ...]"; exit 0
+    echo "Pasos (en orden): ${PASOS[*]}"; echo "Aparte: admin (contraseña de la página de admin del panel)"
+    echo "Uso: ./install.sh [paso ...]"; exit 0
   fi
   cargar_config
   local pasos=("$@") p

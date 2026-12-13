@@ -1,5 +1,6 @@
 // Panel de estado de los nodos (Bitcoin, electrs, mempool, Monero, Tor, I2P).
-// Solo lectura: recoge el estado cada pocos segundos y lo sirve en /api/status.
+// Recoge el estado cada pocos segundos y lo sirve en /api/status. La página /admin (con contraseña,
+// ver admin.js) permite reiniciar servicios y cambiar algunos ajustes.
 // Escucha en 127.0.0.1:8090; desde la red se entra por https://<nodo>/panel (lo reenvía serve-frontend.js).
 const http = require('http');
 const net = require('net');
@@ -7,6 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
+const admin = require('./admin');
 
 const PORT = parseInt(process.env.PANEL_PORT || '8090', 10);
 const HOST = process.env.PANEL_HOST || '127.0.0.1';
@@ -512,6 +514,11 @@ http.createServer((req, res) => {
       res.end(JSON.stringify({ error: e.message, sources: LOG_SOURCES }));
     });
     return;
+  }
+  if (url.startsWith('/api/admin/')) return admin.handle(req, res, url, SERVICES);
+  if (url === '/admin' || url === '/admin.html') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Frame-Options': 'DENY' });
+    return fs.createReadStream(path.join(__dirname, 'admin.html')).pipe(res);
   }
   if (url === '/api/prices') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
