@@ -126,24 +126,39 @@ function run(cmd, args, timeout = 15000) {
   });
 }
 
+// Ojo: no se pregunta a systemd por la unidad por su nombre ("systemctl show"): cuando la tarea acaba,
+// systemd la borra y cada consulta le hace intentar cargarla otra vez y llenar el journal de avisos.
+// Se mira el log (journalctl no carga unidades) y, si aún no ha acabado, la lista de unidades cargadas.
 async function jobState() {
   if (!job) return null;
-  let state = 'unknown', result = '';
-  try {
-    const out = await run('systemctl', ['--user', 'show', job.unit, '-p', 'ActiveState,Result']);
-    const p = Object.fromEntries(out.trim().split('\n').map((l) => l.split('=')));
-    state = p.ActiveState; result = p.Result;
-  } catch { /* la unidad ya no existe */ }
+  if (job.done) return { unit: job.unit, steps: job.steps, started: job.started, running: false, finished: true, ...job.done };
   let log = '';
   try { log = await run('journalctl', ['--user', '-u', job.unit, '-o', 'cat', '--no-pager', '-n', '400']); } catch { /* sin log */ }
   // Fuera los mensajes del propio systemd sobre la unidad temporal ("Started …", "Failed to open …/transient/…")
   log = log.split('\n').filter((l) => !l.startsWith(`${job.unit}.service:`) && !/^(Started|Finished|Stopped) nodo-admin-/.test(l) && !/^\S*\[systemd-run\]/.test(l)).join('\n');
   // El envoltorio escribe "nodo-admin: fin <código>" al acabar install.sh
   const fin = log.match(/^nodo-admin: fin (\d+)$/m);
-  const running = !fin && (state === 'active' || state === 'activating');
-  const ok = !!fin && fin[1] === '0';
   log = log.replace(/^nodo-admin: fin \d+\n?/m, '').replace(/\x1b\[[0-9;]*[A-Za-z]/g, '');
-  return { unit: job.unit, steps: job.steps, started: job.started, running, ok, finished: !!fin || !running, state, result, log };
+  let running = false;
+  if (!fin) {
+    try { running = (await run('systemctl', ['--user', 'list-units', '--all', '--plain', '--no-legend', `${job.unit}.service`])).trim() !== ''; } catch { /* nada */ }
+  }
+  if (!fin && !running && !job.checkedAgain) {
+    // Puede que el journal aún no haya guardado las últimas líneas: se mira otra vez en la siguiente consulta
+    job.checkedAgain = true;
+    return { unit: job.unit, steps: job.steps, started: job.started, running: true, finished: false, ok: false, log };
+  }
+  if (fin || !running) {
+    // Terminada: se guarda el resultado y no se vuelve a consultar
+    job.done = { ok: !!fin && fin[1] === '0', log: fin ? log : `${log}\n(la tarea terminó sin acabar install.sh)`.trim() };
+    saveJob();
+    return jobState();
+  }
+  return { unit: job.unit, steps: job.steps, started: job.started, running: true, finished: false, ok: false, log };
+}
+
+function saveJob() {
+  try { fs.mkdirSync(path.dirname(JOB_FILE), { recursive: true }); fs.writeFileSync(JOB_FILE, JSON.stringify(job)); } catch { /* solo se pierde el seguimiento */ }
 }
 
 async function startJob(steps) {
@@ -152,7 +167,7 @@ async function startJob(steps) {
   await run('systemd-run', ['--user', `--unit=${unit}`, '--collect', '--quiet', `--property=WorkingDirectory=${REPO}`,
     '/bin/bash', '-c', 'bash "$0" "$@"; echo "nodo-admin: fin $?"', path.join(REPO, 'install.sh'), ...steps]);
   job = { unit, steps, started: Date.now() };
-  try { fs.mkdirSync(path.dirname(JOB_FILE), { recursive: true }); fs.writeFileSync(JOB_FILE, JSON.stringify(job)); } catch { /* solo se pierde el seguimiento */ }
+  saveJob();
   return job;
 }
 
