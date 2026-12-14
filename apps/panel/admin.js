@@ -73,9 +73,13 @@ const SETTINGS = {
   BITCOIN_TOR_ONLY: { group: 'bitcoin', check: (v) => v === '0' || v === '1' },
   BITCOIN_PRIVATEBROADCAST: { group: 'bitcoin', check: (v) => v === '0' || v === '1' },
   ALLOW_IPS: { group: 'monero', check: validAllowIps },
+  XMR_SYNC: { group: 'xmrnet', check: (v) => v === 'tor' || v === 'internet' },
+  XMR_TX: { group: 'xmrnet', check: (v) => v === 'tor' || ((v === 'i2p' || v === 'tor+i2p') && i2pInstalled()) },
 };
 // Qué pasos de install.sh aplican cada grupo de ajustes
-const APPLY = { bitcoin: ['bitcoin'], monero: ['rpcproxy', 'panel'] };
+const APPLY = { bitcoin: ['bitcoin'], monero: ['rpcproxy', 'panel'], xmrnet: ['monero'] };
+
+function i2pInstalled() { return readConf(['INSTALL_I2P']).INSTALL_I2P !== '0'; }
 
 function validAllowIps(v) {
   if (v === '') return true;
@@ -86,14 +90,14 @@ function validAllowIps(v) {
   });
 }
 
-function readConf() {
+function readConf(keys = Object.keys(SETTINGS)) {
   const vals = {};
   for (const f of [path.join(REPO, 'nodo.conf.example'), CONF]) {
     let txt = '';
     try { txt = fs.readFileSync(f, 'utf8'); } catch { continue; }
     for (const line of txt.split('\n')) {
       const m = line.match(/^([A-Z_][A-Z0-9_]*)=(.*)$/);
-      if (m && m[1] in SETTINGS) vals[m[1]] = m[2].trim();
+      if (m && keys.includes(m[1])) vals[m[1]] = m[2].trim();
     }
   }
   return vals;
@@ -236,6 +240,7 @@ async function handle(req, res, url, services) {
         settings: CONF && fs.existsSync(CONF) ? readConf() : null,
         maxDbcache: Math.min(16384, Math.floor(os.totalmem() / 1048576 / 2)),
         ramMb: Math.round(os.totalmem() / 1048576),
+        i2p: CONF && fs.existsSync(CONF) ? i2pInstalled() : true,
         services: services.map(([id, name]) => ({ id, name, canStop: !NO_STOP.has(id) })),
         job: await jobState(),
       });

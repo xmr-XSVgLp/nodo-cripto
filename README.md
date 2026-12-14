@@ -7,7 +7,7 @@ Instala en **Debian 13** un nodo propio de **Bitcoin** y **Monero** que sale a i
 | **Bitcoin Core** (`bitcoind`) | Nodo completo de Bitcoin, solo por Tor y con envío privado de transacciones |
 | **electrs** | Servidor Electrum para Electrum, Sparrow, Trezor Suite… (50001 sin cifrar, 50002 con SSL) |
 | **mempool** | Explorador de bloques de Bitcoin (web HTTPS en el 443) |
-| **Monero** (`monerod`) | Nodo Monero: P2P por Tor, transacciones y entradas solo por Tor e I2P |
+| **Monero** (`monerod`) | Nodo Monero: P2P por Tor (o por internet, si lo eliges), transacciones y entradas solo por Tor e I2P |
 | **Explorador de Monero** | [onion-monero-blockchain-explorer](https://github.com/moneroexamples/onion-monero-blockchain-explorer), un "mempool de Monero" (HTTPS en el 8081) |
 | **Proxy RPC de Monero** | RPC completo de Monero en la red local (18081 / 18089): sin contraseña desde las redes que elijas y con contraseña desde el resto |
 | **Tor** e **I2P** (`i2pd`) | Instancias propias del usuario, con direcciones `.onion` para electrs, mempool, Monero y el explorador |
@@ -116,7 +116,7 @@ Pasos, en orden: `sistema ssl tor i2p bitcoin electrs mempool monero rpcproxy ex
 | Instalar y compilar todo | 1–3 h (Monero y la web de mempool son lo más lento) |
 | Sincronizar Bitcoin solo por Tor | **varios días** (más rápido con `BITCOIN_TOR_ONLY=0` mientras sincroniza) |
 | Indexar electrs (después de Bitcoin) | 6–24 h |
-| Sincronizar Monero | 1–3 días |
+| Sincronizar Monero | 1–3 días (más rápido con `XMR_SYNC=internet`) |
 
 Mientras sincronizan, los exploradores y las carteras no van a funcionar del todo: es normal. Para ver cómo va:
 ```bash
@@ -124,6 +124,8 @@ Mientras sincronizan, los exploradores y las carteras no van a funcionar del tod
 ```
 
 Para ir más rápido la primera vez, puedes poner `BITCOIN_TOR_ONLY=0` y `BITCOIN_DBCACHE=4096` en `nodo.conf`. Cuando Bitcoin esté al día, vuelve a `BITCOIN_TOR_ONLY=1` y `BITCOIN_DBCACHE=2048` y ejecuta `./install.sh bitcoin`.
+
+Con Monero pasa igual: `XMR_SYNC=internet` sincroniza la cadena directo por internet (tu proveedor y los nodos ven tu IP y que usas Monero), y `XMR_SYNC=tor` lo vuelve a pasar todo por Tor; se aplica con `./install.sh monero`. En los dos casos monerod no escucha en tu red y tus transacciones salen solo por Tor y/o I2P (`XMR_TX`).
 
 ---
 
@@ -142,7 +144,7 @@ Al terminar, `./install.sh` muestra un resumen con todas las direcciones. Siempr
 
 ### Página de admin del panel
 
-En `https://<NODE_NAME>/panel/admin` puedes arrancar, parar y reiniciar los servicios, cambiar la caché y el modo Tor de Bitcoin Core, y elegir desde qué redes se entra sin contraseña al RPC de Monero (o cambiar esa contraseña). Los ajustes se guardan en `nodo.conf` y se aplican con `install.sh` en segundo plano; la página muestra cómo va.
+En `https://<NODE_NAME>/panel/admin` puedes arrancar, parar y reiniciar los servicios, cambiar la caché y el modo Tor de Bitcoin Core, elegir por dónde sincroniza Monero (Tor o internet) y por dónde salen tus transacciones (Tor, I2P o las dos), y elegir desde qué redes se entra sin contraseña al RPC de Monero (o cambiar esa contraseña). Los ajustes se guardan en `nodo.conf` y se aplican con `install.sh` en segundo plano; la página muestra cómo va.
 
 Antes hay que ponerle una contraseña (de 12 caracteres o más) desde una terminal en el nodo. Solo se guarda su hash, en `~/.nodo-admin`:
 ```bash

@@ -54,6 +54,13 @@ MONERO_VERSION=0.18.5.5
 # 1 = cadena podada (~110 GB en vez de ~250 GB). El explorador funciona, pero en
 # transacciones antiguas puede no mostrar todos los detalles (firmas de anillo).
 MONERO_PRUNE=1
+# Por dónde sincroniza monerod la cadena (pares y bloques):
+#   tor      = todo por Tor (más privado, más lento)
+#   internet = directo por internet (más rápido; tu proveedor y los pares ven tu IP y que usas Monero)
+# En los dos casos monerod no escucha en tu red y tus transacciones salen solo por XMR_TX.
+XMR_SYNC=tor
+# Por dónde salen tus transacciones (con relleno): tor, i2p o tor+i2p (i2p necesita INSTALL_I2P=1)
+XMR_TX=tor+i2p
 # Puerto HTTPS del explorador de Monero en la red local
 XMR_EXPLORER_PORT=8081
 # Versión (commit) del explorador y código de Monero con el que se compila. Su rama master ya

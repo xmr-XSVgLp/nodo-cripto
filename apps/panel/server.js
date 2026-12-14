@@ -224,7 +224,9 @@ async function monero() {
   const conns = await httpJson('http://127.0.0.1:18081/json_rpc',
     { method: 'POST', body: { jsonrpc: '2.0', id: '0', method: 'get_connections' }, timeout: 8000, auth: MONERO_AUTH })
     .then((r) => (r.result && r.result.connections) || []).catch(() => []);
-  const zone = { 1: 'clearnet vía Tor', 2: 'IPv6', 3: 'I2P', 4: 'Tor' };
+  // Con XMR_SYNC=tor monerod lleva "proxy=" y los pares de internet van por Tor; con XMR_SYNC=internet, directos
+  const proxied = /^proxy=/m.test(readText(path.join(DATA_DIR, 'Monero', 'bitmonero.conf')) || '');
+  const zone = { 1: proxied ? 'clearnet vía Tor' : 'clearnet', 2: 'IPv6', 3: 'I2P', 4: 'Tor' };
   return {
     version: info.version, height: info.height, target: info.target_height,
     synchronized: info.synchronized, busySyncing: info.busy_syncing,
@@ -238,7 +240,7 @@ async function monero() {
       return {
         addr: c.address, network: net, inbound: c.incoming, height: c.height, since: Math.round(Date.now() / 1000) - (c.live_time || 0),
         state: c.state, recv: c.recv_count, sent: c.send_count, pruned: !!c.pruning_seed,
-        viaTor: net === 'ipv4' || net === 'ipv6',
+        viaTor: proxied && (net === 'ipv4' || net === 'ipv6'),
         country: net === 'ipv4' || net === 'ipv6' ? country(host) : null,
       };
     }),

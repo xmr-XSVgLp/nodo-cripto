@@ -55,6 +55,21 @@
   pre { font: 12px/1.5 var(--mono); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; max-height: 360px; overflow: auto; white-space: pre-wrap; word-break: break-word; margin: 10px 0 0; }
   .secret { font: 13px var(--mono); background: var(--panel2); border: 1px dashed var(--warn); border-radius: 6px; padding: 8px 10px; margin-top: 10px; user-select: all; }
   .login { max-width: 380px; margin: 60px auto; }
+  .opt { display: flex; gap: 16px; align-items: center; justify-content: space-between; padding: 12px 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
+  .opt:first-of-type { border-top: 0; }
+  .opt .what { flex: 1 1 320px; }
+  .opt .what b { display: block; font-size: 14px; }
+  .opt .what span { color: var(--muted); font-size: 12.5px; }
+  .seg { display: flex; gap: 6px; flex-wrap: wrap; }
+  .seg label { display: inline-flex; align-items: center; gap: 7px; padding: 7px 13px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel2); cursor: pointer; font-size: 13px; font-weight: 600; user-select: none; }
+  .seg label:hover { border-color: var(--muted); }
+  .seg input { position: absolute; opacity: 0; pointer-events: none; }
+  .seg input:checked + label { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, var(--panel2)); }
+  .seg input:focus-visible + label { outline: 2px solid color-mix(in srgb, var(--info) 60%, transparent); }
+  .seg input:disabled + label { opacity: .4; cursor: not-allowed; }
+  .ico { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .ico.tor { background: #9b6bd3; } .ico.net { background: var(--info); }
+  .ico.i2p { border-radius: 2px; background: conic-gradient(#e5534b 0 25%, #f0b72f 0 50%, #3fb950 0 75%, #58a6ff 0); }
   .login input { width: 100%; margin: 8px 0 12px; }
   [hidden] { display: none !important; }
   @media (max-width: 700px) { .grid { grid-template-columns: 1fr; } .grid .help { grid-column: 1; } }
@@ -107,6 +122,27 @@
       <div class="help">Solo funciona con «Solo por Tor».</div>
     </form>
     <div class="row"><button class="primary" id="btcSave">Guardar y aplicar</button><span class="msg" id="btcMsg"></span></div>
+  </section>
+
+  <section>
+    <h2>Conexiones de Monero</h2>
+    <p class="note">Se guarda en <code>nodo.conf</code> y se aplica con <code>./install.sh monero</code>, que reinicia monerod. En los dos casos monerod no escucha en tu red (<code>--p2p-bind-ip 127.0.0.1</code>) y las entradas de otros nodos llegan solo por Tor e I2P.</p>
+    <div class="opt">
+      <div class="what"><b>Sincronizar la cadena</b><span id="syncHelp"></span></div>
+      <div class="seg" role="radiogroup" aria-label="Sincronizar la cadena">
+        <input type="radio" name="xsync" id="xsTor" value="tor"><label for="xsTor"><i class="ico tor"></i>Tor</label>
+        <input type="radio" name="xsync" id="xsNet" value="internet"><label for="xsNet"><i class="ico net"></i>Internet</label>
+      </div>
+    </div>
+    <div class="opt">
+      <div class="what"><b>Enviar transacciones</b><span id="txHelp"></span></div>
+      <div class="seg" role="radiogroup" aria-label="Enviar transacciones">
+        <input type="radio" name="xtx" id="xtTor" value="tor"><label for="xtTor"><i class="ico tor"></i>Tor</label>
+        <input type="radio" name="xtx" id="xtI2p" value="i2p"><label for="xtI2p"><i class="ico i2p"></i>I2P</label>
+        <input type="radio" name="xtx" id="xtBoth" value="tor+i2p"><label for="xtBoth"><i class="ico tor"></i><i class="ico i2p"></i>Tor + I2P</label>
+      </div>
+    </div>
+    <div class="row"><button class="primary" id="xnetSave">Guardar y aplicar</button><span class="msg" id="xnetMsg"></span></div>
   </section>
 
   <section>
@@ -182,6 +218,10 @@ async function load(fillForms) {
     $('toronly').value = settings.BITCOIN_TOR_ONLY ?? '1';
     $('pb').value = settings.BITCOIN_PRIVATEBROADCAST ?? '1';
     $('allow').value = settings.ALLOW_IPS ?? '';
+    setRadio('xsync', settings.XMR_SYNC || 'tor');
+    setRadio('xtx', settings.XMR_TX || 'tor+i2p');
+    $('xtI2p').disabled = $('xtBoth').disabled = !st.i2p;
+    xnetHelp();
   }
   if (!st.settings && fillForms) { msg($('btcMsg'), 'No encuentro nodo.conf: los ajustes no se pueden cambiar desde aquí.', false); }
   showJob(st.job);
@@ -233,6 +273,32 @@ $('btcSave').addEventListener('click', () => {
   if (!$('btcForm').reportValidity()) return;
   if (!confirm('Se reiniciará Bitcoin Core (puede tardar varios minutos en parar). ¿Seguir?')) return;
   save('bitcoin', { BITCOIN_DBCACHE: $('dbcache').value, BITCOIN_TOR_ONLY: $('toronly').value, BITCOIN_PRIVATEBROADCAST: $('pb').value }, $('btcSave'), $('btcMsg'));
+});
+
+const radio = (name) => (document.querySelector(`input[name="${name}"]:checked`) || {}).value;
+function setRadio(name, v) { const r = document.querySelector(`input[name="${name}"][value="${CSS.escape(v)}"]`); if (r) r.checked = true; }
+const SYNC_HELP = {
+  tor: 'Pares y bloques por Tor (--proxy). Más privado, pero sincroniza más despacio.',
+  internet: 'Pares y bloques directos por internet: sincroniza más rápido, pero tu proveedor y los pares ven tu IP y que usas Monero. Tus transacciones siguen saliendo solo por lo que elijas abajo.',
+};
+const TX_HELP = {
+  tor: 'Tus transacciones solo van a pares de servicios ocultos de Tor (--tx-proxy), con relleno (--pad-transactions).',
+  i2p: 'Tus transacciones solo van a pares de I2P (--tx-proxy), con relleno (--pad-transactions).',
+  'tor+i2p': 'Tus transacciones solo van a pares de servicios ocultos (--tx-proxy), con relleno (--pad-transactions). Tor + I2P usa las dos redes a la vez.',
+};
+function xnetHelp() {
+  $('syncHelp').textContent = SYNC_HELP[radio('xsync')] || '';
+  $('txHelp').textContent = (TX_HELP[radio('xtx')] || '') + ($('xtI2p').disabled ? ' I2P no está instalado (INSTALL_I2P=0).' : '');
+}
+document.querySelectorAll('input[name="xsync"], input[name="xtx"]').forEach((r) => r.addEventListener('change', xnetHelp));
+
+$('xnetSave').addEventListener('click', () => {
+  const sync = radio('xsync'), tx = radio('xtx');
+  if (!sync || !tx) return;
+  let q = 'Se reiniciará monerod. ¿Seguir?';
+  if (sync === 'internet' && (settings.XMR_SYNC || 'tor') !== 'internet') q = 'Monero sincronizará directo por internet: tu proveedor y los nodos a los que se conecte verán tu IP y que usas Monero. Tus transacciones seguirán saliendo solo por ' + tx.replace('+', ' + ').toUpperCase().replace('TOR', 'Tor') + '. Se reiniciará monerod. ¿Seguir?';
+  if (!confirm(q)) return;
+  save('xmrnet', { XMR_SYNC: sync, XMR_TX: tx }, $('xnetSave'), $('xnetMsg'));
 });
 
 $('xmrSave').addEventListener('click', () => {

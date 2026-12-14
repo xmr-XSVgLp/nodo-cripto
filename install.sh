@@ -37,6 +37,9 @@ cargar_config() {
   export REPO_DIR="$REPO"
   : "${BITCOIN_BLOCKSDIR:=}" "${EXTRA_SANS:=}" "${JOBS:=}"
   : "${XMR_EXPLORER_COMMIT:=29593b709edeb23daba035009ccd134a5862543a}" "${XMR_EXPLORER_MONERO_SRC:=0.18.4.0}"
+  : "${XMR_SYNC:=tor}" "${XMR_TX:=tor+i2p}"
+  [[ "$XMR_SYNC" == tor || "$XMR_SYNC" == internet ]] || fallo "XMR_SYNC debe ser tor o internet (en nodo.conf pone «$XMR_SYNC»)."
+  [[ "$XMR_TX" == tor || "$XMR_TX" == i2p || "$XMR_TX" == tor+i2p ]] || fallo "XMR_TX debe ser tor, i2p o tor+i2p (en nodo.conf pone «$XMR_TX»)."
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -335,7 +338,7 @@ instalar_monerod() {
 
 paso_monero() {
   si "$INSTALL_MONERO" || { info "Monero desactivado en nodo.conf"; return 0; }
-  titulo "Monero $MONERO_VERSION (solo Tor e I2P)"
+  titulo "Monero $MONERO_VERSION (sincroniza por $XMR_SYNC, transacciones por $XMR_TX)"
   [[ -s "$HOME/.tor-nodo/hs-monero/hostname" ]] || fallo "Falta la dirección onion de Monero: ejecuta antes el paso tor"
   if si "$INSTALL_I2P" && [[ ! -s "$HOME/.i2pd/monero-p2p.dat" ]]; then fallo "Faltan las claves I2P de Monero: ejecuta antes el paso i2p"; fi
   instalar_monerod
@@ -344,6 +347,17 @@ paso_monero() {
   if si "$INSTALL_I2P"; then XMR_I2P="$(i2p_b32 "$HOME/.i2pd/monero-p2p.dat")"; else XMR_I2P=""; fi; export XMR_I2P
   if si "$MONERO_PRUNE"; then MONERO_PRUNE_LINES=$'# Cadena podada\nprune-blockchain=1\nsync-pruned-blocks=1'; else MONERO_PRUNE_LINES="# Cadena completa (sin podar)"; fi
   export MONERO_PRUNE_LINES
+  local tx="$XMR_TX"
+  if ! si "$INSTALL_I2P" && [[ "$tx" != tor ]]; then aviso "XMR_TX=$tx necesita I2P (INSTALL_I2P=0): las transacciones saldrán solo por Tor"; tx=tor; fi
+  if [[ "$XMR_SYNC" == tor ]]; then
+    XMR_P2P_LINES=$'# Pares y bloques: todo por Tor\nproxy=127.0.0.1:9050'
+  else
+    XMR_P2P_LINES=$'# Pares y bloques: directo por internet (más rápido; los pares ven tu IP)'
+  fi
+  XMR_TX_LINES="# Transacciones propias solo por: $tx"
+  [[ "$tx" == tor || "$tx" == tor+i2p ]] && XMR_TX_LINES+=$'\ntx-proxy=tor,127.0.0.1:9050,16'
+  [[ "$tx" == i2p || "$tx" == tor+i2p ]] && XMR_TX_LINES+=$'\ntx-proxy=i2p,127.0.0.1:4447,16'
+  export XMR_P2P_LINES XMR_TX_LINES
   local c=0 conf="$DATA_DIR/Monero/bitmonero.conf"
   generar bitmonero.conf "$conf" && c=1 || true
   if ! si "$INSTALL_I2P" && grep -q 'i2p' "$conf"; then sed -i '/i2p/d' "$conf"; c=1; fi
