@@ -32,8 +32,8 @@
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 16px; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; }
   .card h2 { margin: 0 0 12px; font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 9px; color: var(--muted); }
-  .logo { width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; color: #fff; font-size: 13px; font-weight: 700; flex: none; }
-  .logo img { width: 22px; height: 22px; display: block; }
+  .logo { width: 22px; height: 22px; border-radius: 6px; display: inline-grid; place-items: center; color: #fff; font-size: 13px; font-weight: 700; flex: none; }
+  .logo img { width: 16px; height: 16px; display: block; }
   .pair { color: var(--text); }
   .price { font: 600 32px/1.15 var(--mono); letter-spacing: -.5px; font-variant-numeric: tabular-nums; }
   .price small { font-size: 15px; color: var(--muted); font-weight: 500; margin-left: 4px; }
@@ -123,9 +123,9 @@ function render() {
   if (!data) return;
   $('cards').innerHTML = PAIRS.map((P) => {
     const m = data[P.key];
-    if (!m) return `<div class="card"><h2><span class="logo">${P.logo}</span><span class="pair">${P.title}</span></h2><div class="sub">sin datos</div></div>`;
+    if (!m) return `<div class="card"><h2><span class="logo" style="background:${P.color}">${P.logo}</span><span class="pair">${P.title}</span></h2><div class="sub">sin datos</div></div>`;
     return `<div class="card">
-      <h2><span class="logo">${P.logo}</span><span class="pair">${P.title}</span></h2>
+      <h2><span class="logo" style="background:${P.color}">${P.logo}</span><span class="pair">${P.title}</span></h2>
       <div class="price">${P.fmt(m.price)}<small>${P.unit}</small></div>
       <div class="sub">${P.sub ? esc(P.sub(m.price)) : ''}</div>
       <div class="chg"><span class="badge"><span class="k">24 h</span>${pct(m.change24h)}</span><span class="badge"><span class="k">7 d</span>${pct(m.change7d)}</span></div>
