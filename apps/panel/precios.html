@@ -2,6 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Precios · nodo</title>
 <style>
@@ -32,6 +33,7 @@
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; }
   .card h2 { margin: 0 0 12px; font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 9px; color: var(--muted); }
   .logo { width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; color: #fff; font-size: 13px; font-weight: 700; flex: none; }
+  .logo img { width: 22px; height: 22px; display: block; }
   .pair { color: var(--text); }
   .price { font: 600 32px/1.15 var(--mono); letter-spacing: -.5px; font-variant-numeric: tabular-nums; }
   .price small { font-size: 15px; color: var(--muted); font-weight: 500; margin-left: 4px; }
@@ -93,9 +95,9 @@ const pct = (v) => v == null || !isFinite(v) ? '<span>—</span>' : `<span class
 const ago = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`; };
 
 const PAIRS = [
-  { key: 'btc_eur', title: 'BTC / EUR', logo: '₿', color: 'var(--btc)', fmt: (v) => nf(v, 0), unit: '€', full: eur },
-  { key: 'xmr_eur', title: 'XMR / EUR', logo: 'ɱ', color: 'var(--xmr)', fmt: (v) => nf(v, 2), unit: '€', full: eur },
-  { key: 'xmr_btc', title: 'XMR / BTC', logo: 'ɱ', color: 'var(--xmr)', fmt: (v) => nf(v, 8), unit: 'BTC', full: btcAmt,
+  { key: 'btc_eur', title: 'BTC / EUR', logo: '<img src="btc.svg" alt="₿">', color: 'var(--btc)', fmt: (v) => nf(v, 0), unit: '€', full: eur },
+  { key: 'xmr_eur', title: 'XMR / EUR', logo: '<img src="xmr.svg" alt="ɱ">', color: 'var(--xmr)', fmt: (v) => nf(v, 2), unit: '€', full: eur },
+  { key: 'xmr_btc', title: 'XMR / BTC', logo: '<img src="xmr.svg" alt="ɱ">', color: 'var(--xmr)', fmt: (v) => nf(v, 8), unit: 'BTC', full: btcAmt,
     sub: (p) => `${nf(Math.round(p * 1e8), 0)} sats por XMR · ${nf(1 / p, 2)} XMR por BTC` },
 ];
 let data = null, last = 0;
@@ -121,9 +123,9 @@ function render() {
   if (!data) return;
   $('cards').innerHTML = PAIRS.map((P) => {
     const m = data[P.key];
-    if (!m) return `<div class="card"><h2><span class="logo" style="background:${P.color}">${P.logo}</span><span class="pair">${P.title}</span></h2><div class="sub">sin datos</div></div>`;
+    if (!m) return `<div class="card"><h2><span class="logo">${P.logo}</span><span class="pair">${P.title}</span></h2><div class="sub">sin datos</div></div>`;
     return `<div class="card">
-      <h2><span class="logo" style="background:${P.color}">${P.logo}</span><span class="pair">${P.title}</span></h2>
+      <h2><span class="logo">${P.logo}</span><span class="pair">${P.title}</span></h2>
       <div class="price">${P.fmt(m.price)}<small>${P.unit}</small></div>
       <div class="sub">${P.sub ? esc(P.sub(m.price)) : ''}</div>
       <div class="chg"><span class="badge"><span class="k">24 h</span>${pct(m.change24h)}</span><span class="badge"><span class="k">7 d</span>${pct(m.change7d)}</span></div>

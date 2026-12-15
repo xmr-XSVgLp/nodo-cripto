@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 26 26">
+  <!-- Base blanca: lo que queda visible entre el naranja y el negro es la "M" -->
+  <circle cx="12" cy="12" r="12" fill="#fff"/>
+  <!-- Parte superior naranja, con borde negro -->
+  <path fill="#f26822" stroke="#000" stroke-width="0.8" stroke-linejoin="round" d="M12 0C5.37 0 0 5.37 0 12c0 1.33.23 2.61.62 3.82h3.58V5.73L12 13.55l7.8-7.82v10.1h3.58c.39-1.21.62-2.49.62-3.82C24 5.37 18.63 0 12 0z"/>
+  <!-- Parte inferior casi negra: franja de abajo que sube por dentro de la M -->
+  <path fill="#1c1c1c" d="M12 17.1l-5.2-5.21v6.35H1.76C3.87 21.69 7.68 24 12 24s8.13-2.31 10.24-5.76H17.2v-6.35z"/>
+  <!-- Borde negro del círculo -->
+  <circle cx="12" cy="12" r="12" fill="none" stroke="#000" stroke-width="1.2"/>
+</svg>
