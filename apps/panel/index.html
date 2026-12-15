@@ -79,7 +79,7 @@
   .wsub { color: var(--muted); font-size: 12px; margin: 14px 0 2px; font-weight: 600; text-transform: uppercase; letter-spacing: .4px; }
   .wsub:first-child { margin-top: 0; }
   .wide { grid-column: 1 / -1; }
-  .tabs { display: flex; gap: 6px; margin-left: auto; }
+  .tabs { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
   .tabs button { background: var(--panel2); border: 1px solid var(--line); color: var(--muted); border-radius: 8px; padding: 4px 12px; font-size: 12.5px; cursor: pointer; }
   .tabs button.on { color: var(--text); border-color: var(--muted); }
   .summary { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
@@ -290,7 +290,7 @@ function renderWallets(d) {
   const fpShort = fp ? `${fp.slice(0, 11)}…${fp.slice(-11)}` : '';
   const c = (lbl, v, tag) => v ? `<div class="conn"><span class="lbl">${lbl}</span><span class="mono" title="${esc(v)}">${esc(v)}</span>${tag ? `<span class="tagl ${tag === 'recomendado' ? 'rec' : ''}">${esc(tag)}</span>` : ''}<button data-copy="${esc(v)}">copiar</button></div>` : '';
   const sub = (t) => `<div class="wsub">${t}</div>`;
-  const tabs = [['electrum', 'Electrum'], ['trezor', 'Trezor Suite'], ['sparrow', 'Sparrow'], ['monero', 'Monero']];
+  const tabs = [['electrum', 'Electrum'], ['trezor', 'Trezor Suite'], ['sparrow', 'Sparrow'], ['monero', 'Monero'], ['atomic', 'Atomic swaps']];
   let left = '', right = '';
   if (walletTab === 'electrum') {
     left = sub('Red local') + c('Sin SSL (puerto 50001)', `${host}:50001:t`, 'recomendado') + c('Sin SSL, por IP', `${ip}:50001:t`) +
@@ -328,6 +328,20 @@ function renderWallets(d) {
       <li>Por Tor: URL la dirección onion, puerto <code>50001</code>, sin SSL; Sparrow usa su Tor interno o marca <b>Use Proxy</b> con <code>127.0.0.1:9050</code>.</li>
     </ol>
     <div class="wnote">Con SSL, Sparrow pregunta si confías en el certificado la primera vez: comprueba que la huella acaba en <code>${esc(fp.slice(-11))}</code>.</div>`;
+  } else if (walletTab === 'atomic') {
+    left = sub('Bitcoin (Electrum RPC URL)') + c('Red local, TCP', `tcp://${host}:50001`, 'recomendado') + c('Red local, TCP por IP', `tcp://${ip}:50001`) +
+      c('Por Tor (onion)', onionHost && `tcp://${onionHost}:50001`) +
+      sub('Monero (nodo)') + c('Red local', `http://${host}:18089`, 'recomendado') + c('Red local por IP', `http://${ip}:18089`) +
+      sub('asb (config.toml del maker)') +
+      c('[bitcoin]', `electrum_rpc_urls = ["tcp://${host}:50001"]`) + c('[monero]', `daemon_url = "http://${host}:18089"`);
+    right = `<ol class="steps">
+      <li><b>eigenwallet</b> (antes UnstoppableSwap): abre <b>Settings</b>.</li>
+      <li>En <b>Electrum RPC URLs</b> (servidores de Bitcoin) borra los que trae y añade <code>tcp://${esc(host)}:50001</code>. Si pones varios, los prueba en orden.</li>
+      <li>En <b>Monero Node</b> elige el nodo manual/personalizado y pon <code>http://${esc(host)}:18089</code>.</li>
+      <li>Reinicia la app para que use tus nodos. Si tienes activado Tor en la app, usa la dirección onion para Bitcoin.</li>
+      <li><b>asb</b> (si ofreces swaps como maker): pon las dos líneas de la izquierda en las secciones <code>[bitcoin]</code> y <code>[monero]</code> de su <code>config.toml</code>.</li>
+    </ol>
+    <div class="wnote">Usa <b>TCP</b> (<code>tcp://…:50001</code>), no <code>ssl://…:50002</code>: el certificado del nodo es autofirmado y estas apps lo rechazan. El nodo Monero entra sin contraseña desde <code>${esc((d.system || {}).allowIps || 'la red local')}</code>; fuera de esas redes pide usuario y contraseña. Electrs solo responde cuando Bitcoin está sincronizado e indexado.</div>`;
   } else {
     left = sub('Nodo Monero (RPC completo, red local)') + c('Nodo', `${host}:18089`, 'recomendado') + c('Nodo por IP', `${ip}:18089`) + c('Puerto alternativo', `${host}:18081`) +
       c('URL (Feather, Cake, asb…)', `http://${host}:18089`);

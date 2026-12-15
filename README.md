@@ -140,11 +140,12 @@ Al terminar, `./install.sh` muestra un resumen con todas las direcciones. Siempr
 | Explorador de Monero | `https://<NODE_NAME>:8081` |
 | Electrum / Sparrow / Trezor Suite | `<NODE_NAME>:50002:s` (SSL) o `<NODE_NAME>:50001:t` |
 | Carteras Monero | `<NODE_NAME>:18089` (o `:18081`) |
+| Atomic swaps (eigenwallet, asb) | Electrum `tcp://<NODE_NAME>:50001` y nodo Monero `http://<NODE_NAME>:18089` |
 | Desde fuera de casa | las direcciones `.onion` del resumen y del panel |
 
 ### Página de admin del panel
 
-En `https://<NODE_NAME>/panel/admin` puedes arrancar, parar y reiniciar los servicios, cambiar la caché y el modo Tor de Bitcoin Core, elegir por dónde sincroniza Monero (Tor o internet) y por dónde salen tus transacciones (Tor, I2P o las dos), y elegir desde qué redes se entra sin contraseña al RPC de Monero (o cambiar esa contraseña). Los ajustes se guardan en `nodo.conf` y se aplican con `install.sh` en segundo plano; la página muestra cómo va.
+En `https://<NODE_NAME>/panel/admin` puedes arrancar, parar y reiniciar los servicios, cambiar la caché y el modo Tor de Bitcoin Core, elegir por dónde sincroniza Monero (Tor o internet) y por dónde salen tus transacciones (Tor, I2P o las dos), elegir desde qué redes se entra sin contraseña al RPC de Monero (o cambiar esa contraseña), cambiar el nombre del nodo (`NODE_NAME`, vuelve a emitir el certificado) y cambiar la contraseña de la propia página. Los ajustes se guardan en `nodo.conf` y se aplican con `install.sh` en segundo plano; la página muestra cómo va.
 
 Antes hay que ponerle una contraseña (de 12 caracteres o más) desde una terminal en el nodo. Solo se guarda su hash, en `~/.nodo-admin`:
 ```bash

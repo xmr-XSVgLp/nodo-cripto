@@ -1,6 +1,7 @@
 // Página de administración del panel (/panel/admin).
 // - Entrada con contraseña: solo se guarda su hash scrypt en ~/.nodo-admin (lo crea "./install.sh admin").
-// - Acciones cerradas: arrancar / parar / reiniciar servicios y cambiar unos pocos ajustes de nodo.conf.
+// - Acciones cerradas: arrancar / parar / reiniciar servicios, cambiar unos pocos ajustes de nodo.conf
+//   y cambiar la contraseña de esta página o la del RPC de Monero.
 //   Los ajustes se validan uno a uno (nodo.conf lo lee bash) y los aplica install.sh en segundo plano.
 // - Nunca ejecuta comandos que vengan de la petición.
 const crypto = require('crypto');
@@ -73,12 +74,24 @@ const SETTINGS = {
   BITCOIN_TOR_ONLY: { group: 'bitcoin', check: (v) => v === '0' || v === '1' },
   BITCOIN_PRIVATEBROADCAST: { group: 'bitcoin', check: (v) => v === '0' || v === '1' },
   ALLOW_IPS: { group: 'monero', check: validAllowIps },
+  NODE_NAME: { group: 'node', check: validHost },
   XMR_SYNC: { group: 'xmrnet', check: (v) => v === 'tor' || v === 'internet' },
   XMR_TX: { group: 'xmrnet', check: (v) => v === 'tor' || ((v === 'i2p' || v === 'tor+i2p') && i2pInstalled()) },
 };
 // Qué pasos de install.sh aplican cada grupo de ajustes
-const APPLY = { bitcoin: ['bitcoin'], monero: ['rpcproxy', 'panel'], xmrnet: ['monero'] };
+// node: el certificado se vuelve a emitir con el nombre nuevo (y reinicia las webs con SSL) y el panel lo muestra
+const APPLY = { bitcoin: ['bitcoin'], monero: ['rpcproxy', 'panel'], xmrnet: ['monero'], node: ['ssl', 'panel'] };
 
+// Nombre del nodo: un nombre DNS (nodo.lan, cryptonode.casa…) o una IPv4
+function validHost(v) {
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(v)) return v.split('.').every((o) => +o <= 255);
+  return v.length <= 253 && /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/i.test(v) && !/^[0-9.]+$/.test(v);
+}
+
+function lanIp() {
+  for (const list of Object.values(os.networkInterfaces())) for (const a of list || []) if (a.family === 'IPv4' && !a.internal) return a.address;
+  return null;
+}
 function i2pInstalled() { return readConf(['INSTALL_I2P']).INSTALL_I2P !== '0'; }
 
 function validAllowIps(v) {
@@ -241,6 +254,7 @@ async function handle(req, res, url, services) {
         maxDbcache: Math.min(16384, Math.floor(os.totalmem() / 1048576 / 2)),
         ramMb: Math.round(os.totalmem() / 1048576),
         i2p: CONF && fs.existsSync(CONF) ? i2pInstalled() : true,
+        lanIp: lanIp(),
         services: services.map(([id, name]) => ({ id, name, canStop: !NO_STOP.has(id) })),
         job: await jobState(),
       });
@@ -262,7 +276,7 @@ async function handle(req, res, url, services) {
       const changes = {};
       for (const [k, v] of Object.entries(values)) {
         const s = SETTINGS[k];
-        const val = String(v).replace(/\s+/g, '');
+        const val = k === 'ALLOW_IPS' ? String(v).replace(/\s+/g, '') : String(v).trim(); // en la lista de IPs sobran los espacios
         if (!s || s.group !== group) return send(res, 400, { error: `Ajuste no permitido: ${k}` });
         if (!s.check(val)) return send(res, 400, { error: `Valor no válido para ${k}: ${val}` });
         changes[k] = val;
@@ -283,6 +297,26 @@ async function handle(req, res, url, services) {
       fs.renameSync(tmp, RPC_LOGIN);
       await run('systemctl', ['--user', '--no-block', 'restart', 'monero-rpc-auth.service']);
       return send(res, 200, { ok: true, user: 'monero', password: pass });
+    }
+
+    if (req.method === 'POST' && route === 'admin-password') {
+      const { current, password } = await readBody(req);
+      const now = Date.now();
+      failures = failures.filter((t) => now - t < FAIL_WINDOW_MS);
+      if (failures.length >= FAIL_MAX) return send(res, 429, { error: 'Demasiados intentos fallidos. Prueba más tarde.' });
+      if (!(await checkPassword(current))) {
+        failures.push(now);
+        await new Promise((r) => setTimeout(r, 1000));
+        return send(res, 403, { error: 'La contraseña actual no es correcta.' });
+      }
+      if (typeof password !== 'string' || password.length < 12 || password.length > 1024) return send(res, 400, { error: 'La contraseña nueva debe tener al menos 12 caracteres.' });
+      if (password === current) return send(res, 400, { error: 'La contraseña nueva es igual que la actual.' });
+      const tmp = `${HASH_FILE}.tmp-${process.pid}`;
+      fs.writeFileSync(tmp, `${hashPassword(password)}\n`, { mode: 0o600 });
+      fs.renameSync(tmp, HASH_FILE);
+      // Cierra las demás sesiones abiertas (en otros navegadores); esta sigue
+      for (const t of sessions.keys()) if (t !== token) sessions.delete(t);
+      return send(res, 200, { ok: true });
     }
 
     if (req.method === 'GET' && route === 'job') return send(res, 200, { job: await jobState() });

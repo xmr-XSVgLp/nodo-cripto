@@ -157,6 +157,33 @@
     <div id="newPass" hidden></div>
   </section>
 
+  <section>
+    <h2>Nombre del nodo</h2>
+    <p class="note">El nombre con el que entras al nodo en tu red (<code>https://<i>nombre</i>/panel</code>), el que se muestra en «Conectar carteras» y el que lleva el certificado SSL. Se guarda en <code>nodo.conf</code> (<code>NODE_NAME</code>) y se aplica con <code>./install.sh ssl panel</code>: el certificado se vuelve a emitir (las carteras con SSL te pedirán aceptarlo otra vez) y el panel se reinicia.</p>
+    <form id="nameForm" class="grid">
+      <label for="nodename">Nombre (o IP)</label>
+      <input type="text" id="nodename" spellcheck="false" autocomplete="off" required maxlength="253" pattern="[A-Za-z0-9.\-]+">
+      <div class="help">El nodo no puede cambiar tu DNS: en tu router o servidor DNS (OPNsense, AdGuard…) haz que el nombre nuevo apunte a la IP del nodo<span id="lanIp"></span>.</div>
+    </form>
+    <div class="row"><button class="primary" id="nameSave">Guardar y aplicar</button><span class="msg" id="nameMsg"></span></div>
+  </section>
+
+  <section>
+    <h2>Contraseña de esta página</h2>
+    <p class="note">Al cambiarla se cierran las sesiones abiertas en otros navegadores. Si la olvidas, pon otra desde una terminal en el nodo con <code>./install.sh admin</code>.</p>
+    <form id="apForm" class="grid">
+      <input type="text" name="username" value="admin" autocomplete="username" hidden>
+      <label for="apCur">Contraseña actual</label>
+      <input type="password" id="apCur" autocomplete="current-password" required>
+      <label for="apNew">Contraseña nueva</label>
+      <input type="password" id="apNew" autocomplete="new-password" minlength="12" required>
+      <div class="help">Al menos 12 caracteres.</div>
+      <label for="apNew2">Repite la nueva</label>
+      <input type="password" id="apNew2" autocomplete="new-password" minlength="12" required>
+    </form>
+    <div class="row"><button class="primary" id="apSave">Cambiar contraseña</button><span class="msg" id="apMsg"></span></div>
+  </section>
+
   <section id="jobBox" hidden>
     <h2>Última tarea</h2>
     <p class="note" id="jobInfo"></p>
@@ -218,6 +245,8 @@ async function load(fillForms) {
     $('toronly').value = settings.BITCOIN_TOR_ONLY ?? '1';
     $('pb').value = settings.BITCOIN_PRIVATEBROADCAST ?? '1';
     $('allow').value = settings.ALLOW_IPS ?? '';
+    $('nodename').value = settings.NODE_NAME || '';
+    $('lanIp').textContent = st.lanIp ? ` (${st.lanIp})` : '';
     setRadio('xsync', settings.XMR_SYNC || 'tor');
     setRadio('xtx', settings.XMR_TX || 'tor+i2p');
     $('xtI2p').disabled = $('xtBoth').disabled = !st.i2p;
@@ -299,6 +328,26 @@ $('xnetSave').addEventListener('click', () => {
   if (sync === 'internet' && (settings.XMR_SYNC || 'tor') !== 'internet') q = 'Monero sincronizará directo por internet: tu proveedor y los nodos a los que se conecte verán tu IP y que usas Monero. Tus transacciones seguirán saliendo solo por ' + tx.replace('+', ' + ').toUpperCase().replace('TOR', 'Tor') + '. Se reiniciará monerod. ¿Seguir?';
   if (!confirm(q)) return;
   save('xmrnet', { XMR_SYNC: sync, XMR_TX: tx }, $('xnetSave'), $('xnetMsg'));
+});
+
+$('nameSave').addEventListener('click', () => {
+  if (!$('nameForm').reportValidity()) return;
+  const v = $('nodename').value.trim();
+  if (v === (settings.NODE_NAME || '')) return msg($('nameMsg'), 'No había nada que cambiar.', true);
+  if (!confirm(`El nodo pasará a llamarse ${v}. Se volverá a emitir el certificado SSL y se reiniciarán el panel y las webs con SSL. Acuérdate de apuntar ${v} a la IP del nodo en tu DNS. ¿Seguir?`)) return;
+  save('node', { NODE_NAME: v }, $('nameSave'), $('nameMsg'));
+});
+
+$('apSave').addEventListener('click', async () => {
+  if (!$('apForm').reportValidity()) return;
+  if ($('apNew').value !== $('apNew2').value) return msg($('apMsg'), 'Las dos contraseñas nuevas no coinciden.', false);
+  $('apSave').disabled = true;
+  try {
+    await api('admin-password', { current: $('apCur').value, password: $('apNew').value });
+    $('apForm').reset();
+    msg($('apMsg'), 'Contraseña cambiada. Las demás sesiones se han cerrado.', true);
+  } catch (err) { msg($('apMsg'), err.message, false); }
+  finally { $('apSave').disabled = false; }
 });
 
 $('xmrSave').addEventListener('click', () => {
