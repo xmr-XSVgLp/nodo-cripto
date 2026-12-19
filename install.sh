@@ -106,6 +106,7 @@ paso_sistema() {
   # Servicios de usuario que arrancan al encender aunque nadie inicie sesión
   sudo loginctl enable-linger "$USER"
   ok "linger activado para $USER"
+  bus_usuario esperar
 
   montar_discos
   montar_nas

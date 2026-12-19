@@ -8,6 +8,8 @@ BTC_DATADIR="${BITCOIN_DIR:-${DATA_DIR%/}/Bitcoin}"
 ELECTRS_DIR="${ELECTRS_DIR:-${DATA_DIR%/}/electrs-db}"
 MONERO_DIR="${MONERO_DIR:-${DATA_DIR%/}/Monero}"
 
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"   # también desde su - / pct enter
+
 echo "== Servicios"
 for u in tor-nodo i2pd-nodo bitcoind electrs electrs-ssl mempool-backend mempool-frontend monerod monero-rpc-auth xmr-explorer xmr-explorer-ssl panel; do
   [[ -f "$HOME/.config/systemd/user/$u.service" ]] || continue

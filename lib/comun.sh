@@ -9,6 +9,18 @@ aviso()  { printf '    %s⚠ %s%s\n' "$C_AV" "$*" "$C_0" >&2; }
 fallo()  { printf '\n%s✖ %s%s\n' "$C_ER" "$*" "$C_0" >&2; exit 1; }
 si()     { [[ "${1:-0}" == 1 ]]; }
 
+# Sin sesión de systemd-logind (su - nodo, pct enter, cron) no hay XDG_RUNTIME_DIR y «systemctl --user»
+# no encuentra el gestor de servicios del usuario (lo mantiene en marcha linger, que activa paso_sistema).
+bus_usuario() { # [esperar]
+  local i u; u="$(id -u)"
+  export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$u}"
+  [[ -S "$XDG_RUNTIME_DIR/systemd/private" || "${1:-}" != esperar ]] && return 0
+  sudo systemctl start "user@$u.service" || true
+  for i in {1..40}; do [[ -S "$XDG_RUNTIME_DIR/systemd/private" ]] && return 0; sleep 0.5; done
+  fallo "No arranca el gestor de servicios del usuario. Mira: sudo systemctl status user@$u"
+}
+bus_usuario
+
 UNIT_DIR="$HOME/.config/systemd/user"
 SECRETOS="$HOME/.nodo-secretos"
 TMP_BASE="${TMPDIR:-/tmp}/nodo-cripto-$$"
