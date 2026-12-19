@@ -158,11 +158,22 @@ function ipLocal(ip) {
   return v === '::1' || /^f[cd][0-9a-f]{2}:/i.test(v) || /^fe[89ab][0-9a-f]:/i.test(v);
 }
 
+// Por HTTPS la conexión llega reenviada desde 127.0.0.1 (ver «mux» abajo): las direcciones de verdad se
+// guardan aquí, por el puerto de origen de ese reenvío
+const INTERNAL_TLS_PORT = parseInt(process.env.INTERNAL_TLS_PORT || '8444', 10);
+const tlsOrigen = new Map();
+function origen(req) {
+  const s = req.socket;
+  if (s.localPort === INTERNAL_TLS_PORT && tlsOrigen.has(s.remotePort)) return tlsOrigen.get(s.remotePort);
+  return { remote: s.remoteAddress, local: s.localAddress };
+}
+
 function inicio(req, res) {
   try {
-    // El enlace al panel solo se enseña a quien entra desde la red local, con la IP del nodo
-    const local = ipLocal(req.socket.remoteAddress);
-    const ip = String(req.socket.localAddress || '').replace(/^::ffff:/, '');
+    // El enlace al panel solo se enseña a quien entra desde la red local, con la IP del nodo (LAN_IP)
+    const o = origen(req);
+    const local = ipLocal(o.remote);
+    const ip = (process.env.LAN_IP || String(o.local || '')).replace(/^::ffff:/, '');
     const host = ip.includes(':') ? `[${ip}]` : ip;
     const html = fs.readFileSync(INICIO, 'utf8')
       .replace('__PANEL__', local && ip ? `http://${host}:${PANEL_PORT}/` : '')
@@ -239,7 +250,6 @@ if (process.env.TLS_CERT && process.env.TLS_KEY) {
   const REDIRECT_PORTS = ports(process.env.HTTP_REDIRECT_PORTS);
   const MAIN_HTTPS_PORT = HTTPS_PORTS[0];
   const HTTPS_HOST = process.env.HTTPS_HOST || '0.0.0.0';
-  const INTERNAL_TLS_PORT = parseInt(process.env.INTERNAL_TLS_PORT || '8444', 10);
 
   const httpsServer = https.createServer(
     { cert: fs.readFileSync(process.env.TLS_CERT), key: fs.readFileSync(process.env.TLS_KEY) },
@@ -265,6 +275,9 @@ if (process.env.TLS_CERT && process.env.TLS_KEY) {
     socket.once('data', (buf) => {
       if (buf[0] === 0x16) {
         const upstream = net.connect(INTERNAL_TLS_PORT, '127.0.0.1', () => {
+          const k = upstream.localPort;
+          tlsOrigen.set(k, { remote: socket.remoteAddress, local: socket.localAddress });
+          upstream.on('close', () => tlsOrigen.delete(k));
           upstream.write(buf);
           socket.pipe(upstream); upstream.pipe(socket);
         });
