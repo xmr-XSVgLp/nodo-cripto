@@ -25,7 +25,7 @@ Las descargas se comprueban antes de instalarlas:
 
 ## Requisitos
 
-- **Debian 13 (trixie)**, recién instalado, con un **usuario normal que pueda usar `sudo`**. Puede ser una VM de Proxmox.
+- **Debian 13 (trixie)**, recién instalado, con un **usuario normal que pueda usar `sudo`**. Puede ser una VM o un contenedor LXC de Proxmox (ver [Proxmox: contenedor LXC](#proxmox-contenedor-lxc)).
 - **RAM:** 12 GB o más. 16 GB van holgados.
 - **CPU:** 4 núcleos o más. Compilar todo tarda de 1 a 3 horas.
 - **Disco para las cadenas:** unos **1,1 TB** hoy, que van creciendo. Pon **2 TB** o más.
@@ -83,15 +83,18 @@ sudo apt install -y git
 git clone https://github.com/<tu-usuario>/nodo-cripto.git ~/nodo-cripto && cd ~/nodo-cripto
 ```
 ```bash
-cp nodo.conf.example nodo.conf
-```
-```bash
-nano nodo.conf
-```
-Revisa al menos `DATA_DIR`, `NODE_NAME` (el nombre DNS del nodo en tu red) y `ALLOW_IPS`. Luego:
-```bash
 ./install.sh
 ```
+
+La primera vez (sin `nodo.conf`), antes de instalar ni arrancar nada, abre un **asistente web de configuración**. En la terminal sale una dirección como `http://192.168.1.50:8099/?c=…`: ábrela en el navegador de un ordenador de tu red. El código solo vale para esa sesión. En el asistente eliges:
+
+1. **El disco de las cadenas** (`DATA_DIR`): un disco montado, una carpeta o un disco conectado sin montar (se monta y se añade a `/etc/fstab`; no se formatea). Al elegirlo dice si **ya tiene cadenas sincronizadas** (Bitcoin, electrs, Monero) y, si es así, **se aprovechan**: el nodo sigue desde donde estaban. También ajusta lo que tiene que coincidir con ellas (poda de Monero, txindex, carpeta de bloques).
+2. **Dónde van los bloques de Bitcoin**: en el mismo disco, en otra carpeta o en un **NAS** (NFS o SMB). Ver [NAS](#nas-para-los-bloques-de-bitcoin).
+3. La red (nombre del nodo, redes sin contraseña), qué instalar, las opciones de Bitcoin y Monero y la contraseña de la página de admin.
+
+Si el disco viene de otro nodo, puedes pedir **direcciones nuevas**: se borran la clave .onion de Bitcoin y la lista de pares de Monero del nodo anterior, y este nodo tendrá direcciones .onion propias, sin relación con las de antes.
+
+Al pulsar **Guardar e instalar** escribe `nodo.conf` y la instalación sigue en la terminal. Para volver a abrir el asistente más tarde: `./install.sh configurar` (luego `./install.sh` para aplicar). Si prefieres no usar el navegador: `cp nodo.conf.example nodo.conf`, edítalo y ejecuta `./install.sh`.
 
 Se ejecuta **con tu usuario, no como root**, desde una sesión SSH o desde la consola. Pide la contraseña de `sudo` al principio, para los paquetes y la base de datos.
 
@@ -126,6 +129,36 @@ Mientras sincronizan, los exploradores y las carteras no van a funcionar del tod
 Para ir más rápido la primera vez, puedes poner `BITCOIN_TOR_ONLY=0` y `BITCOIN_DBCACHE=4096` en `nodo.conf`. Cuando Bitcoin esté al día, vuelve a `BITCOIN_TOR_ONLY=1` y `BITCOIN_DBCACHE=2048` y ejecuta `./install.sh bitcoin`.
 
 Con Monero pasa igual: `XMR_SYNC=internet` sincroniza la cadena directo por internet (tu proveedor y los nodos ven tu IP y que usas Monero), y `XMR_SYNC=tor` lo vuelve a pasar todo por Tor; se aplica con `./install.sh monero`. En los dos casos monerod no escucha en tu red y tus transacciones salen solo por Tor y/o I2P (`XMR_TX`).
+
+### NAS para los bloques de Bitcoin
+
+En un NAS solo van los **bloques** de Bitcoin (~850 GB, `BITCOIN_BLOCKSDIR`). Las bases de datos (chainstate e índices de Bitcoin, electrs y Monero) se quedan siempre en el disco local: sobre NFS o SMB pueden **corromperse** o ir muy lentas.
+
+- **NFS:** pon la IP del NAS y la carpeta exportada (p. ej. `/volume1/bitcoin`). El NAS tiene que dejar escribir al uid de tu usuario (normalmente 1000).
+- **SMB/CIFS:** pon la IP del NAS, el recurso compartido, el usuario y la contraseña. La contraseña se guarda en `~/.nodo-secretos` y en `/etc/nodo-cripto/nas-smb.cred` (solo root).
+
+`install.sh` instala `nfs-common` o `cifs-utils`, añade el montaje a `/etc/fstab` (con `nofail`, para que el nodo arranque aunque el NAS no esté) y comprueba que puede escribir. Si el NAS no está montado, bitcoind espera hasta que lo esté.
+
+### Proxmox: contenedor LXC
+
+`proxmox/crear-lxc.sh` crea, en el host de Proxmox, un contenedor Debian 13 sin privilegios listo para `./install.sh`:
+
+```bash
+./proxmox/crear-lxc.sh --datos /mnt/nodo-datos --ip 192.168.30.12/24 --gw 192.168.30.1 --repo https://github.com/<tu-usuario>/nodo-cripto.git
+```
+
+- `--datos`: carpeta **del host** donde está montado el disco de las cadenas. Dentro queda en `/mnt/Blockchain`.
+- `--bloques` (opcional): carpeta del host para los bloques (otro disco, o un NAS montado **en el host**). Dentro queda en `/mnt/bloques-bitcoin`; en el asistente elige «Otra carpeta». Dentro de un LXC sin privilegios no se puede montar un NAS.
+- El uid de tu usuario (1000) es el **mismo dentro y fuera** del contenedor (`lxc.idmap`): los archivos del disco valen igual aquí, en una VM o en otro PC. Si el disco trae cadenas de otro uid, `--chown` les cambia el dueño.
+- `--simular` enseña lo que haría sin tocar nada. `--ayuda` lista el resto de opciones (RAM, núcleos, almacenamiento, VLAN, MAC…).
+
+### Mover el nodo a otra máquina
+
+1. En el nodo viejo, para los servicios (`systemctl --user stop mempool-backend electrs bitcoind monerod`) y apágalo.
+2. Conecta el disco de las cadenas a la máquina nueva. En Proxmox con LXC: móntalo en el host y crea el contenedor con `crear-lxc.sh --datos …`. En una VM: pásale el disco (ver arriba).
+3. Clona el repo y ejecuta `./install.sh`. En el asistente elige ese disco: detecta las cadenas y las aprovecha. Marca **direcciones nuevas** si no quieres que el nodo nuevo use las direcciones .onion del viejo.
+
+Las contraseñas (RPC, Monero, admin), el certificado y las direcciones .onion de Monero y de los exploradores se crean nuevas. Actualiza las carteras con los datos nuevos que da el resumen.
 
 ---
 
@@ -163,6 +196,7 @@ El certificado es **autofirmado**: la primera vez el navegador y las carteras av
 | 8081 | Explorador de Monero (HTTPS) |
 | 50001, 50002 | electrs (sin cifrar / SSL) |
 | 18081, 18089 | RPC de Monero (proxy con contraseña fuera de `ALLOW_IPS`) |
+| 8099 | Asistente de configuración: solo mientras está abierto (con código de un solo uso), se cierra al guardar |
 
 Todo lo demás (RPC de Bitcoin, P2P, Tor, I2P, base de datos) escucha solo en `127.0.0.1`. **No abras ningún puerto a internet en el router**: desde fuera se entra por Tor.
 

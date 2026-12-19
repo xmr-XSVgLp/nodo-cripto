@@ -6,6 +6,7 @@ After=network-online.target tor-nodo.service
 
 [Service]
 Type=simple
+${BTC_ESPERA_LINES}
 ExecStart=${HOME_DIR}/.local/bin/bitcoind -datadir=${BTC_DATADIR} -printtoconsole=0
 Restart=on-failure
 RestartSec=30

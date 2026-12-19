@@ -35,7 +35,14 @@ cargar_config() {
   export LAN_IP
   export BTC_RPC_USER=mempool
   export REPO_DIR="$REPO"
-  : "${BITCOIN_BLOCKSDIR:=}" "${EXTRA_SANS:=}" "${JOBS:=}"
+  : "${BITCOIN_BLOCKSDIR:=}" "${EXTRA_SANS:=}" "${JOBS:=}" "${DATA_DISCO_UUID:=}"
+  : "${NAS_TIPO:=}" "${NAS_SERVIDOR:=}" "${NAS_RECURSO:=}" "${NAS_PUNTO:=}" "${NAS_USUARIO:=}" "${NAS_DOMINIO:=}"
+  BITCOIN_BLOCKSDIR="${BITCOIN_BLOCKSDIR%/}"
+  [[ -z "$NAS_TIPO" || "$NAS_TIPO" == nfs || "$NAS_TIPO" == smb ]] || fallo "NAS_TIPO debe ser nfs, smb o vacío (en nodo.conf pone «$NAS_TIPO»)."
+  if [[ -n "$NAS_TIPO" ]]; then
+    [[ -n "$NAS_SERVIDOR" && -n "$NAS_RECURSO" && -n "$NAS_PUNTO" ]] || fallo "Con NAS_TIPO hacen falta NAS_SERVIDOR, NAS_RECURSO y NAS_PUNTO en nodo.conf."
+    [[ "$BITCOIN_BLOCKSDIR" == "$NAS_PUNTO"/* ]] || fallo "Con NAS, BITCOIN_BLOCKSDIR tiene que ser una carpeta dentro de NAS_PUNTO ($NAS_PUNTO)."
+  fi
   : "${XMR_EXPLORER_COMMIT:=29593b709edeb23daba035009ccd134a5862543a}" "${XMR_EXPLORER_MONERO_SRC:=0.18.4.0}"
   : "${XMR_SYNC:=tor}" "${XMR_TX:=tor+i2p}"
   [[ "$XMR_SYNC" == tor || "$XMR_SYNC" == internet ]] || fallo "XMR_SYNC debe ser tor o internet (en nodo.conf pone «$XMR_SYNC»)."
@@ -60,6 +67,8 @@ paso_sistema() {
   si "$INSTALL_ELECTRS" && p+=(cargo rustc clang libclang-dev)
   si "$INSTALL_MEMPOOL" && p+=(nodejs npm mariadb-server rsync cargo rustc)
   if si "$INSTALL_PANEL" || si "$INSTALL_MONERO_RPC_PROXY"; then p+=(nodejs); fi
+  [[ "$NAS_TIPO" == nfs ]] && p+=(nfs-common)
+  [[ "$NAS_TIPO" == smb ]] && p+=(cifs-utils)
   si "$INSTALL_XMR_EXPLORER" && p+=(libboost-all-dev libasio-dev libunbound-dev libunwind-dev libssl-dev libcurl4-openssl-dev
            libgtest-dev libreadline-dev libzmq3-dev libsodium-dev libhidapi-dev libhidapi-libusb0 miniupnpc
            libminiupnpc-dev libexpat1-dev doxygen graphviz)
@@ -85,6 +94,7 @@ paso_sistema() {
   sudo loginctl enable-linger "$USER"
   ok "linger activado para $USER"
 
+  montar_disco_datos
   if [[ ! -d "$DATA_DIR" ]]; then sudo mkdir -p "$DATA_DIR"; fi
   if ! mountpoint -q "$DATA_DIR"; then
     aviso "$DATA_DIR no es un punto de montaje: las cadenas irán al disco del sistema."
@@ -94,8 +104,99 @@ paso_sistema() {
   local libre; libre=$(df -BG --output=avail "$DATA_DIR" | tail -1 | tr -dc 0-9)
   info "espacio libre en $DATA_DIR: ${libre} GB"
   (( libre > 1400 )) || aviso "Bitcoin + electrs + Monero ocupan ~1,1 TB y crecen. Con menos de 1,4 TB libres se quedará corto."
-  if [[ -n "$BITCOIN_BLOCKSDIR" ]]; then mkdir -p "$BITCOIN_BLOCKSDIR" || sudo install -d -o "$USER" "$BITCOIN_BLOCKSDIR"; fi
+  montar_nas
+  if [[ -n "$BITCOIN_BLOCKSDIR" ]]; then mkdir -p "$BITCOIN_BLOCKSDIR" 2>/dev/null || sudo install -d -o "$USER" -g "$(id -gn)" "$BITCOIN_BLOCKSDIR"; fi
+  cadenas_existentes
   mkdir -p "$HOME/.local/bin" "$UNIT_DIR"
+}
+
+# Disco elegido en el asistente (DATA_DISCO_UUID): se monta en DATA_DIR y se añade a /etc/fstab. No se formatea.
+montar_disco_datos() {
+  [[ -n "$DATA_DISCO_UUID" ]] || return 0
+  mountpoint -q "$DATA_DIR" && return 0
+  local dev="/dev/disk/by-uuid/$DATA_DISCO_UUID" fs
+  [[ -e "$dev" ]] || fallo "No encuentro el disco con UUID $DATA_DISCO_UUID (DATA_DISCO_UUID en nodo.conf). ¿Está conectado?"
+  fs="$(lsblk -no FSTYPE "$dev" | head -n1)"
+  [[ "$fs" == ext4 || "$fs" == xfs || "$fs" == btrfs ]] || fallo "El disco $DATA_DISCO_UUID tiene formato «$fs»: solo se montan ext4, xfs o btrfs."
+  sudo mkdir -p "$DATA_DIR"
+  if ! grep -qE "^UUID=$DATA_DISCO_UUID[[:space:]]" /etc/fstab; then
+    sudo cp -p /etc/fstab "/etc/fstab.bak-$(date +%Y%m%d-%H%M%S)"
+    echo "UUID=$DATA_DISCO_UUID $DATA_DIR $fs defaults,noatime,nofail 0 2" | sudo tee -a /etc/fstab >/dev/null
+  fi
+  sudo systemctl daemon-reload
+  sudo mount "$DATA_DIR" || fallo "No se pudo montar el disco en $DATA_DIR (mira la línea UUID=$DATA_DISCO_UUID en /etc/fstab)."
+  ok "disco $DATA_DISCO_UUID ($fs) montado en $DATA_DIR y añadido a /etc/fstab"
+}
+
+# NAS para los bloques de Bitcoin (NFS o SMB), en /etc/fstab. Las bases de datos no van nunca al NAS.
+montar_nas() {
+  [[ -n "$NAS_TIPO" ]] || return 0
+  local src tipo opts linea cred=/etc/nodo-cripto/nas-smb.cred
+  if [[ "$NAS_TIPO" == nfs ]]; then
+    src="$NAS_SERVIDOR:$NAS_RECURSO" tipo=nfs opts="_netdev,nofail,noatime"
+  else
+    src="//$NAS_SERVIDOR/$NAS_RECURSO" tipo=cifs
+    opts="credentials=$cred,uid=$(id -u),gid=$(id -g),file_mode=0640,dir_mode=0750,_netdev,nofail,noatime"
+    local clave; clave="$(grep -E '^NAS_SMB_PASS=' "$SECRETOS" 2>/dev/null | head -n1 | cut -d= -f2- || true)"
+    [[ -n "$clave" ]] || fallo "Falta la contraseña del NAS (NAS_SMB_PASS en ~/.nodo-secretos). Vuelve a ejecutar ./install.sh configurar."
+    sudo install -d -m 700 /etc/nodo-cripto
+    { printf 'username=%s\npassword=%s\n' "$NAS_USUARIO" "$clave"; if [[ -n "$NAS_DOMINIO" ]]; then printf 'domain=%s\n' "$NAS_DOMINIO"; fi; } \
+      | sudo install -m 600 -o root -g root /dev/stdin "$cred"
+    unset clave
+  fi
+  linea="$src $NAS_PUNTO $tipo $opts 0 0"
+  sudo mkdir -p "$NAS_PUNTO"
+  if ! grep -qxF "$linea" /etc/fstab; then
+    sudo cp -p /etc/fstab "/etc/fstab.bak-$(date +%Y%m%d-%H%M%S)"
+    if awk -v p="$NAS_PUNTO" '$2 == p' /etc/fstab | grep -q .; then
+      mountpoint -q "$NAS_PUNTO" && sudo umount "$NAS_PUNTO"
+      sudo awk -v p="$NAS_PUNTO" '$2 != p' /etc/fstab | sudo tee /etc/fstab.nuevo >/dev/null && sudo mv /etc/fstab.nuevo /etc/fstab
+    fi
+    echo "$linea" | sudo tee -a /etc/fstab >/dev/null
+    sudo systemctl daemon-reload
+  fi
+  mountpoint -q "$NAS_PUNTO" || sudo mount "$NAS_PUNTO" \
+    || fallo "No se pudo montar el NAS ($src en $NAS_PUNTO). Comprueba el servidor, la carpeta y los permisos (o el usuario y la contraseña) en el NAS."
+  local prueba="$NAS_PUNTO/.nodo-prueba-$$"
+  mkdir -p "$BITCOIN_BLOCKSDIR" 2>/dev/null && touch "$prueba" 2>/dev/null && rm -f "$prueba" \
+    || fallo "El NAS está montado pero tu usuario ($(id -un), uid $(id -u)) no puede escribir en $BITCOIN_BLOCKSDIR. Dale permiso en el NAS."
+  ok "NAS ($NAS_TIPO) montado en $NAS_PUNTO; bloques de Bitcoin en $BITCOIN_BLOCKSDIR"
+  aviso "en el NAS solo van los bloques: las bases de datos (chainstate, electrs, Monero) siguen en $DATA_DIR"
+}
+
+# Cadenas que ya hay en el disco (de otro nodo): se reutilizan. Tienen que ser de este usuario.
+cadenas_existentes() {
+  local d hay=() ajenas=()
+  for d in "$DATA_DIR/Bitcoin" "$DATA_DIR/electrs-db" "$DATA_DIR/Monero" ${BITCOIN_BLOCKSDIR:+"$BITCOIN_BLOCKSDIR/blocks"}; do
+    [[ -e "$d" ]] || continue
+    [[ "$(stat -c %u "$d")" == "$(id -u)" ]] || ajenas+=("$d")
+  done
+  [[ -d "$DATA_DIR/Bitcoin/chainstate" ]] && hay+=(Bitcoin)
+  [[ -n "$(ls -A "$DATA_DIR/electrs-db" 2>/dev/null)" ]] && hay+=(electrs)
+  [[ -s "$DATA_DIR/Monero/lmdb/data.mdb" ]] && hay+=(Monero)
+  if (( ${#ajenas[@]} )); then
+    if systemd-detect-virt -cq; then
+      fallo "Estas carpetas son de otro usuario: ${ajenas[*]}. En un contenedor LXC hay que cambiarlo desde el host de Proxmox (crear-lxc.sh --chown)."
+    fi
+    for d in "${ajenas[@]}"; do
+      info "cambiando el dueño de $d a $USER (con muchos archivos tarda unos minutos)…"
+      sudo chown -R "$USER:$(id -gn)" "$d"
+    done
+    ok "cadenas con dueño $USER"
+  fi
+  (( ${#hay[@]} )) && ok "cadenas ya sincronizadas en $DATA_DIR, se aprovechan: ${hay[*]}"
+
+  # Direcciones nuevas (lo pide el asistente): fuera la clave .onion de Bitcoin y la lista de pares de Monero del nodo anterior
+  local marca="$HOME/.cache/nodo-cripto/direcciones-nuevas"
+  if [[ -f "$marca" ]]; then
+    if systemctl --user is-active --quiet bitcoind monerod 2>/dev/null; then
+      aviso "bitcoind o monerod están en marcha: no se renuevan las direcciones (para ambos y vuelve a ejecutar ./install.sh sistema)"
+    else
+      rm -f "$DATA_DIR/Bitcoin/onion_v3_private_key" "$DATA_DIR/Bitcoin/i2p_private_key" "$DATA_DIR/Monero/p2pstate.bin"
+      rm -f "$marca"
+      ok "direcciones del nodo anterior borradas: este nodo tendrá direcciones .onion nuevas"
+    fi
+  fi
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -219,13 +320,22 @@ paso_bitcoin() {
     e+=$'# Internet normal y, para nodos .onion, Tor\nonion=127.0.0.1:9050\n'
   fi
   export BITCOIN_EXTRA="$e"
+  # Con el NAS: bitcoind espera (hasta 10 min, y luego reintenta) a que esté montado
+  if [[ -n "$NAS_TIPO" ]]; then
+    BTC_ESPERA_LINES="TimeoutStartSec=660
+ExecStartPre=/usr/bin/timeout 600 /bin/sh -c 'until mountpoint -q $NAS_PUNTO && [ -d $BITCOIN_BLOCKSDIR ]; do sleep 5; done'"
+  else
+    BTC_ESPERA_LINES=""
+  fi
+  export BTC_ESPERA_LINES
   BTC_RPC_PASS="$(secreto BTC_RPC_PASS)"; export BTC_RPC_PASS
 
   local c=0
   generar bitcoin.conf "$BTC_DATADIR/bitcoin.conf" 600 && c=1 || true
   servicio bitcoind && c=1 || true
   arrancar bitcoind "$c"
-  info "La primera vez, Bitcoin Core sincroniza la cadena desde cero (por Tor puede tardar varios días)."
+  if [[ -d "$BTC_DATADIR/chainstate" ]]; then info "Bitcoin Core sigue desde la cadena que ya hay en $BTC_DATADIR."
+  else info "La primera vez, Bitcoin Core sincroniza la cadena desde cero (por Tor puede tardar varios días)."; fi
   info "Progreso:  ~/.local/bin/bitcoin-cli -datadir=$BTC_DATADIR getblockchaininfo | grep -E 'blocks|progress'"
 }
 
@@ -363,7 +473,8 @@ paso_monero() {
   if ! si "$INSTALL_I2P" && grep -q 'i2p' "$conf"; then sed -i '/i2p/d' "$conf"; c=1; fi
   servicio monerod && c=1 || true
   arrancar monerod "$c"
-  info "Monero empieza a sincronizar desde cero (1–3 días)."
+  if [[ -s "$DATA_DIR/Monero/lmdb/data.mdb" ]]; then info "Monero sigue desde la cadena que ya hay en $DATA_DIR/Monero."
+  else info "Monero empieza a sincronizar desde cero (1–3 días)."; fi
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -484,11 +595,37 @@ EOF
 }
 
 # ---------------------------------------------------------------------------------------------
+# Asistente web de configuración: escribe nodo.conf antes de instalar nada.
+configurar() {
+  titulo "Configuración inicial (en el navegador)"
+  [[ $EUID -ne 0 ]] || fallo "Ejecútalo con tu usuario normal, no como root (pedirá sudo cuando haga falta)."
+  if ! command -v python3 >/dev/null; then
+    info "hace falta python3 para el asistente: instalándolo…"
+    sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 >/dev/null
+  fi
+  local ip; ip="${LAN_IP:-$(detectar_ip)}"
+  [[ -n "$ip" ]] || fallo "No se pudo detectar la IP de red. Crea nodo.conf a mano:  cp nodo.conf.example nodo.conf"
+  info "Si no tienes navegador a mano: Ctrl+C, y  cp nodo.conf.example nodo.conf  (y edítalo)."
+  local rc=0
+  python3 -I "$REPO/apps/configurar/configurar.py" --repo "$REPO" --ip "$ip" --puerto "${CONFIG_PORT:-8099}" || rc=$?
+  (( rc == 0 )) || fallo "Configuración cancelada: no se ha instalado nada."
+  ok "nodo.conf guardado"
+}
+
+# ---------------------------------------------------------------------------------------------
 main() {
   if [[ "${1:-}" == --lista || "${1:-}" == -h || "${1:-}" == --help ]]; then
-    echo "Pasos (en orden): ${PASOS[*]}"; echo "Aparte: admin (contraseña de la página de admin del panel)"
+    echo "Pasos (en orden): ${PASOS[*]}"
+    echo "Aparte: configurar (asistente web que escribe nodo.conf), admin (contraseña de la página de admin del panel)"
     echo "Uso: ./install.sh [paso ...]"; exit 0
   fi
+  if [[ "${1:-}" == configurar ]]; then
+    configurar
+    info "Para aplicar los cambios:  ./install.sh"
+    exit 0
+  fi
+  # Primera vez (sin nodo.conf): primero el asistente; después se instala todo
+  if [[ ! -f "$REPO/nodo.conf" ]] && (( $# == 0 )); then configurar; fi
   cargar_config
   local pasos=("$@") p
   (( ${#pasos[@]} )) || pasos=("${PASOS[@]}")

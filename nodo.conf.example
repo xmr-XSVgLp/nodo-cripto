@@ -1,5 +1,6 @@
 # Configuración de nodo-cripto.
-# Copia este archivo a "nodo.conf" y cámbialo a tu gusto antes de ejecutar ./install.sh
+# La primera vez, ./install.sh abre un asistente web que crea nodo.conf (y ./install.sh configurar
+# lo vuelve a abrir). También se puede copiar este archivo a "nodo.conf" y cambiarlo a mano:
 #   cp nodo.conf.example nodo.conf
 # nodo.conf no se sube a git (está en .gitignore).
 
@@ -9,6 +10,25 @@ DATA_DIR=/mnt/Blockchain
 # Opcional: los bloques de Bitcoin (~850 GB) en otra carpeta, p. ej. un HDD,
 # dejando chainstate e índices (más rápidos en SSD) en DATA_DIR/Bitcoin. Vacío = todo en DATA_DIR.
 BITCOIN_BLOCKSDIR=
+# Opcional: UUID de un disco (ext4/xfs/btrfs, sin montar) que install.sh monta en DATA_DIR y añade a /etc/fstab.
+# No se formatea: si ya tiene cadenas sincronizadas (Bitcoin/, electrs-db/, Monero/), se aprovechan.
+DATA_DISCO_UUID=
+
+# --- NAS para los bloques de Bitcoin (opcional) -------------------------------
+# Solo los bloques (~850 GB) van al NAS; las bases de datos se quedan en DATA_DIR (en un disco de
+# red pueden corromperse o ir muy lentas). Con NAS, BITCOIN_BLOCKSDIR va dentro de NAS_PUNTO.
+# En un contenedor LXC no se monta dentro: móntalo en el host y pásalo (proxmox/crear-lxc.sh --bloques).
+# NAS_TIPO: nfs, smb o vacío (sin NAS)
+NAS_TIPO=
+# IP o nombre del NAS
+NAS_SERVIDOR=
+# NFS: carpeta exportada (p. ej. /volume1/bitcoin). SMB: nombre del recurso compartido (p. ej. bitcoin)
+NAS_RECURSO=
+# Dónde se monta en esta máquina
+NAS_PUNTO=/mnt/nas-nodo
+# Solo SMB: usuario y dominio (la contraseña va en ~/.nodo-secretos como NAS_SMB_PASS)
+NAS_USUARIO=
+NAS_DOMINIO=
 
 # --- Red --------------------------------------------------------------------
 # Nombre con el que entras al nodo desde la red local (DNS de tu router). Va en el
