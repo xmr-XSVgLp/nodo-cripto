@@ -5,6 +5,7 @@
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Panel · nodo</title>
+<script src="i18n.js"></script>
 <style>
   :root {
     --bg: #0e1116; --panel: #161b22; --panel2: #1c222b; --line: #262d38;
@@ -22,6 +23,7 @@
   header h1 { font-size: 17px; margin: 0; font-weight: 600; letter-spacing: .2px; }
   header .host { color: var(--muted); font-family: var(--mono); font-size: 12.5px; }
   header .spacer { flex: 1; }
+  header .lang-sel { font: inherit; font-size: 12px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; cursor: pointer; }
   .nav { display: flex; gap: 4px; margin-left: 8px; }
   .nav a { color: var(--muted); text-decoration: none; font-size: 13px; padding: 4px 10px; border-radius: 6px; border: 1px solid transparent; }
   .nav a:hover { color: var(--text); background: var(--panel2); }
@@ -101,11 +103,12 @@
 </head>
 <body>
 <header>
-  <h1>Panel de nodos</h1>
+  <h1 data-i18n>Panel de nodos</h1>
   <span class="host" id="host">—</span>
-  <nav class="nav"><a href="./" class="on">Estado</a><a href="precios">Precios</a><a href="logs">Logs</a><a href="admin">Admin</a><a href="/" title="Explorador de Bitcoin (mempool)">Mempool ↗</a><a data-xmr-port="8081" href="#" hidden title="Explorador de bloques de Monero">Explorador XMR ↗</a></nav>
+  <nav class="nav"><a href="./" class="on" data-i18n>Estado</a><a href="precios" data-i18n>Precios</a><a href="logs" data-i18n>Logs</a><a href="admin" data-i18n>Admin</a><a href="/" title="Explorador de Bitcoin (mempool)" data-i18n-attr="title">Mempool ↗</a><a data-xmr-port="8081" href="#" hidden title="Explorador de bloques de Monero" data-i18n-attr="title" data-i18n>Explorador XMR ↗</a></nav>
+  <select class="lang-sel"></select>
   <span class="spacer"></span>
-  <span class="pill" id="overall"><span class="dot"></span><span>Cargando…</span></span>
+  <span class="pill" id="overall"><span class="dot"></span><span data-i18n>Cargando…</span></span>
   <span class="updated" id="updated"></span>
 </header>
 <main>
@@ -119,29 +122,114 @@
     <section class="card wide" id="c-wallets"></section>
     <section class="card wide" id="c-peers"></section>
   </div>
-  <footer>Se actualiza cada 10 s · solo lectura · <a href="/">explorador mempool</a></footer>
+  <footer data-i18n>Se actualiza cada 10 s · solo lectura · <a href="/">explorador mempool</a></footer>
 </main>
 <script>
+I18N.add({
+  'Panel · nodo': 'Panel · node',
+  'Se actualiza cada 10 s · solo lectura · <a href="/">explorador mempool</a>': 'Updates every 10 s · read-only · <a href="/">mempool explorer</a>',
+  // comunes
+  'ninguna': 'none', 'copiar': 'copy',
+  // servicios
+  'activo · {d}': 'active · {d}', '{n} reinicios': '{n} restarts',
+  // Bitcoin / Monero
+  'bloque': 'block', 'desde el último bloque': 'since the last block', 'conexiones': 'connections',
+  'Sincronizado': 'Synced', 'Sincronizando {p} %': 'Syncing {p} %',
+  'Conexiones': 'Connections', '{out} salientes · {in} entrantes': '{out} outbound · {in} inbound',
+  'Por red': 'By network', 'Redes permitidas': 'Allowed networks', 'Tamaño en disco': 'Size on disk', 'Avisos': 'Warnings',
+  'tx en mempool': 'tx in mempool', 'Sincronizando ({h} / {t})': 'Syncing ({h} / {t})', 'Buscando nodos…': 'Looking for nodes…',
+  'Envío de tx': 'Tx broadcast', 'Base de datos': 'Database', '{size} (podada)': '{size} (pruned)',
+  'Actualización': 'Update', 'hay una versión nueva': 'a new version is available',
+  // electrs y mempool
+  'electrs y mempool': 'electrs and mempool',
+  'bloque {h} · {v}': 'block {h} · {v}', 'bloque {h} · {n} tx pendientes': 'block {h} · {n} pending tx',
+  'Certificado': 'Certificate', 'válido hasta {d}': 'valid until {d}',
+  'Comisiones recomendadas (sat/vB)': 'Recommended fees (sat/vB)',
+  'rápida': 'fast', '1 hora': '1 hour', 'económica': 'economy', 'Explorador': 'Explorer',
+  // Tor e I2P
+  'Tor e I2P': 'Tor and I2P', 'Funcionando (sin puerto abierto: normal)': 'Running (no open port: normal)',
+  'Túneles I2P': 'I2P tunnels', '{c} cliente · {tr} tránsito · éxito {s}': '{c} client · {tr} transit · success {s}',
+  'Routers conocidos': 'Known routers', 'Direcciones onion': 'Onion addresses', 'Explorador XMR': 'XMR explorer',
+  // Sistema
+  'disco': 'disk', 'Sistema': 'System', 'Encendido': 'Uptime',
+  'carga {l} ({n} núcleos)': 'load {l} ({n} cores)', 'Memoria': 'Memory', '{used} de {total}': '{used} of {total}',
+  '{used} de {total} · libres {free}': '{used} of {total} · {free} free',
+  'Disco {what}': 'Disk {what}', 'Disco sistema': 'System disk', 'Disco sistema + {what}': 'System disk + {what}', 'Temperatura': 'Temperature',
+  'Revisar: {list}': 'Check: {list}', 'Todo funcionando': 'All systems running', 'Sin conexión con el panel': 'No connection to the panel',
+  'actualizado hace {n} s': 'updated {n} s ago',
+  // Conectar carteras
+  'Conectar carteras': 'Connect wallets', 'recomendado': 'recommended', 'la red local': 'the local network',
+  'Red local': 'Local network', 'Sin SSL (puerto 50001)': 'No SSL (port 50001)', 'Sin SSL, por IP': 'No SSL, by IP',
+  'Con SSL (puerto 50002)': 'SSL (port 50002)', 'Con SSL, por IP': 'SSL, by IP',
+  'Fuera de casa, por Tor': 'Away from home, over Tor', 'Onion (sin SSL)': 'Onion (no SSL)',
+  'Desde la línea de comandos': 'From the command line', 'Solo tu servidor': 'Only your server', 'Por Tor': 'Over Tor',
+  '<b>Herramientas → Red</b> (o pulsa el punto de color abajo a la derecha).': '<b>Tools → Network</b> (or click the coloured dot at the bottom right).',
+  'Pestaña <b>Resumen</b>/<b>Servidor</b>: desmarca <b>Seleccionar servidor automáticamente</b>.': 'On the <b>Overview</b>/<b>Server</b> tab, untick <b>Select server automatically</b>.',
+  'En <b>Servidor</b> pega una de las direcciones de la izquierda y pulsa Intro.': 'In <b>Server</b>, paste one of the addresses on the left and press Enter.',
+  'Para que Electrum no use nunca otros servidores, ábrelo con <code>--oneserver</code> o marca <i>conectar solo a un servidor</i>.': 'To stop Electrum from ever using other servers, start it with <code>--oneserver</code> or tick <i>connect only to one server</i>.',
+  'Por Tor: en la pestaña <b>Proxy</b>, activa SOCKS5 <code>127.0.0.1:9050</code> (o <code>9150</code> con Tor Browser) y usa la dirección onion.': 'Over Tor: on the <b>Proxy</b> tab, enable SOCKS5 <code>127.0.0.1:9050</code> (or <code>9150</code> with Tor Browser) and use the onion address.',
+  '<code>:t</code> = sin cifrar (TCP), <code>:s</code> = con SSL. Con SSL, la primera vez acepta el certificado (huella SHA-256 <code title="{fp}">{fpShort}</code>); si se queja tras renovarlo, borra el archivo del servidor en <code>~/.electrum/certs/</code>.': "<code>:t</code> = unencrypted (TCP), <code>:s</code> = SSL. With SSL, accept the certificate the first time (SHA-256 fingerprint <code title=\"{fp}\">{fpShort}</code>); if it complains after a renewal, delete the server's file in <code>~/.electrum/certs/</code>.",
+  'Red local (con Tor desactivado en Suite)': 'Local network (with Tor off in Suite)', 'Con Tor activado en Suite': 'With Tor on in Suite',
+  '<b>Ajustes</b> (⚙) → <b>Monedas</b> (Coins).': '<b>Settings</b> (⚙) → <b>Coins</b>.',
+  'En <b>Bitcoin</b>, pulsa el engranaje → <b>Backend</b> → <b>Servidor Electrum personalizado</b>.': 'Under <b>Bitcoin</b>, click the gear → <b>Backend</b> → <b>Custom Electrum server</b>.',
+  'Pega una dirección de la izquierda y pulsa <b>Confirmar</b>. Se pueden poner varias (p. ej. la local y la onion).': 'Paste an address from the left and click <b>Confirm</b>. You can add several (e.g. the local one and the onion one).',
+  'Si Suite tiene <b>Tor activado</b>, solo podrá usar la dirección <b>onion</b>: con Tor no llega a las direcciones de la red local.': 'If Suite has <b>Tor enabled</b>, it can only use the <b>onion</b> address: through Tor it cannot reach local network addresses.',
+  'Si no conecta en local: comprueba que Tor está desactivado en Suite, que la dirección lleva <code>:s</code> o <code>:t</code> al final y que el firewall (p. ej. OPNsense) deja pasar el puerto (50001/50002) desde tu red.': 'If it does not connect locally: check that Tor is off in Suite, that the address ends in <code>:s</code> or <code>:t</code>, and that the firewall (e.g. OPNsense) lets the port (50001/50002) through from your network.',
+  'Servidor (URL)': 'Server (URL)', 'Servidor por IP': 'Server by IP', 'Puerto sin SSL': 'Port without SSL', 'Puerto con SSL': 'Port with SSL',
+  'Servidor onion': 'Onion server', 'Puerto': 'Port', 'Proxy (si no usa el suyo)': 'Proxy (if not using its own)',
+  '<b>File → Settings → Server</b> (Preferencias → Servidor en macOS).': '<b>File → Settings → Server</b> (Preferences → Server on macOS).',
+  'Tipo de servidor: <b>Private Electrum</b>.': 'Server type: <b>Private Electrum</b>.',
+  '<b>URL</b>: <code>{host}</code> y puerto <code>50001</code> con <b>Use SSL</b> desmarcado, o puerto <code>50002</code> con <b>Use SSL</b> marcado.': '<b>URL</b>: <code>{host}</code> and port <code>50001</code> with <b>Use SSL</b> unticked, or port <code>50002</code> with <b>Use SSL</b> ticked.',
+  'Pulsa <b>Test Connection</b>: debe salir <i>Connected to electrs 0.12.1</i>.': 'Click <b>Test Connection</b>: it should say <i>Connected to electrs 0.12.1</i>.',
+  'Por Tor: URL la dirección onion, puerto <code>50001</code>, sin SSL; Sparrow usa su Tor interno o marca <b>Use Proxy</b> con <code>127.0.0.1:9050</code>.': 'Over Tor: set the URL to the onion address, port <code>50001</code>, no SSL; Sparrow uses its built-in Tor, or tick <b>Use Proxy</b> with <code>127.0.0.1:9050</code>.',
+  'Con SSL, Sparrow pregunta si confías en el certificado la primera vez: comprueba que la huella acaba en <code>{fp}</code>.': 'With SSL, Sparrow asks whether you trust the certificate the first time: check that the fingerprint ends in <code>{fp}</code>.',
+  'Red local, TCP': 'Local network, TCP', 'Red local, TCP por IP': 'Local network, TCP by IP', 'Por Tor (onion)': 'Over Tor (onion)',
+  'Monero (nodo)': 'Monero (node)', 'Red local por IP': 'Local network by IP', 'asb (config.toml del maker)': 'asb (maker config.toml)',
+  '<b>eigenwallet</b> (antes UnstoppableSwap): abre <b>Settings</b>.': '<b>eigenwallet</b> (formerly UnstoppableSwap): open <b>Settings</b>.',
+  'En <b>Electrum RPC URLs</b> (servidores de Bitcoin) borra los que trae y añade <code>tcp://{host}:50001</code>. Si pones varios, los prueba en orden.': 'In <b>Electrum RPC URLs</b> (Bitcoin servers), remove the default ones and add <code>tcp://{host}:50001</code>. If you add several, it tries them in order.',
+  'En <b>Monero Node</b> elige el nodo manual/personalizado y pon <code>http://{host}:18089</code>.': 'In <b>Monero Node</b>, choose the manual/custom node and enter <code>http://{host}:18089</code>.',
+  'Reinicia la app para que use tus nodos. Si tienes activado Tor en la app, usa la dirección onion para Bitcoin.': 'Restart the app so it uses your nodes. If Tor is enabled in the app, use the onion address for Bitcoin.',
+  '<b>asb</b> (si ofreces swaps como maker): pon las dos líneas de la izquierda en las secciones <code>[bitcoin]</code> y <code>[monero]</code> de su <code>config.toml</code>.': '<b>asb</b> (if you offer swaps as a maker): put the two lines on the left in the <code>[bitcoin]</code> and <code>[monero]</code> sections of its <code>config.toml</code>.',
+  'Usa <b>TCP</b> (<code>tcp://…:50001</code>), no <code>ssl://…:50002</code>: el certificado del nodo es autofirmado y estas apps lo rechazan. El nodo Monero entra sin contraseña desde <code>{ips}</code>; fuera de esas redes pide usuario y contraseña. Electrs solo responde cuando Bitcoin está sincronizado e indexado.': "Use <b>TCP</b> (<code>tcp://…:50001</code>), not <code>ssl://…:50002</code>: the node's certificate is self-signed and these apps reject it. The Monero node accepts connections without a password from <code>{ips}</code>; outside those networks it asks for a username and password. Electrs only responds once Bitcoin is synced and indexed.",
+  'Nodo Monero (RPC completo, red local)': 'Monero node (full RPC, local network)', 'Nodo': 'Node', 'Nodo por IP': 'Node by IP', 'Puerto alternativo': 'Alternative port',
+  '<b>Monero GUI</b>: Ajustes → Nodo → <b>Nodo remoto</b> → Añadir nodo: dirección <code>{host}</code>, puerto <code>18089</code>. Márcalo como <b>de confianza</b>.': '<b>Monero GUI</b>: Settings → Node → <b>Remote node</b> → Add remote node: address <code>{host}</code>, port <code>18089</code>. Mark it as <b>trusted</b>.',
+  '<b>Feather</b>: Settings → Node → <b>Custom nodes</b> → añade <code>{host}:18089</code>.': '<b>Feather</b>: Settings → Node → <b>Custom nodes</b> → add <code>{host}:18089</code>.',
+  '<b>Cake Wallet</b>: Ajustes → Conexión y sincronización → Gestionar nodos → Añadir: <code>{host}</code>, puerto <code>18089</code>, sin SSL.': '<b>Cake Wallet</b>: Settings → Connection and sync → Manage nodes → Add: <code>{host}</code>, port <code>18089</code>, no SSL.',
+  '<b>asb / CLI</b>: <code>--daemon-address {host}:18089</code> o <code>monero_node_url = "http://{host}:18089"</code>.': '<b>asb / CLI</b>: <code>--daemon-address {host}:18089</code> or <code>monero_node_url = "http://{host}:18089"</code>.',
+  'Desde <code>{ips}</code> entra sin contraseña; desde otras redes pide usuario y contraseña (los de <code>~/.monero-rpc-login</code>). No lleva SSL: úsalo solo en tu red. La dirección onion de Monero es solo para otros nodos (P2P), no para carteras.': 'From <code>{ips}</code> no password is needed; from other networks it asks for a username and password (the ones in <code>~/.monero-rpc-login</code>). It has no SSL: use it only on your own network. The Monero onion address is only for other nodes (P2P), not for wallets.',
+  // Nodos conectados
+  '🧅 Tor (sin país)': '🧅 Tor (no country)', '◎ I2P (sin país)': '◎ I2P (no country)', '❔ desconocido': '❔ unknown',
+  'País': 'Country', 'Dirección': 'Address', 'Red': 'Network', 'Sentido': 'Direction', 'Tipo': 'Type', 'Cliente': 'Client',
+  'Conectado': 'Connected', 'Altura': 'Height',
+  'entrante por tu dirección onion (oculta)': 'inbound via your onion address (hidden)',
+  'Conexión hecha a través de Tor': 'Connection made through Tor', 'vía Tor': 'via Tor',
+  'entrante': 'inbound', 'saliente': 'outbound',
+  'sincronizando': 'syncing', 'conectando': 'connecting', 'en espera': 'idle',
+  'Nodos conectados': 'Connected nodes', 'sin conexiones': 'no connections',
+  'País según la base GeoIP local de Tor (no se consulta ningún servicio externo). Las direcciones .onion e I2P no tienen país.': "Country from Tor's local GeoIP database (no external service is queried). .onion and I2P addresses have no country.",
+  'Los nodos IPv4 de Monero se contactan a través de Tor: ellos no ven tu IP.': 'Monero IPv4 nodes are contacted through Tor: they do not see your IP.',
+});
+document.title = t('Panel · nodo');
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const num = (n) => n == null ? '—' : Number(n).toLocaleString('es-ES');
+const num = (n) => n == null ? '—' : Number(n).toLocaleString(I18N.locale);
 const bytes = (b) => { if (b == null) return '—'; const u = ['B','KB','MB','GB','TB']; let i = 0; b = Number(b); while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; } return `${b.toFixed(b >= 100 || i === 0 ? 0 : 1)} ${u[i]}`; };
 const dur = (s) => { if (s == null) return '—'; const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : m ? `${m} min` : `${s} s`; };
-const ago = (t) => t ? dur(Math.max(0, Math.round(Date.now() / 1000 - t))) : '—';
+const ago = (ts) => ts ? dur(Math.max(0, Math.round(Date.now() / 1000 - ts))) : '—';
 const dot = (cls) => `<span class="dot ${cls}"></span>`;
 const row = (k, v) => `<div class="k">${k}</div><div class="v">${v}</div>`;
 const err = (o) => o && o.error ? `<div class="err">⚠ ${esc(o.error)}</div>` : '';
 const pct = (v, total) => total ? Math.min(100, Math.max(0, v / total * 100)) : 0;
 const bar = (p, color) => `<div class="bar"><i style="width:${p.toFixed(1)}%;${color ? `background:${color}` : ''}"></i></div>`;
-const chips = (obj) => { const e = Object.entries(obj || {}); return e.length ? `<div class="chips">${e.map(([k, v]) => `<span class="chip">${esc(k)}: <b>${v}</b></span>`).join('')}</div>` : '<span class="v" style="color:var(--muted)">ninguna</span>'; };
-const addr = (lbl, a) => a ? `<div class="addr"><span class="lbl">${lbl}</span><span class="mono" title="${esc(a)}">${esc(a)}</span><button data-copy="${esc(a)}">copiar</button></div>` : '';
+const chips = (obj) => { const e = Object.entries(obj || {}); return e.length ? `<div class="chips">${e.map(([k, v]) => `<span class="chip">${esc(k)}: <b>${v}</b></span>`).join('')}</div>` : `<span class="v" style="color:var(--muted)">${t('ninguna')}</span>`; };
+const addr = (lbl, a) => a ? `<div class="addr"><span class="lbl">${lbl}</span><span class="mono" title="${esc(a)}">${esc(a)}</span><button data-copy="${esc(a)}">${t('copiar')}</button></div>` : '';
 
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button[data-copy]'); if (!b) return;
-  const t = b.dataset.copy;
-  const done = () => { b.textContent = '✓'; setTimeout(() => (b.textContent = 'copiar'), 1200); };
-  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(t).then(done);
-  else { const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); done(); }
+  const txt = b.dataset.copy;
+  const done = () => { b.textContent = '✓'; setTimeout(() => (b.textContent = t('copiar')), 1200); };
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(txt).then(done);
+  else { const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); done(); }
 });
 
 function render(d) {
@@ -152,7 +240,7 @@ function render(d) {
   $('services').innerHTML = svcs.map((s) => {
     const cls = s.active === 'active' ? 'ok' : s.active === 'activating' || s.active === 'deactivating' ? 'warn' : 'bad';
     if (cls !== 'ok') problems.push(s.name);
-    return `<div class="svc">${dot(cls)}<div style="min-width:0"><div class="n">${esc(s.name)}</div><div class="s">${s.active === 'active' ? 'activo · ' + dur(s.uptimeSec) : esc(s.active)}${s.restarts ? ` · ${s.restarts} reinicios` : ''}</div></div></div>`;
+    return `<div class="svc">${dot(cls)}<div style="min-width:0"><div class="n">${esc(s.name)}</div><div class="s">${s.active === 'active' ? t('activo · {d}', { d: dur(s.uptimeSec) }) : esc(s.active)}${s.restarts ? ` · ${t('{n} reinicios', { n: s.restarts })}` : ''}</div></div></div>`;
   }).join('') || err(d.services);
 
   // Bitcoin
@@ -163,18 +251,18 @@ function render(d) {
     <h2><span class="logo img" style="background:var(--btc)"><img src="btc.svg" alt="₿"></span>Bitcoin Core <span class="tag">${esc((b.version || '').replace(/\//g, ''))}</span></h2>
     ${err(b)}
     <div class="big">
-      <div><div class="v">${num(b.blocks)}</div><div class="l">bloque</div></div>
-      <div><div class="v">${ago(b.lastBlockTime)}</div><div class="l">desde el último bloque</div></div>
-      <div><div class="v">${b.peers ? b.peers.total : '—'}</div><div class="l">conexiones</div></div>
+      <div><div class="v">${num(b.blocks)}</div><div class="l">${t('bloque')}</div></div>
+      <div><div class="v">${ago(b.lastBlockTime)}</div><div class="l">${t('desde el último bloque')}</div></div>
+      <div><div class="v">${b.peers ? b.peers.total : '—'}</div><div class="l">${t('conexiones')}</div></div>
     </div>
     <div class="rows">
-      ${row('Estado', `${dot(btcSynced ? 'ok' : 'warn')} ${btcSynced ? 'Sincronizado' : b.progress != null ? `Sincronizando ${(b.progress * 100).toFixed(2)} %` : '—'}`)}
-      ${row('Conexiones', b.peers ? `${b.peers.out} salientes · ${b.peers.in} entrantes` : '—')}
-      ${row('Por red', chips(b.peers && b.peers.byNetwork))}
-      ${row('Redes permitidas', esc((b.reachable || []).join(', ') || '—'))}
+      ${row(t('Estado'), `${dot(btcSynced ? 'ok' : 'warn')} ${btcSynced ? t('Sincronizado') : b.progress != null ? t('Sincronizando {p} %', { p: (b.progress * 100).toFixed(2) }) : '—'}`)}
+      ${row(t('Conexiones'), b.peers ? t('{out} salientes · {in} entrantes', { out: b.peers.out, in: b.peers.in }) : '—')}
+      ${row(t('Por red'), chips(b.peers && b.peers.byNetwork))}
+      ${row(t('Redes permitidas'), esc((b.reachable || []).join(', ') || '—'))}
       ${row('Mempool', b.mempool ? `${num(b.mempool.txs)} tx · ${bytes(b.mempool.bytes)}` : '—')}
-      ${row('Tamaño en disco', bytes(b.sizeOnDisk))}
-      ${b.warnings && b.warnings.length ? row('Avisos', `<span style="color:var(--warn)">${esc([].concat(b.warnings).join(' · '))}</span>`) : ''}
+      ${row(t('Tamaño en disco'), bytes(b.sizeOnDisk))}
+      ${b.warnings && b.warnings.length ? row(t('Avisos'), `<span style="color:var(--warn)">${esc([].concat(b.warnings).join(' · '))}</span>`) : ''}
     </div>`;
 
   // Monero
@@ -187,17 +275,17 @@ function render(d) {
     <h2><span class="logo img" style="background:var(--xmr)"><img src="xmr.svg" alt="ɱ"></span>Monero <span class="tag">${esc(x.version || '')}</span></h2>
     ${err(x)}
     <div class="big">
-      <div><div class="v">${num(x.height)}</div><div class="l">bloque</div></div>
-      <div><div class="v">${x.out == null ? '—' : x.out + x.in}</div><div class="l">conexiones</div></div>
-      <div><div class="v">${num(x.txPool)}</div><div class="l">tx en mempool</div></div>
+      <div><div class="v">${num(x.height)}</div><div class="l">${t('bloque')}</div></div>
+      <div><div class="v">${x.out == null ? '—' : x.out + x.in}</div><div class="l">${t('conexiones')}</div></div>
+      <div><div class="v">${num(x.txPool)}</div><div class="l">${t('tx en mempool')}</div></div>
     </div>
     <div class="rows">
-      ${row('Estado', `${dot(xmrOk ? 'ok' : 'warn')} ${x.error ? '—' : xmrOk ? 'Sincronizado' : x.target ? `Sincronizando (${num(x.height)} / ${num(x.target)})` : 'Buscando nodos…'}`)}
-      ${row('Conexiones', x.out == null ? '—' : `${x.out} salientes · ${x.in} entrantes`)}
-      ${row('Por red', chips(x.byZone))}
-      ${row('Envío de tx', `${dot(torZone ? 'ok' : 'warn')} Tor ${torZone} &nbsp; ${dot(i2pZone ? 'ok' : 'warn')} I2P ${i2pZone}`)}
-      ${row('Base de datos', bytes(x.dbSize) + ' (podada)')}
-      ${x.updateAvailable ? row('Actualización', '<span style="color:var(--warn)">hay una versión nueva</span>') : ''}
+      ${row(t('Estado'), `${dot(xmrOk ? 'ok' : 'warn')} ${x.error ? '—' : xmrOk ? t('Sincronizado') : x.target ? t('Sincronizando ({h} / {t})', { h: num(x.height), t: num(x.target) }) : t('Buscando nodos…')}`)}
+      ${row(t('Conexiones'), x.out == null ? '—' : t('{out} salientes · {in} entrantes', { out: x.out, in: x.in }))}
+      ${row(t('Por red'), chips(x.byZone))}
+      ${row(t('Envío de tx'), `${dot(torZone ? 'ok' : 'warn')} Tor ${torZone} &nbsp; ${dot(i2pZone ? 'ok' : 'warn')} I2P ${i2pZone}`)}
+      ${row(t('Base de datos'), t('{size} (podada)', { size: bytes(x.dbSize) }))}
+      ${x.updateAvailable ? row(t('Actualización'), `<span style="color:var(--warn)">${t('hay una versión nueva')}</span>`) : ''}
     </div>`;
 
   // Servicios Bitcoin (electrs + mempool)
@@ -206,69 +294,69 @@ function render(d) {
   if (!eOk) problems.push('electrs'); if (!mOk) problems.push('mempool');
   const f = m.fees || {};
   $('c-svc').innerHTML = `
-    <h2><span class="logo" style="background:var(--info)">⚡</span>electrs y mempool</h2>
+    <h2><span class="logo" style="background:var(--info)">⚡</span>${t('electrs y mempool')}</h2>
     <div class="rows">
-      ${row('electrs', e.error ? `${dot('bad')} ${esc(e.error)}` : `${dot(eOk ? 'ok' : 'warn')} bloque ${num(e.height)} · ${esc(e.version || '')}`)}
-      ${row('mempool', m.error ? `${dot('bad')} ${esc(m.error)}` : `${dot(mOk ? 'ok' : 'warn')} bloque ${num(m.height)} · ${num(m.count)} tx pendientes`)}
-      ${row('Certificado', d.cert ? `válido hasta ${new Date(d.cert.validTo).toLocaleDateString('es-ES')}` : '—')}
+      ${row('electrs', e.error ? `${dot('bad')} ${esc(e.error)}` : `${dot(eOk ? 'ok' : 'warn')} ${t('bloque {h} · {v}', { h: num(e.height), v: esc(e.version || '') })}`)}
+      ${row('mempool', m.error ? `${dot('bad')} ${esc(m.error)}` : `${dot(mOk ? 'ok' : 'warn')} ${t('bloque {h} · {n} tx pendientes', { h: num(m.height), n: num(m.count) })}`)}
+      ${row(t('Certificado'), d.cert ? t('válido hasta {d}', { d: new Date(d.cert.validTo).toLocaleDateString(I18N.locale) }) : '—')}
     </div>
     <hr>
-    <div class="l" style="color:var(--muted);font-size:12px">Comisiones recomendadas (sat/vB)</div>
+    <div class="l" style="color:var(--muted);font-size:12px">${t('Comisiones recomendadas (sat/vB)')}</div>
     <div class="fees">
-      <div><b>${f.fastestFee ?? '—'}</b><span>rápida</span></div>
+      <div><b>${f.fastestFee ?? '—'}</b><span>${t('rápida')}</span></div>
       <div><b>${f.halfHourFee ?? '—'}</b><span>30 min</span></div>
-      <div><b>${f.hourFee ?? '—'}</b><span>1 hora</span></div>
-      <div><b>${f.economyFee ?? '—'}</b><span>económica</span></div>
+      <div><b>${f.hourFee ?? '—'}</b><span>${t('1 hora')}</span></div>
+      <div><b>${f.economyFee ?? '—'}</b><span>${t('económica')}</span></div>
     </div>
     <hr>
     <div class="rows">
       ${row('Trezor / Electrum', `<span class="mono">${esc(nodeHost(d))}:50002:s</span>`)}
-      ${row('Explorador', `<a href="/">https://${esc(nodeHost(d))}</a>`)}
+      ${row(t('Explorador'), `<a href="/">https://${esc(nodeHost(d))}</a>`)}
     </div>`;
 
   // Tor e I2P
-  const i = d.i2p || {}, t = (d.tor || {}).onions || {};
+  const i = d.i2p || {}, on = (d.tor || {}).onions || {};
   const i2pState = i.error ? 'bad' : /OK|Firewalled/i.test(i.status || '') ? 'ok' : 'warn';
-  const i2pText = /Firewalled/i.test(i.status || '') ? 'Funcionando (sin puerto abierto: normal)' : (i.status || '—');
+  const i2pText = /Firewalled/i.test(i.status || '') ? t('Funcionando (sin puerto abierto: normal)') : (i.status || '—');
   $('c-priv').innerHTML = `
-    <h2><span class="logo" style="background:#7d4698">◎</span>Tor e I2P</h2>
+    <h2><span class="logo" style="background:#7d4698">◎</span>${t('Tor e I2P')}</h2>
     <div class="rows">
       ${row('I2P', i.error ? `${dot('bad')} ${esc(i.error)}` : `${dot(i2pState)} ${esc(i2pText)}`)}
-      ${i.error ? '' : row('Túneles I2P', `${esc(i.clientTunnels ?? '—')} cliente · ${esc(i.transitTunnels ?? '—')} tránsito · éxito ${esc(i.tunnelSuccess ?? '—')}`)}
-      ${i.error ? '' : row('Routers conocidos', num(i.routers))}
+      ${i.error ? '' : row(t('Túneles I2P'), t('{c} cliente · {tr} tránsito · éxito {s}', { c: esc(i.clientTunnels ?? '—'), tr: esc(i.transitTunnels ?? '—'), s: esc(i.tunnelSuccess ?? '—') }))}
+      ${i.error ? '' : row(t('Routers conocidos'), num(i.routers))}
     </div>
     <hr>
-    <div class="l" style="color:var(--muted);font-size:12px">Direcciones onion</div>
-    ${addr('electrs', t.electrs)}
-    ${addr('mempool', t.mempool)}
-    ${addr('Monero', t.monero)}
-    ${t.xmrExplorer ? addr('Explorador XMR', t.xmrExplorer) : ''}
+    <div class="l" style="color:var(--muted);font-size:12px">${t('Direcciones onion')}</div>
+    ${addr('electrs', on.electrs)}
+    ${addr('mempool', on.mempool)}
+    ${addr('Monero', on.monero)}
+    ${on.xmrExplorer ? addr(t('Explorador XMR'), on.xmrExplorer) : ''}
     ${addr('bitcoind', (b.onion || [])[0])}`;
 
   // Sistema
   const s = d.system || {};
   const dks = ((s.disks || {}).data || []).filter((x) => !x.system && x.total), ds = (s.disks || {}).system;
   const memUsed = s.mem ? s.mem.total - s.mem.available : null;
-  const diskRow = (name, x) => { const p = pct(x.total - x.free, x.total); return row(name, `${bytes(x.total - x.free)} de ${bytes(x.total)} · libres ${bytes(x.free)}${bar(p, p > 90 ? 'var(--bad)' : p > 80 ? 'var(--warn)' : '')}`); };
-  if ([...dks, ...(ds ? [ds] : [])].some((x) => x.total && pct(x.total - x.free, x.total) > 90)) problems.push('disco');
+  const diskRow = (name, x) => { const p = pct(x.total - x.free, x.total); return row(name, `${t('{used} de {total} · libres {free}', { used: bytes(x.total - x.free), total: bytes(x.total), free: bytes(x.free) })}${bar(p, p > 90 ? 'var(--bad)' : p > 80 ? 'var(--warn)' : '')}`); };
+  if ([...dks, ...(ds ? [ds] : [])].some((x) => x.total && pct(x.total - x.free, x.total) > 90)) problems.push(t('disco'));
   const sysWhat = ((s.disks || {}).data || []).filter((x) => x.system).flatMap((x) => x.what);
   const loadP = s.cpus ? pct(s.load[0], s.cpus) : 0;
   $('c-sys').innerHTML = `
-    <h2><span class="logo" style="background:#30363d">▣</span>Sistema <span class="tag">${esc(s.hostname || '')}</span></h2>
+    <h2><span class="logo" style="background:#30363d">▣</span>${t('Sistema')} <span class="tag">${esc(s.hostname || '')}</span></h2>
     <div class="rows">
-      ${row('Encendido', dur(s.uptimeSec))}
-      ${row('CPU', `carga ${s.load ? s.load.map((v) => v.toFixed(2)).join(' · ') : '—'} (${s.cpus || '—'} núcleos)${bar(loadP)}`)}
-      ${row('Memoria', `${bytes(memUsed)} de ${bytes(s.mem && s.mem.total)}${bar(pct(memUsed, s.mem && s.mem.total))}`)}
-      ${dks.map((x) => diskRow(`Disco ${x.what.join(' + ')}`, x)).join('')}
-      ${ds ? diskRow(`Disco sistema${sysWhat.length ? ' + ' + sysWhat.join(' + ') : ''}`, ds) : row('Disco sistema', '—')}
-      ${s.temp ? row('Temperatura', `${s.temp.toFixed(0)} °C`) : ''}
+      ${row(t('Encendido'), dur(s.uptimeSec))}
+      ${row('CPU', `${t('carga {l} ({n} núcleos)', { l: s.load ? s.load.map((v) => v.toFixed(2)).join(' · ') : '—', n: s.cpus || '—' })}${bar(loadP)}`)}
+      ${row(t('Memoria'), `${t('{used} de {total}', { used: bytes(memUsed), total: bytes(s.mem && s.mem.total) })}${bar(pct(memUsed, s.mem && s.mem.total))}`)}
+      ${dks.map((x) => diskRow(t('Disco {what}', { what: x.what.join(' + ') }), x)).join('')}
+      ${ds ? diskRow(sysWhat.length ? t('Disco sistema + {what}', { what: sysWhat.join(' + ') }) : t('Disco sistema'), ds) : row(t('Disco sistema'), '—')}
+      ${s.temp ? row(t('Temperatura'), `${s.temp.toFixed(0)} °C`) : ''}
     </div>`;
 
   // Estado general
   const o = $('overall');
   const state = problems.length ? (problems.some((p) => svcs.find((s) => s.name === p && s.active !== 'active')) ? 'bad' : 'warn') : 'ok';
   o.className = 'pill ' + state;
-  o.innerHTML = `<span class="dot"></span><span>${problems.length ? 'Revisar: ' + esc(problems.join(', ')) : 'Todo funcionando'}</span>`;
+  o.innerHTML = `<span class="dot"></span><span>${problems.length ? t('Revisar: {list}', { list: esc(problems.join(', ')) }) : t('Todo funcionando')}</span>`;
   $('host').textContent = s.hostname ? `${s.hostname} · ${nodeHost(d)}` : '';
   document.title = (problems.length ? '⚠ ' : '') + 'Panel · ' + nodeHost(d);
 }
@@ -291,73 +379,74 @@ function renderWallets(d) {
   const onionHost = onion ? onion.replace(/:\d+$/, '') : null;
   const fp = (d.cert || {}).sha256 || '';
   const fpShort = fp ? `${fp.slice(0, 11)}…${fp.slice(-11)}` : '';
-  const c = (lbl, v, tag) => v ? `<div class="conn"><span class="lbl">${lbl}</span><span class="mono" title="${esc(v)}">${esc(v)}</span>${tag ? `<span class="tagl ${tag === 'recomendado' ? 'rec' : ''}">${esc(tag)}</span>` : ''}<button data-copy="${esc(v)}">copiar</button></div>` : '';
-  const sub = (t) => `<div class="wsub">${t}</div>`;
+  const ips = esc((d.system || {}).allowIps || t('la red local'));
+  const c = (lbl, v, tag) => v ? `<div class="conn"><span class="lbl">${lbl}</span><span class="mono" title="${esc(v)}">${esc(v)}</span>${tag ? `<span class="tagl ${tag === 'recomendado' ? 'rec' : ''}">${esc(t(tag))}</span>` : ''}<button data-copy="${esc(v)}">${t('copiar')}</button></div>` : '';
+  const sub = (x) => `<div class="wsub">${x}</div>`;
   const tabs = [['electrum', 'Electrum'], ['trezor', 'Trezor Suite'], ['sparrow', 'Sparrow'], ['monero', 'Monero'], ['atomic', 'Atomic swaps']];
   let left = '', right = '';
   if (walletTab === 'electrum') {
-    left = sub('Red local') + c('Sin SSL (puerto 50001)', `${host}:50001:t`, 'recomendado') + c('Sin SSL, por IP', `${ip}:50001:t`) +
-      c('Con SSL (puerto 50002)', `${host}:50002:s`) + c('Con SSL, por IP', `${ip}:50002:s`) +
-      sub('Fuera de casa, por Tor') + c('Onion (sin SSL)', onionHost && `${onionHost}:50001:t`) +
-      sub('Desde la línea de comandos') + c('Solo tu servidor', `electrum --oneserver --server ${host}:50001:t`) +
-      c('Por Tor', onionHost && `electrum --oneserver --proxy socks5:127.0.0.1:9050 --server ${onionHost}:50001:t`);
+    left = sub(t('Red local')) + c(t('Sin SSL (puerto 50001)'), `${host}:50001:t`, 'recomendado') + c(t('Sin SSL, por IP'), `${ip}:50001:t`) +
+      c(t('Con SSL (puerto 50002)'), `${host}:50002:s`) + c(t('Con SSL, por IP'), `${ip}:50002:s`) +
+      sub(t('Fuera de casa, por Tor')) + c(t('Onion (sin SSL)'), onionHost && `${onionHost}:50001:t`) +
+      sub(t('Desde la línea de comandos')) + c(t('Solo tu servidor'), `electrum --oneserver --server ${host}:50001:t`) +
+      c(t('Por Tor'), onionHost && `electrum --oneserver --proxy socks5:127.0.0.1:9050 --server ${onionHost}:50001:t`);
     right = `<ol class="steps">
-      <li><b>Herramientas → Red</b> (o pulsa el punto de color abajo a la derecha).</li>
-      <li>Pestaña <b>Resumen</b>/<b>Servidor</b>: desmarca <b>Seleccionar servidor automáticamente</b>.</li>
-      <li>En <b>Servidor</b> pega una de las direcciones de la izquierda y pulsa Intro.</li>
-      <li>Para que Electrum no use nunca otros servidores, ábrelo con <code>--oneserver</code> o marca <i>conectar solo a un servidor</i>.</li>
-      <li>Por Tor: en la pestaña <b>Proxy</b>, activa SOCKS5 <code>127.0.0.1:9050</code> (o <code>9150</code> con Tor Browser) y usa la dirección onion.</li>
+      <li>${t('<b>Herramientas → Red</b> (o pulsa el punto de color abajo a la derecha).')}</li>
+      <li>${t('Pestaña <b>Resumen</b>/<b>Servidor</b>: desmarca <b>Seleccionar servidor automáticamente</b>.')}</li>
+      <li>${t('En <b>Servidor</b> pega una de las direcciones de la izquierda y pulsa Intro.')}</li>
+      <li>${t('Para que Electrum no use nunca otros servidores, ábrelo con <code>--oneserver</code> o marca <i>conectar solo a un servidor</i>.')}</li>
+      <li>${t('Por Tor: en la pestaña <b>Proxy</b>, activa SOCKS5 <code>127.0.0.1:9050</code> (o <code>9150</code> con Tor Browser) y usa la dirección onion.')}</li>
     </ol>
-    <div class="wnote"><code>:t</code> = sin cifrar (TCP), <code>:s</code> = con SSL. Con SSL, la primera vez acepta el certificado (huella SHA-256 <code title="${esc(fp)}">${esc(fpShort)}</code>); si se queja tras renovarlo, borra el archivo del servidor en <code>~/.electrum/certs/</code>.</div>`;
+    <div class="wnote">${t('<code>:t</code> = sin cifrar (TCP), <code>:s</code> = con SSL. Con SSL, la primera vez acepta el certificado (huella SHA-256 <code title="{fp}">{fpShort}</code>); si se queja tras renovarlo, borra el archivo del servidor en <code>~/.electrum/certs/</code>.', { fp: esc(fp), fpShort: esc(fpShort) })}</div>`;
   } else if (walletTab === 'trezor') {
-    left = sub('Red local (con Tor desactivado en Suite)') + c('Con SSL (puerto 50002)', `${host}:50002:s`, 'recomendado') + c('Con SSL, por IP', `${ip}:50002:s`) +
-      c('Sin SSL (puerto 50001)', `${host}:50001:t`) + c('Sin SSL, por IP', `${ip}:50001:t`) +
-      sub('Con Tor activado en Suite') + c('Onion (sin SSL)', onionHost && `${onionHost}:50001:t`);
+    left = sub(t('Red local (con Tor desactivado en Suite)')) + c(t('Con SSL (puerto 50002)'), `${host}:50002:s`, 'recomendado') + c(t('Con SSL, por IP'), `${ip}:50002:s`) +
+      c(t('Sin SSL (puerto 50001)'), `${host}:50001:t`) + c(t('Sin SSL, por IP'), `${ip}:50001:t`) +
+      sub(t('Con Tor activado en Suite')) + c(t('Onion (sin SSL)'), onionHost && `${onionHost}:50001:t`);
     right = `<ol class="steps">
-      <li><b>Ajustes</b> (⚙) → <b>Monedas</b> (Coins).</li>
-      <li>En <b>Bitcoin</b>, pulsa el engranaje → <b>Backend</b> → <b>Servidor Electrum personalizado</b>.</li>
-      <li>Pega una dirección de la izquierda y pulsa <b>Confirmar</b>. Se pueden poner varias (p. ej. la local y la onion).</li>
-      <li>Si Suite tiene <b>Tor activado</b>, solo podrá usar la dirección <b>onion</b>: con Tor no llega a las direcciones de la red local.</li>
+      <li>${t('<b>Ajustes</b> (⚙) → <b>Monedas</b> (Coins).')}</li>
+      <li>${t('En <b>Bitcoin</b>, pulsa el engranaje → <b>Backend</b> → <b>Servidor Electrum personalizado</b>.')}</li>
+      <li>${t('Pega una dirección de la izquierda y pulsa <b>Confirmar</b>. Se pueden poner varias (p. ej. la local y la onion).')}</li>
+      <li>${t('Si Suite tiene <b>Tor activado</b>, solo podrá usar la dirección <b>onion</b>: con Tor no llega a las direcciones de la red local.')}</li>
     </ol>
-    <div class="wnote">Si no conecta en local: comprueba que Tor está desactivado en Suite, que la dirección lleva <code>:s</code> o <code>:t</code> al final y que el firewall (p. ej. OPNsense) deja pasar el puerto (50001/50002) desde tu red.</div>`;
+    <div class="wnote">${t('Si no conecta en local: comprueba que Tor está desactivado en Suite, que la dirección lleva <code>:s</code> o <code>:t</code> al final y que el firewall (p. ej. OPNsense) deja pasar el puerto (50001/50002) desde tu red.')}</div>`;
   } else if (walletTab === 'sparrow') {
-    left = sub('Red local') + c('Servidor (URL)', host, 'recomendado') + c('Servidor por IP', ip) + c('Puerto sin SSL', '50001') + c('Puerto con SSL', '50002') +
-      sub('Por Tor') + c('Servidor onion', onionHost) + c('Puerto', '50001') + c('Proxy (si no usa el suyo)', '127.0.0.1:9050');
+    left = sub(t('Red local')) + c(t('Servidor (URL)'), host, 'recomendado') + c(t('Servidor por IP'), ip) + c(t('Puerto sin SSL'), '50001') + c(t('Puerto con SSL'), '50002') +
+      sub(t('Por Tor')) + c(t('Servidor onion'), onionHost) + c(t('Puerto'), '50001') + c(t('Proxy (si no usa el suyo)'), '127.0.0.1:9050');
     right = `<ol class="steps">
-      <li><b>File → Settings → Server</b> (Preferencias → Servidor en macOS).</li>
-      <li>Tipo de servidor: <b>Private Electrum</b>.</li>
-      <li><b>URL</b>: <code>${esc(host)}</code> y puerto <code>50001</code> con <b>Use SSL</b> desmarcado, o puerto <code>50002</code> con <b>Use SSL</b> marcado.</li>
-      <li>Pulsa <b>Test Connection</b>: debe salir <i>Connected to electrs 0.12.1</i>.</li>
-      <li>Por Tor: URL la dirección onion, puerto <code>50001</code>, sin SSL; Sparrow usa su Tor interno o marca <b>Use Proxy</b> con <code>127.0.0.1:9050</code>.</li>
+      <li>${t('<b>File → Settings → Server</b> (Preferencias → Servidor en macOS).')}</li>
+      <li>${t('Tipo de servidor: <b>Private Electrum</b>.')}</li>
+      <li>${t('<b>URL</b>: <code>{host}</code> y puerto <code>50001</code> con <b>Use SSL</b> desmarcado, o puerto <code>50002</code> con <b>Use SSL</b> marcado.', { host: esc(host) })}</li>
+      <li>${t('Pulsa <b>Test Connection</b>: debe salir <i>Connected to electrs 0.12.1</i>.')}</li>
+      <li>${t('Por Tor: URL la dirección onion, puerto <code>50001</code>, sin SSL; Sparrow usa su Tor interno o marca <b>Use Proxy</b> con <code>127.0.0.1:9050</code>.')}</li>
     </ol>
-    <div class="wnote">Con SSL, Sparrow pregunta si confías en el certificado la primera vez: comprueba que la huella acaba en <code>${esc(fp.slice(-11))}</code>.</div>`;
+    <div class="wnote">${t('Con SSL, Sparrow pregunta si confías en el certificado la primera vez: comprueba que la huella acaba en <code>{fp}</code>.', { fp: esc(fp.slice(-11)) })}</div>`;
   } else if (walletTab === 'atomic') {
-    left = sub('Bitcoin (Electrum RPC URL)') + c('Red local, TCP', `tcp://${host}:50001`, 'recomendado') + c('Red local, TCP por IP', `tcp://${ip}:50001`) +
-      c('Por Tor (onion)', onionHost && `tcp://${onionHost}:50001`) +
-      sub('Monero (nodo)') + c('Red local', `http://${host}:18089`, 'recomendado') + c('Red local por IP', `http://${ip}:18089`) +
-      sub('asb (config.toml del maker)') +
+    left = sub('Bitcoin (Electrum RPC URL)') + c(t('Red local, TCP'), `tcp://${host}:50001`, 'recomendado') + c(t('Red local, TCP por IP'), `tcp://${ip}:50001`) +
+      c(t('Por Tor (onion)'), onionHost && `tcp://${onionHost}:50001`) +
+      sub(t('Monero (nodo)')) + c(t('Red local'), `http://${host}:18089`, 'recomendado') + c(t('Red local por IP'), `http://${ip}:18089`) +
+      sub(t('asb (config.toml del maker)')) +
       c('[bitcoin]', `electrum_rpc_urls = ["tcp://${host}:50001"]`) + c('[monero]', `daemon_url = "http://${host}:18089"`);
     right = `<ol class="steps">
-      <li><b>eigenwallet</b> (antes UnstoppableSwap): abre <b>Settings</b>.</li>
-      <li>En <b>Electrum RPC URLs</b> (servidores de Bitcoin) borra los que trae y añade <code>tcp://${esc(host)}:50001</code>. Si pones varios, los prueba en orden.</li>
-      <li>En <b>Monero Node</b> elige el nodo manual/personalizado y pon <code>http://${esc(host)}:18089</code>.</li>
-      <li>Reinicia la app para que use tus nodos. Si tienes activado Tor en la app, usa la dirección onion para Bitcoin.</li>
-      <li><b>asb</b> (si ofreces swaps como maker): pon las dos líneas de la izquierda en las secciones <code>[bitcoin]</code> y <code>[monero]</code> de su <code>config.toml</code>.</li>
+      <li>${t('<b>eigenwallet</b> (antes UnstoppableSwap): abre <b>Settings</b>.')}</li>
+      <li>${t('En <b>Electrum RPC URLs</b> (servidores de Bitcoin) borra los que trae y añade <code>tcp://{host}:50001</code>. Si pones varios, los prueba en orden.', { host: esc(host) })}</li>
+      <li>${t('En <b>Monero Node</b> elige el nodo manual/personalizado y pon <code>http://{host}:18089</code>.', { host: esc(host) })}</li>
+      <li>${t('Reinicia la app para que use tus nodos. Si tienes activado Tor en la app, usa la dirección onion para Bitcoin.')}</li>
+      <li>${t('<b>asb</b> (si ofreces swaps como maker): pon las dos líneas de la izquierda en las secciones <code>[bitcoin]</code> y <code>[monero]</code> de su <code>config.toml</code>.')}</li>
     </ol>
-    <div class="wnote">Usa <b>TCP</b> (<code>tcp://…:50001</code>), no <code>ssl://…:50002</code>: el certificado del nodo es autofirmado y estas apps lo rechazan. El nodo Monero entra sin contraseña desde <code>${esc((d.system || {}).allowIps || 'la red local')}</code>; fuera de esas redes pide usuario y contraseña. Electrs solo responde cuando Bitcoin está sincronizado e indexado.</div>`;
+    <div class="wnote">${t('Usa <b>TCP</b> (<code>tcp://…:50001</code>), no <code>ssl://…:50002</code>: el certificado del nodo es autofirmado y estas apps lo rechazan. El nodo Monero entra sin contraseña desde <code>{ips}</code>; fuera de esas redes pide usuario y contraseña. Electrs solo responde cuando Bitcoin está sincronizado e indexado.', { ips })}</div>`;
   } else {
-    left = sub('Nodo Monero (RPC completo, red local)') + c('Nodo', `${host}:18089`, 'recomendado') + c('Nodo por IP', `${ip}:18089`) + c('Puerto alternativo', `${host}:18081`) +
+    left = sub(t('Nodo Monero (RPC completo, red local)')) + c(t('Nodo'), `${host}:18089`, 'recomendado') + c(t('Nodo por IP'), `${ip}:18089`) + c(t('Puerto alternativo'), `${host}:18081`) +
       c('URL (Feather, Cake, asb…)', `http://${host}:18089`);
     right = `<ol class="steps">
-      <li><b>Monero GUI</b>: Ajustes → Nodo → <b>Nodo remoto</b> → Añadir nodo: dirección <code>${esc(host)}</code>, puerto <code>18089</code>. Márcalo como <b>de confianza</b>.</li>
-      <li><b>Feather</b>: Settings → Node → <b>Custom nodes</b> → añade <code>${esc(host)}:18089</code>.</li>
-      <li><b>Cake Wallet</b>: Ajustes → Conexión y sincronización → Gestionar nodos → Añadir: <code>${esc(host)}</code>, puerto <code>18089</code>, sin SSL.</li>
-      <li><b>asb / CLI</b>: <code>--daemon-address ${esc(host)}:18089</code> o <code>monero_node_url = "http://${esc(host)}:18089"</code>.</li>
+      <li>${t('<b>Monero GUI</b>: Ajustes → Nodo → <b>Nodo remoto</b> → Añadir nodo: dirección <code>{host}</code>, puerto <code>18089</code>. Márcalo como <b>de confianza</b>.', { host: esc(host) })}</li>
+      <li>${t('<b>Feather</b>: Settings → Node → <b>Custom nodes</b> → añade <code>{host}:18089</code>.', { host: esc(host) })}</li>
+      <li>${t('<b>Cake Wallet</b>: Ajustes → Conexión y sincronización → Gestionar nodos → Añadir: <code>{host}</code>, puerto <code>18089</code>, sin SSL.', { host: esc(host) })}</li>
+      <li>${t('<b>asb / CLI</b>: <code>--daemon-address {host}:18089</code> o <code>monero_node_url = "http://{host}:18089"</code>.', { host: esc(host) })}</li>
     </ol>
-    <div class="wnote">Desde <code>${esc((d.system || {}).allowIps || 'la red local')}</code> entra sin contraseña; desde otras redes pide usuario y contraseña (los de <code>~/.monero-rpc-login</code>). No lleva SSL: úsalo solo en tu red. La dirección onion de Monero es solo para otros nodos (P2P), no para carteras.</div>`;
+    <div class="wnote">${t('Desde <code>{ips}</code> entra sin contraseña; desde otras redes pide usuario y contraseña (los de <code>~/.monero-rpc-login</code>). No lleva SSL: úsalo solo en tu red. La dirección onion de Monero es solo para otros nodos (P2P), no para carteras.', { ips })}</div>`;
   }
   $('c-wallets').innerHTML = `
-    <h2><span class="logo" style="background:var(--info)">⇄</span>Conectar carteras
+    <h2><span class="logo" style="background:var(--info)">⇄</span>${t('Conectar carteras')}
       <span class="tabs">${tabs.map(([k, l]) => `<button data-wtab="${k}" class="${walletTab === k ? 'on' : ''}">${l}</button>`).join('')}</span></h2>
     <div class="wgrid"><div>${left}</div><div>${right}</div></div>`;
 }
@@ -365,7 +454,9 @@ function renderWallets(d) {
 // ---------- Nodos conectados ----------
 let peerTab = localStorage.getItem('peerTab') || 'bitcoin';
 let lastData = null;
-const regionName = (() => { try { const dn = new Intl.DisplayNames(['es'], { type: 'region' }); return (cc) => { try { return dn.of(cc); } catch { return cc; } }; } catch { return (cc) => cc; } })();
+// Nombres de país en el idioma del panel (se rehace al cambiar de idioma)
+const mkRegionName = () => { try { const dn = new Intl.DisplayNames([I18N.lang], { type: 'region' }); return (cc) => { try { return dn.of(cc); } catch { return cc; } }; } catch { return (cc) => cc; } };
+let regionName = mkRegionName();
 const flag = (cc) => cc && /^[A-Z]{2}$/.test(cc) ? String.fromCodePoint(...[...cc].map((c) => 0x1f1a5 + c.charCodeAt(0))) : '';
 const netLabel = { onion: 'Tor', i2p: 'I2P', ipv4: 'IPv4', ipv6: 'IPv6' };
 
@@ -384,49 +475,60 @@ function renderPeers(d) {
 
   const byCountry = {};
   for (const p of list) {
-    const k = p.country ? `${flag(p.country)} ${regionName(p.country)}` : p.network === 'onion' ? '🧅 Tor (sin país)' : p.network === 'i2p' ? '◎ I2P (sin país)' : '❔ desconocido';
+    const k = p.country ? `${flag(p.country)} ${regionName(p.country)}` : p.network === 'onion' ? t('🧅 Tor (sin país)') : p.network === 'i2p' ? t('◎ I2P (sin país)') : t('❔ desconocido');
     byCountry[k] = (byCountry[k] || 0) + 1;
   }
   const summary = Object.entries(byCountry).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<span class="chip">${esc(k)} <b>${v}</b></span>`).join('');
 
   const head = isBtc
-    ? '<th>País</th><th>Dirección</th><th>Red</th><th>Sentido</th><th>Tipo</th><th>Cliente</th><th>Ping</th><th>Conectado</th>'
-    : '<th>País</th><th>Dirección</th><th>Red</th><th>Sentido</th><th>Altura</th><th>Estado</th><th>Conectado</th>';
+    ? `<th>${t('País')}</th><th>${t('Dirección')}</th><th>${t('Red')}</th><th>${t('Sentido')}</th><th>${t('Tipo')}</th><th>${t('Cliente')}</th><th>Ping</th><th>${t('Conectado')}</th>`
+    : `<th>${t('País')}</th><th>${t('Dirección')}</th><th>${t('Red')}</th><th>${t('Sentido')}</th><th>${t('Altura')}</th><th>${t('Estado')}</th><th>${t('Conectado')}</th>`;
   const rows = list.map((p) => {
     const ctry = p.country ? `<span class="flag">${flag(p.country)}</span>${esc(regionName(p.country))}` : `<span class="muted">—</span>`;
-    const a = p.addr ? `<span title="${esc(p.addr)}">${esc(p.addr)}</span>` : '<span class="muted">entrante por tu dirección onion (oculta)</span>';
-    const net = `<span class="net ${esc(p.network)}">${esc(netLabel[p.network] || p.network)}</span>${p.viaTor ? ' <span class="muted" title="Conexión hecha a través de Tor">vía Tor</span>' : ''}`;
-    const dir = p.inbound ? 'entrante' : 'saliente';
+    const a = p.addr ? `<span title="${esc(p.addr)}">${esc(p.addr)}</span>` : `<span class="muted">${t('entrante por tu dirección onion (oculta)')}</span>`;
+    const net = `<span class="net ${esc(p.network)}">${esc(netLabel[p.network] || p.network)}</span>${p.viaTor ? ` <span class="muted" title="${t('Conexión hecha a través de Tor')}">${t('vía Tor')}</span>` : ''}`;
+    const dir = p.inbound ? t('entrante') : t('saliente');
     const since = p.since ? dur(Math.max(0, Math.round(Date.now() / 1000 - p.since))) : '—';
     return isBtc
       ? `<tr><td>${ctry}</td><td class="adr">${a}</td><td>${net}</td><td>${dir}</td><td class="muted">${esc((p.type || '').replace(/-/g, ' '))}</td><td>${esc(p.client || '—')}</td><td>${p.ping != null ? Math.round(p.ping * 1000) + ' ms' : '—'}</td><td>${since}</td></tr>`
-      : `<tr><td>${ctry}</td><td class="adr">${a}</td><td>${net}</td><td>${dir}</td><td>${p.height ? num(p.height) : '—'}</td><td class="muted">${esc(({ normal: 'normal', synchronizing: 'sincronizando', before_handshake: 'conectando', idle: 'en espera' })[(p.state || '').replace(/^state_/, '').toLowerCase()] || (p.state || '').toLowerCase())}</td><td>${since}</td></tr>`;
+      : `<tr><td>${ctry}</td><td class="adr">${a}</td><td>${net}</td><td>${dir}</td><td>${p.height ? num(p.height) : '—'}</td><td class="muted">${esc(({ normal: 'normal', synchronizing: t('sincronizando'), before_handshake: t('conectando'), idle: t('en espera') })[(p.state || '').replace(/^state_/, '').toLowerCase()] || (p.state || '').toLowerCase())}</td><td>${since}</td></tr>`;
   }).join('');
 
   $('c-peers').innerHTML = `
-    <h2>Nodos conectados <span class="muted" style="font-weight:400">(${list.length})</span>
+    <h2>${t('Nodos conectados')} <span class="muted" style="font-weight:400">(${list.length})</span>
       <span class="tabs"><button data-tab="bitcoin" class="${isBtc ? 'on' : ''}">Bitcoin</button><button data-tab="monero" class="${isBtc ? '' : 'on'}">Monero</button></span></h2>
     ${err(src)}
-    <div class="summary">${summary || '<span class="muted">sin conexiones</span>'}</div>
+    <div class="summary">${summary || `<span class="muted">${t('sin conexiones')}</span>`}</div>
     <div class="tbl"><table class="peers"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div>
-    <div class="muted" style="font-size:11.5px;margin-top:10px">País según la base GeoIP local de Tor (no se consulta ningún servicio externo). Las direcciones .onion e I2P no tienen país.${isBtc ? '' : ' Los nodos IPv4 de Monero se contactan a través de Tor: ellos no ven tu IP.'}</div>`;
+    <div class="muted" style="font-size:11.5px;margin-top:10px">${t('País según la base GeoIP local de Tor (no se consulta ningún servicio externo). Las direcciones .onion e I2P no tienen país.')}${isBtc ? '' : ' ' + t('Los nodos IPv4 de Monero se contactan a través de Tor: ellos no ven tu IP.')}</div>`;
 }
 
-let last = null;
+let last = null, offline = false;
+const paintOffline = () => {
+  const o = $('overall'); o.className = 'pill bad';
+  o.innerHTML = `<span class="dot"></span><span>${t('Sin conexión con el panel')}</span>`;
+};
+const updatedLabel = () => { $('updated').textContent = last ? t('actualizado hace {n} s', { n: Math.max(0, Math.round((Date.now() - last) / 1000)) }) : ''; };
 async function tick() {
   try {
     const r = await fetch('api/status', { cache: 'no-store' });
     const d = await r.json();
-    if (d.updatedAt) { last = d.updatedAt; lastData = d; render(d); renderWallets(d); renderPeers(d); }
+    if (d.updatedAt) { last = d.updatedAt; lastData = d; offline = false; render(d); renderWallets(d); renderPeers(d); }
   } catch (e) {
-    const o = $('overall'); o.className = 'pill bad';
-    o.innerHTML = '<span class="dot"></span><span>Sin conexión con el panel</span>';
+    offline = true; paintOffline();
   }
-  $('updated').textContent = last ? `actualizado hace ${Math.max(0, Math.round((Date.now() - last) / 1000))} s` : '';
+  updatedLabel();
 }
 tick();
 setInterval(tick, 5000);
-setInterval(() => { if (last) $('updated').textContent = `actualizado hace ${Math.max(0, Math.round((Date.now() - last) / 1000))} s`; }, 1000);
+setInterval(() => { if (last) updatedLabel(); }, 1000);
+window.addEventListener('langchange', () => {
+  regionName = mkRegionName();
+  document.title = t('Panel · nodo');
+  if (lastData) { render(lastData); renderWallets(lastData); renderPeers(lastData); }
+  if (offline) paintOffline();
+  updatedLabel();
+});
 </script>
 <script>
 // Enlace al explorador de Monero (otro puerto del mismo nodo); solo se muestra si está instalado

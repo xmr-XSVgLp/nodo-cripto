@@ -62,7 +62,7 @@ secreto() { # NOMBRE -> imprime el valor, generándolo la primera vez
 }
 
 # Variables que se sustituyen en las plantillas (el resto de "$" se deja tal cual)
-PLANTILLA_VARS='${HOME_DIR} ${DATA_DIR} ${BTC_DATADIR} ${ELECTRS_DIR} ${MONERO_DIR} ${BITCOIN_BLOCKSDIR} ${LAN_IP} ${ALLOW_IPS} ${NODE_NAME} ${BTC_RPC_USER} ${BTC_RPC_PASS} ${DB_PASS} ${BITCOIN_DBCACHE} ${BITCOIN_TXINDEX} ${BITCOIN_EXTRA} ${XMR_ONION} ${XMR_I2P} ${MONERO_PRUNE_LINES} ${XMR_P2P_LINES} ${XMR_TX_LINES} ${BTC_ESPERA_LINES} ${XMR_EXPLORER_PORT} ${REPO_DIR}'
+PLANTILLA_VARS='${HOME_DIR} ${DATA_DIR} ${BTC_DATADIR} ${ELECTRS_DIR} ${MONERO_DIR} ${BITCOIN_BLOCKSDIR} ${LAN_IP} ${ALLOW_IPS} ${NODE_NAME} ${BTC_RPC_USER} ${BTC_RPC_PASS} ${DB_PASS} ${BITCOIN_DBCACHE} ${BITCOIN_TXINDEX} ${BITCOIN_EXTRA} ${XMR_ONION} ${XMR_I2P} ${MONERO_PRUNE_LINES} ${XMR_P2P_LINES} ${XMR_TX_LINES} ${BTC_ESPERA_LINES} ${XMR_EXPLORER_PORT} ${REPO_DIR} ${XMR_IN_LINES} ${BTC_UNIDADES_RED} ${XMR_UNIDADES_RED} ${BACKUP_CALENDARIO}'
 
 # Genera un archivo desde una plantilla. Si ya existía y cambia, guarda copia .bak-FECHA.
 # Devuelve 0 si el archivo ha cambiado y 1 si estaba igual.

@@ -1,0 +1,146 @@
+#!/bin/bash
+# nodo-cadena — mover, copiar o cambiar la carpeta de una cadena (bitcoin, electrs o monero).
+#   nodo-cadena mover   CADENA DESTINO [--borrar-origen]   copia a DESTINO, el nodo pasa a usarla
+#   nodo-cadena copiar  CADENA DESTINO                     copia a DESTINO, el nodo sigue con la actual
+#   nodo-cadena usar    CADENA DESTINO                     el nodo pasa a DESTINO sin copiar nada
+#                                                          (otra copia ya sincronizada, o vacía = desde cero)
+# DESTINO es la carpeta de la cadena (p. ej. /mnt/disco2/Bitcoin). Se copia con rsync en dos pasadas:
+# la primera con el nodo en marcha (lo largo) y la segunda con los servicios parados (solo lo que ha
+# cambiado). Al terminar se aplica con install.sh (configuración y servicios con la ruta nueva).
+# Lo lanza el panel como tarea aparte (systemd-run): la salida se ve en «Última tarea».
+set -euo pipefail
+
+REPO="${NODO_REPO:-$HOME/nodo-cripto}"
+CONF="$REPO/nodo.conf"
+info() { echo "$(date '+%T') $*"; }
+fallo() { echo "ERROR: $*" >&2; exit 1; }
+
+accion="${1:-}" cadena="${2:-}" destino="${3:-}" borrar=0
+[[ "${4:-}" == --borrar-origen ]] && borrar=1
+[[ "$accion" =~ ^(mover|copiar|usar)$ ]] || fallo "acción no válida (mover, copiar o usar)"
+[[ "$cadena" =~ ^(bitcoin|electrs|monero)$ ]] || fallo "cadena no válida (bitcoin, electrs o monero)"
+[[ "$destino" =~ ^(/[A-Za-z0-9._-]+)+$ && "$destino/" != *"/../"* && "$destino/" != *"/./"* ]] || fallo "carpeta de destino no válida"
+destino="${destino%/}"
+[[ -f "$CONF" ]] || fallo "no encuentro $CONF"
+
+conf() { grep -E "^$1=" "$CONF" | tail -n1 | cut -d= -f2- | tr -d '"' | sed 's/[[:space:]]*#.*$//; s/[[:space:]]*$//' || true; }
+DATA_DIR="$(conf DATA_DIR)"; DATA_DIR="${DATA_DIR:-/mnt/Blockchain}"; DATA_DIR="${DATA_DIR%/}"
+declare -A CLAVE=([bitcoin]=BITCOIN_DIR [electrs]=ELECTRS_DIR [monero]=MONERO_DIR)
+declare -A ESTANDAR=([bitcoin]=Bitcoin [electrs]=electrs-db [monero]=Monero)
+declare -A NOMBRE=([bitcoin]="Bitcoin Core" [electrs]=electrs [monero]=Monero)
+carpeta() { local v; v="$(conf "${CLAVE[$1]}")"; v="${v%/}"; echo "${v:-$DATA_DIR/${ESTANDAR[$1]}}"; }
+origen="$(carpeta "$cadena")"
+
+# Servicios que usan la cadena, en el orden en que se paran (y al revés se arrancan)
+case "$cadena" in
+  bitcoin) PARAR=(mempool-backend electrs bitcoind); PASOS=(bitcoin electrs panel) ;;
+  electrs) PARAR=(mempool-backend electrs); PASOS=(electrs panel) ;;
+  monero)  PARAR=(xmr-explorer monerod); PASOS=(monero explorador panel) ;;
+esac
+CON_BLOQUES=""
+[[ "$cadena" == bitcoin ]] && CON_BLOQUES="$(conf BITCOIN_BLOCKSDIR)"
+
+[[ "$destino" != "$origen" ]] || fallo "el destino es la carpeta que ya usa"
+[[ "$destino/" != "$origen/"* && "$origen/" != "$destino/"* ]] || fallo "el destino no puede estar dentro de la carpeta actual (ni al revés)"
+for c in bitcoin electrs monero; do
+  [[ "$c" == "$cadena" ]] && continue
+  o="$(carpeta "$c")"
+  [[ "$destino/" != "$o/"* && "$o/" != "$destino/"* ]] || fallo "el destino se solapa con la carpeta de ${NOMBRE[$c]} ($o)"
+done
+[[ -z "$CON_BLOQUES" || ( "$destino/" != "$CON_BLOQUES/"* && "$CON_BLOQUES/" != "$destino/"* ) ]] || fallo "el destino se solapa con los bloques de Bitcoin ($CON_BLOQUES)"
+
+parar() {
+  local u
+  for u in "${PARAR[@]}"; do
+    systemctl --user is-active --quiet "$u" || continue
+    info "parando $u…"
+    systemctl --user stop "$u"
+  done
+}
+arrancar() {
+  local i u
+  for ((i = ${#PARAR[@]} - 1; i >= 0; i--)); do
+    u="${PARAR[$i]}"
+    [[ -f "$HOME/.config/systemd/user/$u.service" ]] || continue
+    systemctl --user start "$u" && info "$u en marcha" || echo "AVISO: $u no ha arrancado" >&2
+  done
+}
+
+preparar_destino() {
+  if [[ ! -d "$destino" ]]; then
+    mkdir -p "$destino" 2>/dev/null || sudo -n /usr/local/sbin/nodo-root preparar-carpeta "$destino" \
+      || fallo "no se puede crear $destino (si es un disco nuevo, ¿está montado? En un LXC, ¿se lo has pasado al contenedor?)"
+  fi
+  [[ -w "$destino" ]] || sudo -n /usr/local/sbin/nodo-root preparar-carpeta "$destino" || fallo "no se puede escribir en $destino"
+  [[ -w "$destino" ]] || fallo "no se puede escribir en $destino"
+}
+
+espacio() {
+  local hace_falta libre ya
+  hace_falta="$(du -sb --exclude=debug.log --exclude=bitmonero.log "$origen" | cut -f1)"
+  ya="$(du -sb "$destino" 2>/dev/null | cut -f1 || echo 0)"
+  libre="$(df -B1 --output=avail "$destino" | tail -n1 | tr -d ' ')"
+  info "tamaño de $origen: $((hace_falta / 1073741824)) GB · libres en el destino: $((libre / 1073741824)) GB"
+  (( hace_falta - ya + 2147483648 < libre )) || fallo "no cabe: hacen falta $(( (hace_falta - ya) / 1073741824 + 2 )) GB y hay $((libre / 1073741824)) GB libres"
+}
+
+# rsync con el progreso cada 30 s (una línea, para que se lea bien en el panel)
+sincronizar() { # pasada
+  info "copiando ($1)…"
+  local rc=0
+  set +o pipefail
+  rsync -aH --delete --numeric-ids --info=progress2 --no-inc-recursive --exclude=debug.log --exclude=bitmonero.log \
+      "$origen/" "$destino/" 2>&1 \
+    | tr '\r' '\n' | awk -v t0="$(date +%s)" '
+        /%/ { now = systime(); if (now - last >= 30) { last = now; gsub(/^ +/, ""); printf "  %s\n", $0; fflush() } next }
+        NF { print; fflush() }'
+  rc=${PIPESTATUS[0]}
+  set -o pipefail
+  (( rc == 0 )) || fallo "rsync ha terminado con error ($rc)"
+}
+
+cambiar_conf() {
+  local valor="$destino" k="${CLAVE[$cadena]}"
+  [[ "$destino" == "$DATA_DIR/${ESTANDAR[$cadena]}" ]] && valor=""
+  cp -p "$CONF" "$CONF.bak-$(date +%Y%m%d-%H%M%S)"
+  if grep -qE "^$k=" "$CONF"; then sed -i "s|^$k=.*|$k=$valor|" "$CONF"; else echo "$k=$valor" >> "$CONF"; fi
+  info "nodo.conf: $k=${valor:-(por defecto: $destino)}"
+}
+
+aplicar() {
+  info "aplicando con ./install.sh ${PASOS[*]}…"
+  NODO_WEB=0 bash "$REPO/install.sh" "${PASOS[@]}"
+  arrancar   # los que install.sh no toca (mempool-backend…) siguen parados
+}
+
+info "${NOMBRE[$cadena]}: $accion $origen → $destino"
+case "$accion" in
+  usar)
+    [[ -d "$destino" ]] || preparar_destino
+    parar
+    cambiar_conf
+    aplicar
+    ;;
+  copiar|mover)
+    [[ -d "$origen" ]] || fallo "no existe la carpeta actual $origen"
+    preparar_destino
+    espacio
+    sincronizar "1/2, con el nodo en marcha"
+    parar
+    sincronizar "2/2, con los servicios parados"
+    if [[ "$accion" == copiar ]]; then
+      arrancar
+      info "copia terminada: $destino (el nodo sigue usando $origen)"
+    else
+      cambiar_conf
+      aplicar
+      if (( borrar )); then
+        info "borrando la carpeta antigua $origen…"
+        rm -rf --one-file-system -- "$origen" && info "borrada"
+      else
+        info "la carpeta antigua $origen se queda como estaba: bórrala cuando compruebes que todo va bien"
+      fi
+    fi
+    ;;
+esac
+info "hecho"

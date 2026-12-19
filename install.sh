@@ -17,7 +17,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/comun.sh
 source "$REPO/lib/comun.sh"
 
-PASOS=(sistema ssl tor i2p bitcoin electrs mempool monero rpcproxy explorador panel resumen)
+PASOS=(sistema ssl tor i2p bitcoin electrs mempool monero rpcproxy explorador panel backups resumen)
 
 # ---------------------------------------------------------------------------------------------
 cargar_config() {
@@ -60,6 +60,33 @@ cargar_config() {
   : "${XMR_SYNC:=tor}" "${XMR_TX:=tor+i2p}"
   [[ "$XMR_SYNC" == tor || "$XMR_SYNC" == internet ]] || fallo "XMR_SYNC debe ser tor o internet (en nodo.conf pone «$XMR_SYNC»)."
   [[ "$XMR_TX" == tor || "$XMR_TX" == i2p || "$XMR_TX" == tor+i2p ]] || fallo "XMR_TX debe ser tor, i2p o tor+i2p (en nodo.conf pone «$XMR_TX»)."
+
+  # Control de la red (también desde la página de admin del panel)
+  : "${TOR_ACTIVO:=1}" "${I2P_ACTIVO:=1}" "${BITCOIN_LISTEN:=1}" "${BITCOIN_MAXCONN:=}" "${BITCOIN_MAXUPLOAD:=}"
+  : "${XMR_OUT_PEERS:=}" "${XMR_IN_PEERS:=}" "${XMR_LIMIT_UP:=}" "${XMR_LIMIT_DOWN:=}"
+  local n
+  for n in BITCOIN_MAXCONN BITCOIN_MAXUPLOAD XMR_OUT_PEERS XMR_IN_PEERS XMR_LIMIT_UP XMR_LIMIT_DOWN; do
+    [[ -z "${!n}" || "${!n}" =~ ^[0-9]{1,7}$ ]] || fallo "$n tiene que ser un número (o vacío); en nodo.conf pone «${!n}»."
+  done
+  # Tor e I2P en marcha de verdad (I2P: instalado y activo)
+  TOR_ON=0; I2P_ON=0
+  if si "$TOR_ACTIVO"; then TOR_ON=1; fi
+  if si "$INSTALL_I2P" && si "$I2P_ACTIVO" && si "$INSTALL_MONERO"; then I2P_ON=1; fi
+  if ! si "$TOR_ON"; then
+    ! si "$BITCOIN_TOR_ONLY" || fallo "Con TOR_ACTIVO=0, Bitcoin no puede ir solo por Tor: pon BITCOIN_TOR_ONLY=0."
+    [[ "$XMR_SYNC" != tor ]] || fallo "Con TOR_ACTIVO=0, Monero no puede sincronizar por Tor: pon XMR_SYNC=internet."
+  fi
+  BTC_UNIDADES_RED=""; XMR_UNIDADES_RED=""
+  if si "$TOR_ON"; then BTC_UNIDADES_RED="tor-nodo.service"; XMR_UNIDADES_RED="tor-nodo.service"; fi
+  if si "$I2P_ON"; then XMR_UNIDADES_RED="${XMR_UNIDADES_RED:+$XMR_UNIDADES_RED }i2pd-nodo.service"; fi
+  export BTC_UNIDADES_RED XMR_UNIDADES_RED
+
+  # Copias de seguridad
+  : "${BACKUP_DESTINO:=}" "${BACKUP_FRECUENCIA:=diaria}" "${BACKUP_HORA:=03:30}" "${BACKUP_CIFRAR:=1}"
+  [[ -z "$BACKUP_DESTINO" || "$BACKUP_DESTINO" =~ ^(carpeta|nfs|smb)$ ]] || fallo "BACKUP_DESTINO debe ser carpeta, nfs, smb o vacío."
+  [[ "$BACKUP_FRECUENCIA" =~ ^(diaria|semanal|manual)$ ]] || fallo "BACKUP_FRECUENCIA debe ser diaria, semanal o manual."
+  [[ "$BACKUP_HORA" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || fallo "BACKUP_HORA debe ser HH:MM."
+  return 0
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -108,11 +135,28 @@ paso_sistema() {
   ok "linger activado para $USER"
   bus_usuario esperar
 
+  ayudante_root
   montar_discos
   montar_nas
   carpetas_cadenas
   cadenas_existentes
   mkdir -p "$HOME/.local/bin" "$UNIT_DIR"
+}
+
+# El panel (con la sesión de admin) necesita root para unas pocas cosas: montar el NAS de las copias y
+# crear carpetas nuevas para las cadenas. Solo puede hacerlas con este ayudante, copiado como root
+# (el usuario no lo puede cambiar) y permitido sin contraseña en sudoers, nada más.
+ayudante_root() {
+  sudo install -m 755 -o root -g root "$REPO/herramientas/nodo-root" /usr/local/sbin/nodo-root
+  local t; t="$(mktemp)"
+  printf '# nodo-cripto: el panel usa este ayudante (ver %s/herramientas/nodo-root)\n%s ALL=(root) NOPASSWD: /usr/local/sbin/nodo-root\n' "$REPO" "$USER" > "$t"
+  if sudo visudo -cqf "$t"; then
+    sudo install -m 440 -o root -g root "$t" /etc/sudoers.d/nodo-cripto
+    ok "ayudante de root del panel instalado (/usr/local/sbin/nodo-root)"
+  else
+    aviso "no se pudo validar la regla de sudoers: el panel no podrá montar el NAS de las copias"
+  fi
+  rm -f "$t"
 }
 
 # Discos elegidos en el asistente (DISCOS="UUID:/punto,UUID:/punto"): se montan y se añaden a
@@ -308,6 +352,11 @@ paso_ssl() {
 
 # ---------------------------------------------------------------------------------------------
 paso_tor() {
+  if ! si "$TOR_ON"; then
+    titulo "Tor (desactivado: TOR_ACTIVO=0)"
+    if [[ -f "$UNIT_DIR/tor-nodo.service" ]]; then systemctl --user disable --now tor-nodo.service >/dev/null 2>&1 || true; ok "Tor parado"; fi
+    return 0
+  fi
   titulo "Tor (proxy SOCKS 9050 y servicios onion)"
   mkdir -p "$HOME/.tor-nodo"; chmod 700 "$HOME/.tor-nodo"
   local c=0
@@ -321,6 +370,11 @@ paso_tor() {
 # ---------------------------------------------------------------------------------------------
 paso_i2p() {
   si "$INSTALL_I2P" && si "$INSTALL_MONERO" || { info "I2P desactivado en nodo.conf"; return 0; }
+  if ! si "$I2P_ON"; then
+    titulo "I2P (desactivado: I2P_ACTIVO=0)"
+    if [[ -f "$UNIT_DIR/i2pd-nodo.service" ]]; then systemctl --user disable --now i2pd-nodo.service >/dev/null 2>&1 || true; ok "I2P parado"; fi
+    return 0
+  fi
   titulo "I2P (i2pd $I2PD_VERSION) para Monero"
   local v=""
   v="$(i2pd --version 2>/dev/null | head -n1 | awk '{print $3}' || true)"
@@ -390,13 +444,25 @@ paso_bitcoin() {
 
   local e=""
   [[ -n "$BITCOIN_BLOCKSDIR" ]] && e+="blocksdir=$BITCOIN_BLOCKSDIR"$'\n'
-  e+=$'# --- Red: Tor ---\nlisten=1\nlistenonion=1\ntorcontrol=127.0.0.1:9051\nbind=127.0.0.1:8333\nbind=127.0.0.1:8334=onion\n'
-  if si "$BITCOIN_TOR_ONLY"; then
-    e+=$'# Solo por Tor: nadie en la red Bitcoin ve la IP de casa\nproxy=127.0.0.1:9050\nonlynet=onion\n'
-    si "$BITCOIN_PRIVATEBROADCAST" && e+=$'# Transacciones de las carteras por conexiones Tor de un solo uso\nprivatebroadcast=1\n'
+  # listen=1 siempre (en 127.0.0.1): electrs se conecta por ahí. Las entradas de otros nodos, solo por Tor.
+  if si "$TOR_ON"; then
+    if si "$BITCOIN_LISTEN"; then
+      e+=$'# --- Red: Tor ---\nlisten=1\nlistenonion=1\ntorcontrol=127.0.0.1:9051\nbind=127.0.0.1:8333\nbind=127.0.0.1:8334=onion\n'
+    else
+      e+=$'# --- Red: Tor (sin conexiones entrantes) ---\nlisten=1\nlistenonion=0\ntorcontrol=127.0.0.1:9051\nbind=127.0.0.1:8333\n'
+    fi
+    if si "$BITCOIN_TOR_ONLY"; then
+      e+=$'# Solo por Tor: nadie en la red Bitcoin ve la IP de casa\nproxy=127.0.0.1:9050\nonlynet=onion\n'
+      si "$BITCOIN_PRIVATEBROADCAST" && e+=$'# Transacciones de las carteras por conexiones Tor de un solo uso\nprivatebroadcast=1\n'
+    else
+      e+=$'# Internet normal y, para nodos .onion, Tor\nonion=127.0.0.1:9050\n'
+    fi
   else
-    e+=$'# Internet normal y, para nodos .onion, Tor\nonion=127.0.0.1:9050\n'
+    e+=$'# --- Red: internet (Tor desactivado; sin conexiones entrantes) ---\nlisten=1\nlistenonion=0\nbind=127.0.0.1:8333\n'
   fi
+  [[ -n "$BITCOIN_MAXCONN" ]] && e+="maxconnections=$BITCOIN_MAXCONN"$'\n'
+  [[ -n "$BITCOIN_MAXUPLOAD" ]] && e+="maxuploadtarget=$BITCOIN_MAXUPLOAD"$'\n'
+
   export BITCOIN_EXTRA="$e"
   # Con el NAS: bitcoind espera (hasta 10 min, y luego reintenta) a que esté montado
   if [[ -n "$NAS_TIPO" ]]; then
@@ -527,28 +593,51 @@ instalar_monerod() {
 paso_monero() {
   si "$INSTALL_MONERO" || { info "Monero desactivado en nodo.conf"; return 0; }
   titulo "Monero $MONERO_VERSION (sincroniza por $XMR_SYNC, transacciones por $XMR_TX)"
-  [[ -s "$HOME/.tor-nodo/hs-monero/hostname" ]] || fallo "Falta la dirección onion de Monero: ejecuta antes el paso tor"
-  if si "$INSTALL_I2P" && [[ ! -s "$HOME/.i2pd/monero-p2p.dat" ]]; then fallo "Faltan las claves I2P de Monero: ejecuta antes el paso i2p"; fi
+  if si "$TOR_ON" && [[ ! -s "$HOME/.tor-nodo/hs-monero/hostname" ]]; then fallo "Falta la dirección onion de Monero: ejecuta antes el paso tor"; fi
+  if si "$I2P_ON" && [[ ! -s "$HOME/.i2pd/monero-p2p.dat" ]]; then fallo "Faltan las claves I2P de Monero: ejecuta antes el paso i2p"; fi
   instalar_monerod
   mkdir -p "$MONERO_DIR"
-  XMR_ONION="$(cat "$HOME/.tor-nodo/hs-monero/hostname")"; export XMR_ONION
-  if si "$INSTALL_I2P"; then XMR_I2P="$(i2p_b32 "$HOME/.i2pd/monero-p2p.dat")"; else XMR_I2P=""; fi; export XMR_I2P
+  XMR_ONION=""; XMR_I2P=""
+  if si "$TOR_ON"; then XMR_ONION="$(cat "$HOME/.tor-nodo/hs-monero/hostname")"; fi
+  if si "$I2P_ON"; then XMR_I2P="$(i2p_b32 "$HOME/.i2pd/monero-p2p.dat")"; fi
+  export XMR_ONION XMR_I2P
   if si "$MONERO_PRUNE"; then MONERO_PRUNE_LINES=$'# Cadena podada\nprune-blockchain=1\nsync-pruned-blocks=1'; else MONERO_PRUNE_LINES="# Cadena completa (sin podar)"; fi
   export MONERO_PRUNE_LINES
-  local tx="$XMR_TX"
-  if ! si "$INSTALL_I2P" && [[ "$tx" != tor ]]; then aviso "XMR_TX=$tx necesita I2P (INSTALL_I2P=0): las transacciones saldrán solo por Tor"; tx=tor; fi
+  # Redes para las transacciones propias: las pedidas en XMR_TX que estén en marcha
+  local tx="" r
+  for r in tor i2p; do
+    [[ "+$XMR_TX+" == *"+$r+"* ]] || continue
+    if [[ "$r" == tor ]] && si "$TOR_ON"; then tx+="${tx:++}tor"; fi
+    if [[ "$r" == i2p ]] && si "$I2P_ON"; then tx+="${tx:++}i2p"; fi
+  done
+  if [[ -z "$tx" ]]; then
+    if si "$TOR_ON"; then tx=tor; elif si "$I2P_ON"; then tx=i2p; fi
+    if [[ -n "$tx" ]]; then aviso "XMR_TX=$XMR_TX necesita una red que está parada: las transacciones saldrán por $tx"
+    else aviso "Sin Tor ni I2P: tus transacciones de Monero salen directas por internet (se ve tu IP)"; fi
+  fi
   if [[ "$XMR_SYNC" == tor ]]; then
     XMR_P2P_LINES=$'# Pares y bloques: todo por Tor\nproxy=127.0.0.1:9050'
   else
     XMR_P2P_LINES=$'# Pares y bloques: directo por internet (más rápido; los pares ven tu IP)'
   fi
-  XMR_TX_LINES="# Transacciones propias solo por: $tx"
-  [[ "$tx" == tor || "$tx" == tor+i2p ]] && XMR_TX_LINES+=$'\ntx-proxy=tor,127.0.0.1:9050,16'
-  [[ "$tx" == i2p || "$tx" == tor+i2p ]] && XMR_TX_LINES+=$'\ntx-proxy=i2p,127.0.0.1:4447,16'
-  export XMR_P2P_LINES XMR_TX_LINES
+  [[ -n "$XMR_OUT_PEERS" ]] && XMR_P2P_LINES+=$'\n'"out-peers=$XMR_OUT_PEERS"
+  [[ -n "$XMR_IN_PEERS" ]] && XMR_P2P_LINES+=$'\n'"in-peers=$XMR_IN_PEERS"
+  [[ -n "$XMR_LIMIT_UP" ]] && XMR_P2P_LINES+=$'\n'"limit-rate-up=$XMR_LIMIT_UP"
+  [[ -n "$XMR_LIMIT_DOWN" ]] && XMR_P2P_LINES+=$'\n'"limit-rate-down=$XMR_LIMIT_DOWN"
+  if [[ -n "$tx" ]]; then
+    XMR_TX_LINES="# Transacciones propias solo por: $tx"
+    [[ "+$tx+" == *"+tor+"* ]] && XMR_TX_LINES+=$'\ntx-proxy=tor,127.0.0.1:9050,16'
+    [[ "+$tx+" == *"+i2p+"* ]] && XMR_TX_LINES+=$'\ntx-proxy=i2p,127.0.0.1:4447,16'
+  else
+    XMR_TX_LINES="# Transacciones propias: directas por internet (Tor e I2P desactivados)"
+  fi
+  # Entradas de otros nodos: solo por Tor e I2P (monerod no escucha en la red)
+  XMR_IN_LINES="# Entradas solo por Tor e I2P"
+  if si "$TOR_ON"; then XMR_IN_LINES+=$'\n'"anonymous-inbound=$XMR_ONION:18084,127.0.0.1:18084,32"; fi
+  if si "$I2P_ON"; then XMR_IN_LINES+=$'\n'"anonymous-inbound=$XMR_I2P:18085,127.0.0.1:18085,32"; fi
+  export XMR_P2P_LINES XMR_TX_LINES XMR_IN_LINES
   local c=0 conf="$MONERO_DIR/bitmonero.conf"
   generar bitmonero.conf "$conf" && c=1 || true
-  if ! si "$INSTALL_I2P" && grep -q 'i2p' "$conf"; then sed -i '/i2p/d' "$conf"; c=1; fi
   servicio monerod && c=1 || true
   arrancar monerod "$c"
   if [[ -s "$MONERO_DIR/lmdb/data.mdb" ]]; then info "Monero sigue desde la cadena que ya hay en $MONERO_DIR."
@@ -620,13 +709,44 @@ paso_panel() {
   titulo "Panel de estado"
   mkdir -p "$HOME/panel"
   local c=0 f
-  for f in server.js admin.js index.html logs.html precios.html admin.html btc.svg xmr.svg favicon.svg; do
+  for f in server.js admin.js i18n.js index.html logs.html precios.html admin.html btc.svg xmr.svg favicon.svg; do
     if ! cmp -s "$REPO/apps/panel/$f" "$HOME/panel/$f"; then install -m 644 "$REPO/apps/panel/$f" "$HOME/panel/$f"; c=1; fi
   done
   servicio panel && c=1 || true
   arrancar panel "$c"
+  # Herramientas que usa el panel: horario de conexión, copias y mover cadenas
+  local h
+  for h in nodo-horario nodo-backup nodo-cadena; do install -D -m 755 "$REPO/herramientas/$h" "$HOME/.local/bin/$h"; done
+  local hc=0; servicio nodo-horario && hc=1 || true
+  arrancar nodo-horario "$hc"
   si "$INSTALL_MEMPOOL" || aviso "Sin mempool no hay servidor web delante: el panel solo se ve en http://127.0.0.1:8090 dentro del nodo."
   [[ -s "$HOME/.nodo-admin" ]] || info "Para usar la página de admin del panel, pon una contraseña:  ./install.sh admin"
+}
+
+# Copias de seguridad de la configuración y las claves (nodo-backup), según BACKUP_* de nodo.conf
+paso_backups() {
+  titulo "Copias de seguridad"
+  install -D -m 755 "$REPO/herramientas/nodo-backup" "$HOME/.local/bin/nodo-backup"
+  case "$BACKUP_FRECUENCIA" in
+    semanal) BACKUP_CALENDARIO="Mon *-*-* $BACKUP_HORA:00" ;;
+    *) BACKUP_CALENDARIO="*-*-* $BACKUP_HORA:00" ;;
+  esac
+  export BACKUP_CALENDARIO
+  servicio nodo-backup || true
+  generar systemd/nodo-backup.timer "$UNIT_DIR/nodo-backup.timer" || true
+  systemctl --user daemon-reload
+  if [[ -n "$BACKUP_DESTINO" && "$BACKUP_FRECUENCIA" != manual ]]; then
+    systemctl --user enable nodo-backup.timer >/dev/null 2>&1
+    systemctl --user restart nodo-backup.timer
+    ok "copias automáticas: $BACKUP_FRECUENCIA a las $BACKUP_HORA ($BACKUP_DESTINO)"
+    if si "$BACKUP_CIFRAR" && ! grep -q '^BACKUP_PASS=.' "$SECRETOS" 2>/dev/null; then
+      aviso "falta la frase de cifrado de las copias: ponla en el panel (Admin → Copias de seguridad)"
+    fi
+  else
+    systemctl --user disable --now nodo-backup.timer >/dev/null 2>&1 || true
+    if [[ -n "$BACKUP_DESTINO" ]]; then info "copias solo a mano (desde el panel o con nodo-backup)"
+    else info "sin copias de seguridad (se configuran en el panel: Admin → Copias de seguridad)"; fi
+  fi
 }
 
 # Contraseña de la página de admin del panel. Solo se guarda su hash (scrypt) en ~/.nodo-admin.

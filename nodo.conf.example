@@ -99,6 +99,56 @@ XMR_EXPLORER_PORT=8081
 XMR_EXPLORER_COMMIT=29593b709edeb23daba035009ccd134a5862543a
 XMR_EXPLORER_MONERO_SRC=0.18.4.0
 
+# --- Control de la red (también desde la página de admin del panel) ----------
+# Tor e I2P del nodo (1 = en marcha, 0 = parados). Sin Tor no hay direcciones .onion: Bitcoin va por
+# internet (BITCOIN_TOR_ONLY=0) y Monero sincroniza por internet; sin Tor ni I2P, las transacciones
+# de Monero salen directas por internet.
+TOR_ACTIVO=1
+I2P_ACTIVO=1
+# Bitcoin: aceptar conexiones entrantes de otros nodos (por Tor; 0 = solo salientes)
+BITCOIN_LISTEN=1
+# Bitcoin: máximo de conexiones (vacío = el de Bitcoin Core, 125) y límite de subida en MiB/día (vacío = sin límite)
+BITCOIN_MAXCONN=
+BITCOIN_MAXUPLOAD=
+# Monero: pares salientes y entrantes (vacío = los de monerod) y límites de velocidad en kB/s (vacío = sin límite)
+XMR_OUT_PEERS=
+XMR_IN_PEERS=
+XMR_LIMIT_UP=
+XMR_LIMIT_DOWN=
+
+# --- Horario de conexión -------------------------------------------------------
+# 1 = los nodos solo se conectan a la red dentro de la franja; fuera, bitcoind y monerod siguen en
+# marcha pero sin pares (el panel, electrs y los exploradores siguen contestando con lo que tienen).
+# Lo aplica cada minuto el servicio nodo-horario (systemd del usuario).
+HORARIO=0
+HORARIO_DESDE=01:00
+HORARIO_HASTA=07:00
+# Días en que empieza la franja: 1 = lunes … 7 = domingo (una franja que cruza la medianoche
+# termina al día siguiente)
+HORARIO_DIAS=1234567
+
+# --- Copias de seguridad (configuración y claves, no las cadenas) -------------
+# Copia nodo.conf, las contraseñas generadas, las claves .onion e I2P, el certificado SSL y el hash
+# de admin en un .tar.gz (cifrado con gpg si BACKUP_CIFRAR=1; la frase va en ~/.nodo-secretos como
+# BACKUP_PASS: guárdala también fuera del nodo, sin ella no se puede restaurar).
+# BACKUP_DESTINO: vacío (sin copias), carpeta, nfs o smb.
+#   carpeta = BACKUP_CARPETA (p. ej. un NAS que ya monta el host Proxmox y pasa al contenedor)
+#   nfs/smb = el nodo monta el NAS solo mientras copia (no funciona dentro de un LXC sin privilegios)
+BACKUP_DESTINO=
+BACKUP_CARPETA=
+BACKUP_NAS_SERVIDOR=
+# NFS: carpeta exportada (/volume1/backups). SMB: recurso compartido, opcionalmente con subcarpeta (backups/nodo)
+BACKUP_NAS_RECURSO=
+# Solo SMB: usuario y dominio (la contraseña va en ~/.nodo-secretos como BACKUP_SMB_PASS)
+BACKUP_NAS_USUARIO=
+BACKUP_NAS_DOMINIO=
+# Cuándo: diaria, semanal (los lunes) o manual (solo con el botón del panel)
+BACKUP_FRECUENCIA=diaria
+BACKUP_HORA=03:30
+# Cuántas copias se guardan (las más antiguas se borran)
+BACKUP_GUARDAR=14
+BACKUP_CIFRAR=1
+
 # --- I2P ----------------------------------------------------------------------
 # .deb oficial de GitHub para Debian 13 (trixie). Si cambias la versión, cambia también el SHA-256.
 I2PD_VERSION=3.0.0

@@ -1,0 +1,10 @@
+[Unit]
+Description=Copias de seguridad del nodo (BACKUP_FRECUENCIA y BACKUP_HORA de nodo.conf)
+
+[Timer]
+OnCalendar=${BACKUP_CALENDARIO}
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target

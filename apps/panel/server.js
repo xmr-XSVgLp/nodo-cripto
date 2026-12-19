@@ -550,6 +550,10 @@ http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
     return fs.createReadStream(path.join(__dirname, 'logs.html')).pipe(res);
   }
+  if (url === '/i18n.js') {
+    res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' });
+    return fs.createReadStream(path.join(__dirname, 'i18n.js')).pipe(res);
+  }
   if (['/btc.svg', '/xmr.svg', '/favicon.svg'].includes(url)) {
     res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'max-age=86400' });
     return fs.createReadStream(path.join(__dirname, url.slice(1))).pipe(res);

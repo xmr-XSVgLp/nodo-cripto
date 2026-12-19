@@ -1,0 +1,170 @@
+#!/bin/bash
+# nodo-backup — copia de seguridad de la configuración y las claves del nodo (no de las cadenas).
+# Destino según nodo.conf: una carpeta (BACKUP_CARPETA) o un NAS por NFS/SMB que se monta solo
+# mientras copia (con /usr/local/sbin/nodo-root). Lo lanzan nodo-backup.timer y el panel.
+#   nodo-backup                  hace una copia
+#   nodo-backup probar           comprueba que se llega al destino y se puede escribir
+#   nodo-backup restaurar ARCHIVO  pone en su sitio lo que hay en una copia (con los servicios parados)
+# Resultado de la última copia: ~/.cache/nodo-cripto/backup.json (lo enseña el panel).
+set -euo pipefail
+umask 077
+
+REPO="${NODO_REPO:-$HOME/nodo-cripto}"
+CACHE="$HOME/.cache/nodo-cripto"
+RESULTADO="$CACHE/backup.json"
+SECRETOS="$HOME/.nodo-secretos"
+mkdir -p "$CACHE"
+
+conf() { # CLAVE [por defecto]
+  local v=""
+  [[ -f "$REPO/nodo.conf" ]] && v="$(grep -E "^$1=" "$REPO/nodo.conf" | tail -n1 | cut -d= -f2- | tr -d '"' | sed 's/[[:space:]]*#.*$//; s/[[:space:]]*$//')"
+  printf '%s' "${v:-${2:-}}"
+}
+secreto() { [[ -f "$SECRETOS" ]] && grep -E "^$1=" "$SECRETOS" | head -n1 | cut -d= -f2- || true; }
+info() { echo "$(date '+%F %T') $*"; }
+
+DESTINO="$(conf BACKUP_DESTINO)"
+MONTADO=0
+DIR=""
+TMP=""
+limpiar() {
+  [[ -n "$TMP" ]] && rm -rf "$TMP"
+  (( MONTADO )) && sudo -n /usr/local/sbin/nodo-root nas-desmontar >/dev/null 2>&1 || true
+}
+trap limpiar EXIT
+
+json() { # ok mensaje [archivo bytes]
+  local lista
+  lista="$( [[ -n "$DIR" && -d "$DIR" ]] && find "$DIR" -maxdepth 1 -type f -name 'nodo-backup-*.tar.gz*' ! -name '*.tmp' -printf '%f\t%s\n' 2>/dev/null | sort -r | head -n 60 || true)"
+  python3 -I - "$RESULTADO" "$1" "$2" "${3:-}" "${4:-0}" "$DESTINO" "$DIR" "$lista" <<'PY'
+import json, sys, time, os
+out, ok, msg, arch, tam, dest, d, lista = sys.argv[1:9]
+copias = [{'archivo': l.split('\t')[0], 'bytes': int(l.split('\t')[1])} for l in lista.splitlines() if '\t' in l]
+r = {'fecha': int(time.time()), 'ok': ok == '1', 'mensaje': msg, 'archivo': arch, 'bytes': int(tam or 0),
+     'destino': dest, 'carpeta': d, 'copias': copias}
+tmp = out + '.tmp'
+with open(tmp, 'w') as f: json.dump(r, f)
+os.replace(tmp, out)
+PY
+}
+
+falla() { info "ERROR: $*" >&2; json 0 "$*"; exit 1; }
+
+abrir_destino() {
+  case "$DESTINO" in
+    carpeta)
+      DIR="$(conf BACKUP_CARPETA)"
+      [[ "$DIR" == /* ]] || falla "BACKUP_CARPETA no es una ruta absoluta"
+      if [[ ! -d "$DIR" || ! -w "$DIR" ]]; then
+        sudo -n /usr/local/sbin/nodo-root preparar-carpeta "$DIR" >/dev/null 2>&1 || true
+      fi
+      [[ -d "$DIR" && -w "$DIR" ]] || falla "no se puede escribir en $DIR"
+      ;;
+    nfs|smb)
+      local srv rec
+      srv="$(conf BACKUP_NAS_SERVIDOR)"; rec="$(conf BACKUP_NAS_RECURSO)"
+      [[ -n "$srv" && -n "$rec" ]] || falla "faltan BACKUP_NAS_SERVIDOR o BACKUP_NAS_RECURSO"
+      [[ -x /usr/local/sbin/nodo-root ]] || falla "falta /usr/local/sbin/nodo-root: ejecuta ./install.sh sistema"
+      local salida
+      if [[ "$DESTINO" == smb ]]; then
+        salida="$(printf '%s\n%s\n%s\n' "$(conf BACKUP_NAS_USUARIO)" "$(secreto BACKUP_SMB_PASS)" "$(conf BACKUP_NAS_DOMINIO)" \
+          | sudo -n /usr/local/sbin/nodo-root nas-montar smb "$srv" "$rec" 2>&1)" || falla "${salida##*nodo-root: }"
+      else
+        salida="$(sudo -n /usr/local/sbin/nodo-root nas-montar nfs "$srv" "$rec" 2>&1 </dev/null)" || falla "${salida##*nodo-root: }"
+      fi
+      MONTADO=1
+      DIR="$(tail -n1 <<< "$salida")"
+      [[ -d "$DIR" && -w "$DIR" ]] || falla "el NAS se ha montado, pero no se puede escribir en $DIR (permisos del recurso)"
+      ;;
+    "") falla "no hay destino de copias (BACKUP_DESTINO vacío)" ;;
+    *) falla "BACKUP_DESTINO no válido: $DESTINO" ;;
+  esac
+}
+
+copiar() {
+  abrir_destino
+  local cifrar pass host stamp nombre base
+  cifrar="$(conf BACKUP_CIFRAR 1)"; host="$(hostname -s)"; stamp="$(date +%Y%m%d-%H%M%S)"
+  TMP="$(mktemp -d)"
+  base="$TMP/nodo-backup"; mkdir -p "$base"/{home,repo,bitcoin}
+
+  # Lo que no se puede volver a generar igual: contraseñas, claves de las direcciones .onion / I2P,
+  # certificado (las carteras lo tienen aceptado) y la configuración
+  local data btc f
+  data="$(conf DATA_DIR /mnt/Blockchain)"; data="${data%/}"
+  btc="$(conf BITCOIN_DIR)"; btc="${btc:-$data/Bitcoin}"
+  [[ -f "$REPO/nodo.conf" ]] && cp -p "$REPO/nodo.conf" "$base/repo/"
+  for f in .nodo-secretos .monero-rpc-login .nodo-admin; do [[ -f "$HOME/$f" ]] && cp -p "$HOME/$f" "$base/home/"; done
+  if [[ -d "$HOME/.tor-nodo" ]]; then
+    mkdir -p "$base/home/.tor-nodo"
+    for f in "$HOME"/.tor-nodo/hs-*; do [[ -d "$f" ]] && cp -rp "$f" "$base/home/.tor-nodo/"; done
+  fi
+  if [[ -d "$HOME/.i2pd" ]]; then
+    mkdir -p "$base/home/.i2pd"
+    find "$HOME/.i2pd" -maxdepth 1 -name '*.dat' ! -name 'router*' -exec cp -p {} "$base/home/.i2pd/" \;
+  fi
+  if [[ -d "$HOME/.electrs-ssl" ]]; then
+    mkdir -p "$base/home/.electrs-ssl"; cp -p "$HOME"/.electrs-ssl/*.pem "$base/home/.electrs-ssl/" 2>/dev/null || true
+  fi
+  for f in onion_v3_private_key i2p_private_key; do [[ -f "$btc/$f" ]] && cp -p "$btc/$f" "$base/bitcoin/"; done
+  printf 'nodo-cripto %s\nmáquina %s\nfecha %s\n' "$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo '?')" "$host" "$(date -Is)" > "$base/LEEME.txt"
+
+  nombre="nodo-backup-$host-$stamp.tar.gz"
+  tar -czf "$TMP/$nombre" -C "$TMP" nodo-backup
+  if [[ "$cifrar" == 1 ]]; then
+    pass="$(secreto BACKUP_PASS)"
+    [[ -n "$pass" ]] || falla "falta la frase de cifrado (BACKUP_PASS): ponla en el panel"
+    gpg --batch --yes --quiet --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 \
+      -o "$TMP/$nombre.gpg" "$TMP/$nombre" 3<<< "$pass" || falla "no se pudo cifrar la copia (gpg)"
+    nombre="$nombre.gpg"
+  fi
+  # Se escribe con otro nombre y se renombra al final: una copia cortada a medias no cuenta
+  cp "$TMP/$nombre" "$DIR/$nombre.tmp" || falla "no se pudo escribir en $DIR"
+  sync -f "$DIR/$nombre.tmp" 2>/dev/null || true
+  mv -f "$DIR/$nombre.tmp" "$DIR/$nombre"
+  local tam; tam="$(stat -c %s "$DIR/$nombre")"
+  info "copia guardada: $DIR/$nombre ($tam bytes)"
+
+  # Se borran las más antiguas (solo copias de esta máquina)
+  local guardar; guardar="$(conf BACKUP_GUARDAR 14)"; [[ "$guardar" =~ ^[0-9]+$ && "$guardar" -ge 1 ]] || guardar=14
+  find "$DIR" -maxdepth 1 -type f -name "nodo-backup-$host-*.tar.gz*" ! -name '*.tmp' -printf '%f\n' | sort -r | tail -n +"$((guardar + 1))" \
+    | while read -r f; do rm -f -- "$DIR/$f" && info "borrada la copia antigua $f"; done
+  find "$DIR" -maxdepth 1 -type f -name "nodo-backup-$host-*.tmp" -mmin +60 -delete 2>/dev/null || true
+  json 1 "copia hecha" "$nombre" "$tam"
+}
+
+probar() {
+  abrir_destino
+  local f="$DIR/.nodo-prueba-$$"
+  echo prueba > "$f" && rm -f "$f" || falla "no se puede escribir en $DIR"
+  info "destino correcto: $DIR ($(df -h --output=avail "$DIR" | tail -n1 | tr -d ' ') libres)"
+}
+
+restaurar() {
+  local a="$1" t
+  [[ -f "$a" ]] || { echo "No existe $a" >&2; exit 1; }
+  for u in bitcoind monerod tor-nodo i2pd-nodo; do
+    systemctl --user is-active --quiet "$u" && { echo "Para antes los servicios: systemctl --user stop mempool-backend electrs bitcoind monerod tor-nodo i2pd-nodo" >&2; exit 1; }
+  done
+  t="$(mktemp -d)"; TMP="$t"
+  if [[ "$a" == *.gpg ]]; then
+    local pass; read -rsp "Frase de cifrado: " pass; echo
+    gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 3 -d "$a" 3<<< "$pass" | tar -xz -C "$t"
+  else
+    tar -xzf "$a" -C "$t"
+  fi
+  [[ -d "$t/nodo-backup" ]] || { echo "No parece una copia de nodo-cripto" >&2; exit 1; }
+  local data btc
+  [[ -f "$t/nodo-backup/repo/nodo.conf" ]] && { [[ -f "$REPO/nodo.conf" ]] && cp -p "$REPO/nodo.conf" "$REPO/nodo.conf.antes-de-restaurar"; cp -p "$t/nodo-backup/repo/nodo.conf" "$REPO/nodo.conf"; }
+  cp -rp "$t/nodo-backup/home/." "$HOME/"
+  data="$(conf DATA_DIR /mnt/Blockchain)"; data="${data%/}"; btc="$(conf BITCOIN_DIR)"; btc="${btc:-$data/Bitcoin}"
+  if compgen -G "$t/nodo-backup/bitcoin/*" >/dev/null; then mkdir -p "$btc"; cp -p "$t/nodo-backup/bitcoin/"* "$btc/"; fi
+  echo "Restaurado. Revisa nodo.conf (rutas de las cadenas) y ejecuta ./install.sh para aplicarlo."
+}
+
+case "${1:-}" in
+  "") copiar ;;
+  probar) probar ;;
+  restaurar) restaurar "${2:-}" ;;
+  *) echo "uso: nodo-backup [probar | restaurar ARCHIVO]" >&2; exit 2 ;;
+esac

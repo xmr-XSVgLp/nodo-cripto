@@ -1,0 +1,107 @@
+#!/bin/bash
+# nodo-root — las pocas tareas de root que necesita el panel de nodo-cripto.
+# install.sh lo copia a /usr/local/sbin/nodo-root (de root, no se puede cambiar sin sudo) y añade
+# /etc/sudoers.d/nodo-cripto para que el usuario del nodo lo ejecute con sudo sin contraseña.
+# Solo hace esto, con argumentos validados (nunca ejecuta lo que le pasen):
+#   nas-montar nfs SERVIDOR EXPORT       monta el NAS de las copias en /mnt/nodo-backup
+#   nas-montar smb SERVIDOR RECURSO      (usuario, contraseña y dominio por la entrada estándar, una línea cada uno)
+#   nas-desmontar                        lo desmonta
+#   preparar-carpeta RUTA                crea RUTA (bajo /mnt, /media o /srv) y la da al usuario
+set -euo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+
+PUNTO=/mnt/nodo-backup
+CRED=/etc/nodo-cripto/backup-smb.cred
+fallo() { echo "nodo-root: $*" >&2; exit 1; }
+
+[[ $EUID -eq 0 ]] || fallo "hay que ejecutarlo con sudo"
+[[ "${SUDO_UID:-}" =~ ^[0-9]+$ && "${SUDO_GID:-}" =~ ^[0-9]+$ && "$SUDO_UID" -ne 0 ]] || fallo "solo desde sudo, por el usuario del nodo"
+
+host_ok() { [[ ${#1} -le 253 && "$1" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]]; }
+en_contenedor() { local v; v="$(systemd-detect-virt -c 2>/dev/null || true)"; [[ -n "$v" && "$v" != none ]]; }
+paquete() { # comando paquete
+  command -v "$1" >/dev/null && return 0
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$2" >/dev/null 2>&1 \
+    || { apt-get update -qq >/dev/null 2>&1; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$2" >/dev/null; } \
+    || fallo "no se pudo instalar $2"
+}
+
+nas_montar() {
+  local tipo="${1:-}" srv="${2:-}" rec="${3:-}"
+  host_ok "$srv" || fallo "servidor no válido"
+  en_contenedor && fallo "dentro de un contenedor no se puede montar un NAS: móntalo en el host y usa una carpeta"
+  mkdir -p "$PUNTO"; chmod 755 "$PUNTO"
+  mountpoint -q "$PUNTO" && umount "$PUNTO"
+  case "$tipo" in
+    nfs)
+      [[ "$rec" =~ ^(/[A-Za-z0-9._-]+)+$ && "$rec" != *"/../"* && "$rec" != *"/./"* ]] || fallo "carpeta exportada no válida"
+      paquete mount.nfs nfs-common
+      timeout 60 mount -t nfs -o nosuid,nodev,noexec,soft,timeo=150,retrans=3 "$srv:$rec" "$PUNTO" || fallo "no se pudo montar $srv:$rec"
+      ;;
+    smb)
+      [[ "$rec" =~ ^[A-Za-z0-9._\$-]+(/[A-Za-z0-9._-]+)*$ && "$rec" != *"/.."* ]] || fallo "recurso compartido no válido"
+      local usu clave dom
+      IFS= read -r usu || true; IFS= read -r clave || true; IFS= read -r dom || true
+      [[ "$usu" =~ ^[A-Za-z0-9._@-]{1,64}$ ]] || fallo "usuario del NAS no válido"
+      [[ -z "$dom" || "$dom" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || fallo "dominio no válido"
+      [[ -n "$clave" && ${#clave} -le 256 && "$clave" != *$'\r'* ]] || fallo "falta la contraseña del NAS"
+      paquete mount.cifs cifs-utils
+      install -d -m 700 /etc/nodo-cripto
+      { printf 'username=%s\npassword=%s\n' "$usu" "$clave"; [[ -n "$dom" ]] && printf 'domain=%s\n' "$dom"; true; } > "$CRED"
+      chmod 600 "$CRED"
+      timeout 60 mount -t cifs -o "credentials=$CRED,uid=$SUDO_UID,gid=$SUDO_GID,file_mode=0600,dir_mode=0700,nosuid,nodev,noexec" \
+        "//$srv/$rec" "$PUNTO" || fallo "no se pudo montar //$srv/$rec"
+      ;;
+    *) fallo "tipo de NAS no válido (nfs o smb)" ;;
+  esac
+  # La carpeta de este nodo dentro del NAS, del usuario (en NFS el NAS decide los dueños)
+  local d="$PUNTO/nodo-cripto-$(hostname -s)"
+  [[ -L "$d" ]] && { umount "$PUNTO"; fallo "$d es un enlace simbólico en el NAS"; }
+  [[ -d "$d" ]] || mkdir "$d"
+  [[ "$tipo" == smb ]] || chown -h "$SUDO_UID:$SUDO_GID" "$d" 2>/dev/null || true
+  echo "$d"
+}
+
+nas_desmontar() {
+  mountpoint -q "$PUNTO" && umount "$PUNTO"
+  return 0
+}
+
+# Carpeta nueva (o vacía) para una cadena o para las copias, del usuario.
+# Root solo crea o cambia carpetas dentro de carpetas de root que nadie más puede tocar; en cuanto el
+# camino entra en una carpeta del usuario, el resto lo crea el propio usuario (sin root). Así no sirve
+# para cambiar el dueño de otra cosa, ni con enlaces simbólicos ni cambiando carpetas a mitad.
+preparar_carpeta() {
+  local r="${1:-}"
+  [[ "$r" =~ ^/(mnt|media|srv)(/[A-Za-z0-9._-]+)+$ ]] || fallo "ruta no válida (tiene que ir en /mnt, /media o /srv, sin espacios)"
+  [[ "$r/" != *"/./"* && "$r/" != *"/../"* ]] || fallo "ruta no válida"
+  local p="" padre="/" c dueno modo
+  IFS=/ read -ra partes <<< "${r#/}"
+  for c in "${partes[@]}"; do
+    p="$p/$c"
+    dueno="$(stat -c %u "$padre")"; modo="$(stat -c %a "$padre")"
+    if [[ "$dueno" == "$SUDO_UID" ]]; then
+      # Desde aquí es todo del usuario: lo crea él
+      setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups mkdir -p -- "$r" || fallo "no se pudo crear $r"
+      return 0
+    fi
+    [[ "$dueno" == 0 && $(( 8#$modo & 8#022 )) -eq 0 ]] || fallo "$padre no es tuya ni de root (o la pueden cambiar otros): no se toca"
+    [[ -L "$p" ]] && fallo "$p es un enlace simbólico"
+    if [[ -e "$p" ]]; then [[ -d "$p" ]] || fallo "$p no es una carpeta"; else mkdir -m 755 "$p"; fi
+    padre="$p"
+  done
+  # La última carpeta está dentro de una de root: el usuario no la puede cambiar por otra cosa
+  if [[ "$(stat -c %u "$r")" != "$SUDO_UID" ]]; then
+    [[ -z "$(find "$r" -mindepth 1 -maxdepth 1 -print -quit)" ]] || fallo "$r no está vacía y no es tuya: no se cambia su dueño"
+    chown -h "$SUDO_UID:$SUDO_GID" "$r" || fallo "no se pudo cambiar el dueño de $r"
+    chmod 755 "$r"
+  fi
+}
+
+case "${1:-}" in
+  nas-montar) shift; nas_montar "$@" ;;
+  nas-desmontar) nas_desmontar ;;
+  preparar-carpeta) preparar_carpeta "${2:-}" ;;
+  *) fallo "orden desconocida (nas-montar, nas-desmontar, preparar-carpeta)" ;;
+esac

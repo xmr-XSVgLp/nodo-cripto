@@ -5,6 +5,7 @@
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Logs · nodo</title>
+<script src="i18n.js"></script>
 <style>
   :root {
     --bg: #0e1116; --panel: #161b22; --panel2: #1c222b; --line: #262d38;
@@ -21,6 +22,7 @@
   header { display: flex; align-items: center; gap: 14px; padding: 18px 24px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
   header h1 { font-size: 17px; margin: 0; font-weight: 600; letter-spacing: .2px; }
   header .spacer { flex: 1; }
+  header .lang-sel { font: inherit; font-size: 12px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; cursor: pointer; }
   .nav { display: flex; gap: 4px; margin-left: 8px; }
   .nav a { color: var(--muted); text-decoration: none; font-size: 13px; padding: 4px 10px; border-radius: 6px; border: 1px solid transparent; }
   .nav a:hover { color: var(--text); background: var(--panel2); }
@@ -64,31 +66,51 @@
 </head>
 <body>
 <header>
-  <h1>Panel de nodos</h1>
-  <nav class="nav"><a href="./">Estado</a><a href="precios">Precios</a><a href="logs" class="on">Logs</a><a href="admin">Admin</a><a href="/" title="Explorador de Bitcoin (mempool)">Mempool ↗</a><a data-xmr-port="8081" href="#" hidden title="Explorador de bloques de Monero">Explorador XMR ↗</a></nav>
+  <h1 data-i18n>Panel de nodos</h1>
+  <nav class="nav"><a href="./" data-i18n>Estado</a><a href="precios" data-i18n>Precios</a><a href="logs" class="on" data-i18n>Logs</a><a href="admin" data-i18n>Admin</a><a href="/" title="Explorador de Bitcoin (mempool)" data-i18n-attr="title">Mempool ↗</a><a data-xmr-port="8081" href="#" hidden title="Explorador de bloques de Monero" data-i18n-attr="title" data-i18n>Explorador XMR ↗</a></nav>
+  <select class="lang-sel"></select>
   <span class="spacer"></span>
   <span class="updated" id="updated"></span>
 </header>
 
 <div class="bar">
-  <label>Fuente <select id="src"><option value="all">Todos</option></select></label>
-  <label>Líneas <select id="lines">
+  <label><span data-i18n>Fuente</span> <select id="src"><option value="all" data-i18n>Todos</option></select></label>
+  <label><span data-i18n>Líneas</span> <select id="lines">
     <option>200</option><option selected>500</option><option>1000</option><option>2000</option><option>5000</option>
   </select></label>
-  <label>Nivel <select id="level">
-    <option value="all">Todo</option><option value="warn">Avisos y errores</option><option value="error">Solo errores</option>
+  <label><span data-i18n>Nivel</span> <select id="level">
+    <option value="all" data-i18n>Todo</option><option value="warn" data-i18n>Avisos y errores</option><option value="error" data-i18n>Solo errores</option>
   </select></label>
-  <input type="search" id="q" placeholder="Filtrar texto…" autocomplete="off">
-  <button id="live" class="on" title="Recargar cada 5 segundos">● En directo</button>
-  <button id="dl" title="Descargar lo que se ve como .txt">Descargar</button>
+  <input type="search" id="q" placeholder="Filtrar texto…" data-i18n-attr="placeholder" autocomplete="off">
+  <button id="live" class="on" title="Recargar cada 5 segundos" data-i18n-attr="title">● En directo</button>
+  <button id="dl" title="Descargar lo que se ve como .txt" data-i18n-attr="title" data-i18n>Descargar</button>
   <span class="spacer" style="flex:1"></span>
   <span class="counts" id="counts"></span>
 </div>
 
-<div id="wrap"><div id="log"><div class="empty">Cargando…</div></div></div>
-<button id="jump">↓ Ir al final</button>
+<div id="wrap"><div id="log"><div class="empty" data-i18n>Cargando…</div></div></div>
+<button id="jump" data-i18n>↓ Ir al final</button>
 
 <script>
+I18N.add({
+  'Logs · nodo': 'Logs · node',
+  'Fuente': 'Source', 'Todos': 'All', 'Líneas': 'Lines', 'Nivel': 'Level',
+  'Todo': 'Everything', 'Avisos y errores': 'Warnings and errors', 'Solo errores': 'Errors only',
+  'Filtrar texto…': 'Filter text…',
+  'Recargar cada 5 segundos': 'Reload every 5 seconds',
+  '● En directo': '● Live', '❚❚ En pausa': '❚❚ Paused',
+  'Descargar': 'Download', 'Descargar lo que se ve como .txt': 'Download what is shown as .txt',
+  '↓ Ir al final': '↓ Jump to end',
+  '<b>{n}</b> de {total} líneas': '<b>{n}</b> of {total} lines',
+  '<b>{n}</b> avisos': '<b>{n}</b> warnings',
+  '<b>{n}</b> errores': '<b>{n}</b> errors',
+  'Ninguna línea coincide con el filtro.': 'No lines match the filter.',
+  'No hay líneas.': 'No lines.',
+  'No se pudieron cargar los logs: {err}': 'Could not load the logs: {err}',
+  'actualizado hace {n} s': 'updated {n} s ago',
+  'en pausa': 'paused',
+});
+document.title = t('Logs · nodo');
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const COLORS = {
@@ -97,10 +119,10 @@ const COLORS = {
 };
 const params = new URLSearchParams(location.search);
 if (params.get('src')) $('src').value = params.get('src');
-let entries = [], labels = {}, live = true, sourcesLoaded = false, last = 0, timer = null, loading = false;
+let entries = [], labels = {}, live = true, sourcesLoaded = false, last = 0, timer = null, loading = false, loadErr = null;
 
-const fmtTime = (ts) => new Date(ts).toLocaleTimeString('es-ES', { hour12: false }) + '.' + String(ts % 1000).padStart(3, '0');
-const fmtDay = (ts) => new Date(ts).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const fmtTime = (ts) => new Date(ts).toLocaleTimeString(I18N.locale, { hour12: false }) + '.' + String(ts % 1000).padStart(3, '0');
+const fmtDay = (ts) => new Date(ts).toLocaleDateString(I18N.locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
 function filtered() {
   const lv = $('level').value, q = $('q').value.trim().toLowerCase();
@@ -120,9 +142,9 @@ function render() {
   const wrap = $('wrap'), stick = atBottom();
   const list = filtered(), q = $('q').value.trim().toLowerCase();
   const nErr = entries.filter((e) => e.level === 'error').length, nWarn = entries.filter((e) => e.level === 'warn').length;
-  $('counts').innerHTML = `<span><b>${list.length}</b> de ${entries.length} líneas</span>` +
-    `<span class="c-warn"><b>${nWarn}</b> avisos</span><span class="c-err"><b>${nErr}</b> errores</span>`;
-  if (!list.length) { $('log').innerHTML = `<div class="empty">${entries.length ? 'Ninguna línea coincide con el filtro.' : 'No hay líneas.'}</div>`; return; }
+  $('counts').innerHTML = `<span>${t('<b>{n}</b> de {total} líneas', { n: list.length, total: entries.length })}</span>` +
+    `<span class="c-warn">${t('<b>{n}</b> avisos', { n: nWarn })}</span><span class="c-err">${t('<b>{n}</b> errores', { n: nErr })}</span>`;
+  if (!list.length) { $('log').innerHTML = `<div class="empty">${entries.length ? t('Ninguna línea coincide con el filtro.') : t('No hay líneas.')}</div>`; return; }
   let html = '', day = '';
   for (const e of list) {
     const d = e.ts ? fmtDay(e.ts) : '';
@@ -150,12 +172,16 @@ async function load() {
     }
     if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
     entries = j.entries || [];
+    loadErr = null;
     render();
     last = Date.now();
   } catch (e) {
-    $('log').innerHTML = `<div class="error-box">No se pudieron cargar los logs: ${esc(e.message)}</div>`;
+    loadErr = e.message;
+    showLoadErr();
   } finally { loading = false; }
 }
+
+function showLoadErr() { $('log').innerHTML = `<div class="error-box">${t('No se pudieron cargar los logs: {err}', { err: esc(loadErr) })}</div>`; }
 
 function schedule() { clearInterval(timer); if (live) timer = setInterval(load, 5000); }
 function reload() {
@@ -166,8 +192,10 @@ $('src').addEventListener('change', reload);
 $('lines').addEventListener('change', reload);
 $('level').addEventListener('change', render);
 let qt; $('q').addEventListener('input', () => { clearTimeout(qt); qt = setTimeout(render, 150); });
+const liveLabel = () => { $('live').textContent = live ? t('● En directo') : t('❚❚ En pausa'); };
+liveLabel();
 $('live').addEventListener('click', () => {
-  live = !live; $('live').classList.toggle('on', live); $('live').textContent = live ? '● En directo' : '❚❚ En pausa';
+  live = !live; $('live').classList.toggle('on', live); liveLabel();
   schedule(); if (live) load();
 });
 $('dl').addEventListener('click', () => {
@@ -179,7 +207,13 @@ $('dl').addEventListener('click', () => {
 });
 $('wrap').addEventListener('scroll', () => { $('jump').style.display = atBottom() ? 'none' : 'block'; });
 $('jump').addEventListener('click', () => { $('wrap').scrollTop = $('wrap').scrollHeight; });
-setInterval(() => { if (last) $('updated').textContent = live ? `actualizado hace ${Math.max(0, Math.round((Date.now() - last) / 1000))} s` : 'en pausa'; }, 1000);
+const updatedLabel = () => { if (last) $('updated').textContent = live ? t('actualizado hace {n} s', { n: Math.max(0, Math.round((Date.now() - last) / 1000)) }) : t('en pausa'); };
+setInterval(updatedLabel, 1000);
+window.addEventListener('langchange', () => {
+  document.title = t('Logs · nodo');
+  liveLabel(); updatedLabel();
+  if (loadErr != null) showLoadErr(); else if (last) render();
+});
 load(); schedule();
 </script>
 <script>

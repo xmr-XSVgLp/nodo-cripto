@@ -1,9 +1,11 @@
 // Página de administración del panel (/panel/admin).
 // - Entrada con contraseña: solo se guarda su hash scrypt en ~/.nodo-admin (lo crea "./install.sh admin").
 // - Acciones cerradas: arrancar / parar / reiniciar servicios, cambiar unos pocos ajustes de nodo.conf
-//   y cambiar la contraseña de esta página o la del RPC de Monero.
+//   (red, horario de conexión, copias de seguridad…), cortar o conectar la red, hacer copias, mover o
+//   copiar las cadenas y cambiar la contraseña de esta página o la del RPC de Monero.
 //   Los ajustes se validan uno a uno (nodo.conf lo lee bash) y los aplica install.sh en segundo plano.
-// - Nunca ejecuta comandos que vengan de la petición.
+//   Las tareas largas (install.sh, nodo-cadena, nodo-backup) van como unidades de systemd aparte.
+// - Nunca ejecuta comandos que vengan de la petición: solo programas fijos con argumentos validados.
 const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
@@ -15,6 +17,10 @@ const HASH_FILE = path.join(HOME, '.nodo-admin');
 const REPO = process.env.NODO_REPO || '';
 const CONF = REPO ? path.join(REPO, 'nodo.conf') : '';
 const RPC_LOGIN = path.join(HOME, '.monero-rpc-login');
+const SECRETOS = path.join(HOME, '.nodo-secretos');
+const BIN = path.join(HOME, '.local', 'bin');
+const CACHE = path.join(HOME, '.cache', 'nodo-cripto');
+const HELPER = '/usr/local/sbin/nodo-root';
 const COOKIE = 'nodo_admin';
 const SESSION_IDLE_MS = 30 * 60 * 1000;      // se cierra tras 30 min sin usarla
 const SESSION_MAX_MS = 8 * 60 * 60 * 1000;   // y como mucho a las 8 h
@@ -69,18 +75,85 @@ function session(req) {
 }
 
 // ---------- nodo.conf ----------
+const b01 = (v) => v === '0' || v === '1';
+const numOrEmpty = (min, max) => (v) => v === '' || (/^\d{1,7}$/.test(v) && +v >= min && +v <= max);
+const HHMM = (v) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+const RUTA = (v) => /^(\/[A-Za-z0-9._-]+)+$/.test(v) && v.length <= 200 && !v.split('/').some((p) => p === '.' || p === '..');
 const SETTINGS = {
   BITCOIN_DBCACHE: { group: 'bitcoin', check: (v) => /^\d{3,5}$/.test(v) && +v >= 300 && +v <= Math.min(16384, Math.floor(os.totalmem() / 1048576 / 2)) },
-  BITCOIN_TOR_ONLY: { group: 'bitcoin', check: (v) => v === '0' || v === '1' },
-  BITCOIN_PRIVATEBROADCAST: { group: 'bitcoin', check: (v) => v === '0' || v === '1' },
-  ALLOW_IPS: { group: 'monero', check: validAllowIps },
   NODE_NAME: { group: 'node', check: validHost },
-  XMR_SYNC: { group: 'xmrnet', check: (v) => v === 'tor' || v === 'internet' },
-  XMR_TX: { group: 'xmrnet', check: (v) => v === 'tor' || ((v === 'i2p' || v === 'tor+i2p') && i2pInstalled()) },
+  ALLOW_IPS: { group: 'monero', check: validAllowIps },
+  // Red
+  TOR_ACTIVO: { group: 'red', check: b01 },
+  I2P_ACTIVO: { group: 'red', check: b01 },
+  BITCOIN_TOR_ONLY: { group: 'red', check: b01 },
+  BITCOIN_PRIVATEBROADCAST: { group: 'red', check: b01 },
+  BITCOIN_LISTEN: { group: 'red', check: b01 },
+  BITCOIN_MAXCONN: { group: 'red', check: numOrEmpty(8, 1000) },
+  BITCOIN_MAXUPLOAD: { group: 'red', check: numOrEmpty(0, 10000000) },
+  XMR_SYNC: { group: 'red', check: (v) => v === 'tor' || v === 'internet' },
+  XMR_TX: { group: 'red', check: (v) => v === 'tor' || ((v === 'i2p' || v === 'tor+i2p') && i2pInstalled()) },
+  XMR_OUT_PEERS: { group: 'red', check: numOrEmpty(0, 1000) },
+  XMR_IN_PEERS: { group: 'red', check: numOrEmpty(0, 1000) },
+  XMR_LIMIT_UP: { group: 'red', check: numOrEmpty(1, 10000000) },
+  XMR_LIMIT_DOWN: { group: 'red', check: numOrEmpty(1, 10000000) },
+  // Horario de conexión
+  HORARIO: { group: 'horario', check: b01 },
+  HORARIO_DESDE: { group: 'horario', check: HHMM },
+  HORARIO_HASTA: { group: 'horario', check: HHMM },
+  HORARIO_DIAS: { group: 'horario', check: (v) => /^[1-7]{1,7}$/.test(v) && new Set(v).size === v.length },
+  // Copias de seguridad
+  BACKUP_DESTINO: { group: 'backup', check: (v) => ['', 'carpeta', 'nfs', 'smb'].includes(v) },
+  BACKUP_CARPETA: { group: 'backup', check: (v) => v === '' || RUTA(v) },
+  BACKUP_NAS_SERVIDOR: { group: 'backup', check: (v) => v === '' || validHost(v) },
+  BACKUP_NAS_RECURSO: { group: 'backup', check: (v) => v === '' || RUTA(v) || /^[A-Za-z0-9._$-]+(\/[A-Za-z0-9._-]+)*$/.test(v) },
+  BACKUP_NAS_USUARIO: { group: 'backup', check: (v) => v === '' || /^[A-Za-z0-9._@-]{1,64}$/.test(v) },
+  BACKUP_NAS_DOMINIO: { group: 'backup', check: (v) => v === '' || /^[A-Za-z0-9._-]{1,64}$/.test(v) },
+  BACKUP_FRECUENCIA: { group: 'backup', check: (v) => ['diaria', 'semanal', 'manual'].includes(v) },
+  BACKUP_HORA: { group: 'backup', check: HHMM },
+  BACKUP_GUARDAR: { group: 'backup', check: (v) => /^\d{1,3}$/.test(v) && +v >= 1 && +v <= 365 },
+  BACKUP_CIFRAR: { group: 'backup', check: b01 },
 };
-// Qué pasos de install.sh aplican cada grupo de ajustes
+// Qué pasos de install.sh aplican cada grupo de ajustes (vacío: no hace falta; el horario lo lee nodo-horario)
 // node: el certificado se vuelve a emitir con el nombre nuevo (y reinicia las webs con SSL) y el panel lo muestra
-const APPLY = { bitcoin: ['bitcoin'], monero: ['rpcproxy', 'panel'], xmrnet: ['monero'], node: ['ssl', 'panel'] };
+const APPLY = { bitcoin: ['bitcoin'], monero: ['rpcproxy', 'panel'], node: ['ssl', 'panel'], red: ['tor', 'i2p', 'bitcoin', 'monero'], horario: [], backup: ['backups'] };
+
+// Comprobaciones entre ajustes del mismo grupo (con los valores que quedarían)
+function crossCheck(group, v, secretsIn) {
+  if (group === 'red') {
+    if (v.TOR_ACTIVO === '0' && v.BITCOIN_TOR_ONLY === '1') return 'Sin Tor, Bitcoin no puede ir «solo por Tor».';
+    if (v.TOR_ACTIVO === '0' && v.XMR_SYNC === 'tor') return 'Sin Tor, Monero no puede sincronizar por Tor.';
+    if (v.BITCOIN_PRIVATEBROADCAST === '1' && v.BITCOIN_TOR_ONLY !== '1') return 'El envío privado de transacciones necesita «solo por Tor».';
+  }
+  if (group === 'horario' && v.HORARIO === '1' && v.HORARIO_DESDE === v.HORARIO_HASTA) return 'La franja no puede empezar y acabar a la misma hora.';
+  if (group === 'backup') {
+    const d = v.BACKUP_DESTINO;
+    if (d === 'carpeta' && !v.BACKUP_CARPETA) return 'Pon la carpeta de las copias.';
+    if ((d === 'nfs' || d === 'smb') && (!v.BACKUP_NAS_SERVIDOR || !v.BACKUP_NAS_RECURSO)) return 'Pon el servidor y el recurso del NAS.';
+    if (d === 'nfs' && !RUTA(v.BACKUP_NAS_RECURSO)) return 'En NFS el recurso es la carpeta exportada, p. ej. /volume1/backups.';
+    if (d === 'smb' && RUTA(v.BACKUP_NAS_RECURSO)) return 'En SMB el recurso es el nombre compartido (p. ej. backups), sin / al principio.';
+    if (d === 'smb' && !v.BACKUP_NAS_USUARIO) return 'Pon el usuario del NAS.';
+    if (d === 'smb' && !secretsIn.BACKUP_SMB_PASS && !readSecret('BACKUP_SMB_PASS')) return 'Pon la contraseña del NAS.';
+    if (d && v.BACKUP_CIFRAR === '1' && !secretsIn.BACKUP_PASS && !readSecret('BACKUP_PASS')) return 'Pon la frase de cifrado de las copias (o desactiva el cifrado).';
+    if (d === 'carpeta' && chainDirs().some((c) => v.BACKUP_CARPETA === c || v.BACKUP_CARPETA.startsWith(`${c}/`))) return 'Las copias no pueden ir dentro de la carpeta de una cadena.';
+  }
+  return null;
+}
+
+// ---------- ~/.nodo-secretos (contraseñas que no van en nodo.conf) ----------
+function readSecret(k) {
+  try { const m = fs.readFileSync(SECRETOS, 'utf8').match(new RegExp(`^${k}=(.*)$`, 'm')); return m ? m[1] : ''; } catch { return ''; }
+}
+function writeSecrets(changes) {
+  let txt = ''; try { txt = fs.readFileSync(SECRETOS, 'utf8'); } catch { /* nuevo */ }
+  for (const [k, v] of Object.entries(changes)) {
+    const re = new RegExp(`^${k}=.*$`, 'm');
+    txt = re.test(txt) ? txt.replace(re, () => `${k}=${v}`) : `${txt.replace(/\n?$/, txt ? '\n' : '')}${k}=${v}\n`;
+  }
+  const tmp = `${SECRETOS}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, txt, { mode: 0o600 });
+  fs.renameSync(tmp, SECRETOS);
+}
 
 // Nombre del nodo: un nombre DNS (nodo.lan, cryptonode.casa…) o una IPv4
 function validHost(v) {
@@ -102,6 +175,14 @@ function validAllowIps(v) {
     return m && m.slice(1, 5).every((o) => +o <= 255) && (m[5] === undefined || +m[5] <= 32);
   });
 }
+
+const CHAIN_KEYS = { bitcoin: ['BITCOIN_DIR', 'Bitcoin'], electrs: ['ELECTRS_DIR', 'electrs-db'], monero: ['MONERO_DIR', 'Monero'] };
+function chainDir(c) {
+  const v = readConf(['DATA_DIR', CHAIN_KEYS[c][0]]);
+  const own = (v[CHAIN_KEYS[c][0]] || '').replace(/\/+$/, '');
+  return own || `${(v.DATA_DIR || '/mnt/Blockchain').replace(/\/+$/, '')}/${CHAIN_KEYS[c][1]}`;
+}
+function chainDirs() { return Object.keys(CHAIN_KEYS).map(chainDir); }
 
 function readConf(keys = Object.keys(SETTINGS)) {
   const vals = {};
@@ -178,15 +259,105 @@ function saveJob() {
   try { fs.mkdirSync(path.dirname(JOB_FILE), { recursive: true }); fs.writeFileSync(JOB_FILE, JSON.stringify(job)); } catch { /* solo se pierde el seguimiento */ }
 }
 
-async function startJob(steps) {
-  if (job) { const s = await jobState(); if (s && s.running) throw Object.assign(new Error('Ya hay una tarea en marcha: espera a que termine.'), { status: 409 }); }
+async function busy() {
+  if (!job) return false;
+  const s = await jobState();
+  return !!(s && s.running);
+}
+
+// Tarea en segundo plano: un programa fijo (install.sh o una herramienta de ~/.local/bin) con argumentos ya validados
+async function startTask(label, prog, args) {
+  if (await busy()) throw Object.assign(new Error('Ya hay una tarea en marcha: espera a que termine.'), { status: 409 });
   const unit = `nodo-admin-${Date.now()}`;
   await run('systemd-run', ['--user', `--unit=${unit}`, '--collect', '--quiet', `--property=WorkingDirectory=${REPO}`,
-    '/bin/bash', '-c', 'bash "$0" "$@"; echo "nodo-admin: fin $?"', path.join(REPO, 'install.sh'), ...steps]);
-  job = { unit, steps, started: Date.now() };
+    `--setenv=NODO_REPO=${REPO}`, '--setenv=NODO_WEB=0',
+    '/bin/bash', '-c', '"$0" "$@"; echo "nodo-admin: fin $?"', prog, ...args]);
+  job = { unit, steps: [label], started: Date.now() };
   saveJob();
   return job;
 }
+const startJob = (steps) => startTask(`./install.sh ${steps.join(' ')}`, path.join(REPO, 'install.sh'), steps);
+
+// ---------- red, horario, copias, cadenas ----------
+async function netState() {
+  try { return JSON.parse(await run(path.join(BIN, 'nodo-horario'), ['estado'], 10000)); } catch { return null; }
+}
+
+function readJson(f) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } }
+
+let helperCache = null;
+async function helperOk() {
+  if (helperCache && Date.now() - helperCache.at < 60000) return helperCache.ok;
+  let ok = false;
+  if (fs.existsSync(HELPER)) { try { await run('sudo', ['-n', '-l', HELPER], 5000); ok = true; } catch { ok = false; } }
+  helperCache = { ok, at: Date.now() };
+  return ok;
+}
+
+let containerCache = null;
+async function inContainer() {
+  if (containerCache !== null) return containerCache;
+  let v = '';
+  try { v = (await run('systemd-detect-virt', ['-c'], 3000)).trim(); } catch (e) { v = 'none'; }
+  containerCache = !!v && v !== 'none';
+  return containerCache;
+}
+
+async function dfInfo(dir) {
+  // El sistema de archivos de la carpeta (o de la primera carpeta que exista hacia arriba)
+  let d = dir;
+  while (d !== '/' && !fs.existsSync(d)) d = path.dirname(d);
+  try {
+    const out = (await run('df', ['-B1', '--output=target,size,avail', d], 5000)).trim().split('\n')[1].trim().split(/\s+/);
+    return { mount: out[0], total: +out[1], free: +out[2] };
+  } catch { return null; }
+}
+
+const sizeCache = new Map(); // carpeta -> { bytes, at }
+async function dirSize(dir) {
+  const c = sizeCache.get(dir);
+  if (c && Date.now() - c.at < 10 * 60 * 1000) return c.bytes;
+  try {
+    const bytes = +(await run('du', ['-sb', dir], 180000)).split('\t')[0];
+    sizeCache.set(dir, { bytes, at: Date.now() });
+    return bytes;
+  } catch { return null; }
+}
+
+function hasChain(c, dir) {
+  try {
+    if (c === 'bitcoin') return fs.existsSync(path.join(dir, 'chainstate'));
+    if (c === 'monero') return fs.statSync(path.join(dir, 'lmdb', 'data.mdb')).size > 0;
+    return fs.readdirSync(dir).some((f) => { try { return fs.statSync(path.join(dir, f)).isDirectory() && fs.readdirSync(path.join(dir, f)).length > 0; } catch { return false; } });
+  } catch { return false; }
+}
+
+async function chainsState() {
+  const chains = [];
+  for (const c of Object.keys(CHAIN_KEYS)) {
+    const dir = chainDir(c);
+    const exists = fs.existsSync(dir);
+    chains.push({ id: c, dir, exists, has: exists && hasChain(c, dir), bytes: exists ? await dirSize(dir) : null, fs: await dfInfo(dir) });
+  }
+  // Discos montados donde podría ir una cadena (para sugerir destinos)
+  const seen = new Set(); const mounts = [];
+  let txt = ''; try { txt = fs.readFileSync('/proc/self/mounts', 'utf8'); } catch { /* nada */ }
+  for (const line of txt.split('\n')) {
+    const [, target, type] = line.split(' ');
+    if (!target || !/^(ext[234]|xfs|btrfs|zfs|f2fs|nfs4?|cifs|fuseblk)$/.test(type)) continue;
+    const t = target.replace(/\\040/g, ' ');
+    if (!(t === '/' || /^\/(mnt|media|srv)\//.test(t)) || seen.has(t)) continue;
+    seen.add(t);
+    const info = await dfInfo(t);
+    let writable = false; try { fs.accessSync(t, fs.constants.W_OK); writable = true; } catch { /* no */ }
+    if (info) mounts.push({ path: t, type, total: info.total, free: info.free, writable, system: t === '/' });
+  }
+  const blocks = readConf(['BITCOIN_BLOCKSDIR']).BITCOIN_BLOCKSDIR || '';
+  return { chains, mounts, blocksDir: blocks };
+}
+
+// Servicios de los nodos (sin el panel ni las webs: sin ellas no se llega aquí), en orden de parada
+const NODES_STOP_ORDER = ['mempool-backend', 'xmr-explorer', 'electrs', 'bitcoind', 'monerod'];
 
 // ---------- peticiones ----------
 function send(res, status, obj, headers = {}) {
@@ -257,6 +428,12 @@ async function handle(req, res, url, services) {
         lanIp: lanIp(),
         services: services.map(([id, name]) => ({ id, name, canStop: !NO_STOP.has(id) })),
         job: await jobState(),
+        net: await netState(),
+        backup: readJson(path.join(CACHE, 'backup.json')),
+        secrets: { BACKUP_PASS: !!readSecret('BACKUP_PASS'), BACKUP_SMB_PASS: !!readSecret('BACKUP_SMB_PASS') },
+        helper: await helperOk(),
+        container: await inContainer(),
+        tools: fs.existsSync(path.join(BIN, 'nodo-horario')) && fs.existsSync(path.join(BIN, 'nodo-backup')) && fs.existsSync(path.join(BIN, 'nodo-cadena')),
       });
     }
 
@@ -271,8 +448,8 @@ async function handle(req, res, url, services) {
 
     if (req.method === 'POST' && route === 'settings') {
       if (!CONF || !fs.existsSync(CONF)) return send(res, 409, { error: 'No encuentro nodo.conf (NODO_REPO).' });
-      const { group, values } = await readBody(req);
-      if (!APPLY[group] || typeof values !== 'object' || !values) return send(res, 400, { error: 'Grupo no válido.' });
+      const { group, values, secrets: secretsIn = {} } = await readBody(req);
+      if (!APPLY[group] || typeof values !== 'object' || !values || typeof secretsIn !== 'object' || !secretsIn) return send(res, 400, { error: 'Grupo no válido.' });
       const changes = {};
       for (const [k, v] of Object.entries(values)) {
         const s = SETTINGS[k];
@@ -281,13 +458,28 @@ async function handle(req, res, url, services) {
         if (!s.check(val)) return send(res, 400, { error: `Valor no válido para ${k}: ${val}` });
         changes[k] = val;
       }
+      // Contraseñas del grupo de copias (van a ~/.nodo-secretos, nunca a nodo.conf)
+      const sec = {};
+      for (const [k, v] of Object.entries(secretsIn)) {
+        if (group !== 'backup' || !['BACKUP_PASS', 'BACKUP_SMB_PASS'].includes(k)) return send(res, 400, { error: `Ajuste no permitido: ${k}` });
+        if (v === '' || v == null) continue;
+        if (typeof v !== 'string' || /[\r\n]/.test(v) || v.length > 256) return send(res, 400, { error: `Valor no válido para ${k}` });
+        if (k === 'BACKUP_PASS' && v.length < 12) return send(res, 400, { error: 'La frase de cifrado debe tener al menos 12 caracteres.' });
+        sec[k] = v;
+      }
       const cur = readConf();
-      const diff = Object.fromEntries(Object.entries(changes).filter(([k, v]) => cur[k] !== v));
-      if (!Object.keys(diff).length) return send(res, 200, { ok: true, unchanged: true });
-      if (job) { const s = await jobState(); if (s && s.running) return send(res, 409, { error: 'Ya hay una tarea en marcha: espera a que termine.' }); }
-      writeConf(diff);
+      const merged = { ...Object.fromEntries(Object.keys(SETTINGS).filter((k) => SETTINGS[k].group === group).map((k) => [k, cur[k] ?? ''])), ...changes };
+      const bad = crossCheck(group, merged, sec);
+      if (bad) return send(res, 400, { error: bad });
+      const diff = Object.fromEntries(Object.entries(changes).filter(([k, v]) => (cur[k] ?? '') !== v));
+      if (!Object.keys(diff).length && !Object.keys(sec).length) return send(res, 200, { ok: true, unchanged: true });
+      if (APPLY[group].length && await busy()) return send(res, 409, { error: 'Ya hay una tarea en marcha: espera a que termine.' });
+      if (Object.keys(sec).length) writeSecrets(sec);
+      if (Object.keys(diff).length) writeConf(diff);
+      if (group === 'horario') { try { await run(path.join(BIN, 'nodo-horario'), [], 60000); } catch { /* lo aplicará el servicio */ } }
+      if (!APPLY[group].length || !Object.keys(diff).length) return send(res, 200, { ok: true, changed: diff, secrets: Object.keys(sec) });
       const j = await startJob(APPLY[group]);
-      return send(res, 200, { ok: true, changed: diff, job: j.unit });
+      return send(res, 200, { ok: true, changed: diff, secrets: Object.keys(sec), job: j.unit });
     }
 
     if (req.method === 'POST' && route === 'monero-password') {
@@ -320,6 +512,61 @@ async function handle(req, res, url, services) {
     }
 
     if (req.method === 'GET' && route === 'job') return send(res, 200, { job: await jobState() });
+
+    if (req.method === 'GET' && route === 'chains') return send(res, 200, await chainsState());
+
+    // Todos los nodos a la vez (bitcoind, monerod, electrs, mempool, explorador)
+    if (req.method === 'POST' && route === 'nodes') {
+      const { action } = await readBody(req);
+      if (!['stop', 'start'].includes(action)) return send(res, 400, { error: 'Acción no válida.' });
+      const units = NODES_STOP_ORDER.filter((u) => services.some(([id]) => id === u));
+      const list = action === 'stop' ? units : [...units].reverse();
+      await run('systemctl', ['--user', '--no-block', action, ...list.map((u) => `${u}.service`)]);
+      return send(res, 200, { ok: true });
+    }
+
+    // Cortar / conectar la red ahora (hasta el siguiente cambio del horario), o volver al horario
+    if (req.method === 'POST' && route === 'network') {
+      const { action } = await readBody(req);
+      if (!['cortar', 'conectar', 'auto'].includes(action)) return send(res, 400, { error: 'Acción no válida.' });
+      if (!fs.existsSync(path.join(BIN, 'nodo-horario'))) return send(res, 409, { error: 'Falta nodo-horario: ejecuta ./install.sh panel en el nodo.' });
+      await run(path.join(BIN, 'nodo-horario'), [action], 60000);
+      return send(res, 200, { ok: true, net: await netState() });
+    }
+
+    if (req.method === 'POST' && route === 'backup') {
+      const { action } = await readBody(req);
+      const bin = path.join(BIN, 'nodo-backup');
+      if (!fs.existsSync(bin)) return send(res, 409, { error: 'Falta nodo-backup: ejecuta ./install.sh panel backups en el nodo.' });
+      if (!readConf(['BACKUP_DESTINO']).BACKUP_DESTINO) return send(res, 409, { error: 'Primero elige y guarda el destino de las copias.' });
+      if (action === 'test') {
+        try { return send(res, 200, { ok: true, output: (await run(bin, ['probar'], 120000)).trim() }); } catch (e) { return send(res, 400, { error: e.message.replace(/^.*ERROR: /, '') }); }
+      }
+      if (action !== 'now') return send(res, 400, { error: 'Acción no válida.' });
+      const j = await startTask('nodo-backup', bin, []);
+      return send(res, 200, { ok: true, job: j.unit });
+    }
+
+    if (req.method === 'POST' && route === 'chain') {
+      const { action, chain, dest, deleteSource } = await readBody(req);
+      const bin = path.join(BIN, 'nodo-cadena');
+      if (!fs.existsSync(bin)) return send(res, 409, { error: 'Falta nodo-cadena: ejecuta ./install.sh panel en el nodo.' });
+      if (!['mover', 'copiar', 'usar'].includes(action)) return send(res, 400, { error: 'Acción no válida.' });
+      if (!CHAIN_KEYS[chain]) return send(res, 400, { error: 'Cadena no válida.' });
+      const d = String(dest || '').trim().replace(/\/+$/, '');
+      if (!RUTA(d)) return send(res, 400, { error: 'Pon una ruta absoluta sin espacios (p. ej. /mnt/disco2/Bitcoin).' });
+      const cur = chainDir(chain);
+      if (d === cur) return send(res, 400, { error: 'Es la carpeta que ya usa.' });
+      for (const o of [...chainDirs(), readConf(['BITCOIN_BLOCKSDIR']).BITCOIN_BLOCKSDIR].filter(Boolean)) {
+        if (o !== cur && (d === o || d.startsWith(`${o}/`) || o.startsWith(`${d}/`))) return send(res, 400, { error: `Se solapa con ${o}.` });
+      }
+      if (d.startsWith(`${cur}/`) || cur.startsWith(`${d}/`)) return send(res, 400, { error: 'El destino no puede estar dentro de la carpeta actual (ni al revés).' });
+      const args = [action, chain, d];
+      if (action === 'mover' && deleteSource === true) args.push('--borrar-origen');
+      sizeCache.clear();
+      const j = await startTask(`nodo-cadena ${args.join(' ')}`, bin, args);
+      return send(res, 200, { ok: true, job: j.unit });
+    }
 
     return send(res, 404, { error: 'no encontrado' });
   } catch (e) {

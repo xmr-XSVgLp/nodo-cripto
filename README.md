@@ -191,7 +191,19 @@ Al terminar, `./install.sh` muestra un resumen con todas las direcciones. Siempr
 
 ### Página de admin del panel
 
-En `https://<NODE_NAME>/panel/admin` puedes arrancar, parar y reiniciar los servicios, cambiar la caché y el modo Tor de Bitcoin Core, elegir por dónde sincroniza Monero (Tor o internet) y por dónde salen tus transacciones (Tor, I2P o las dos), elegir desde qué redes se entra sin contraseña al RPC de Monero (o cambiar esa contraseña), cambiar el nombre del nodo (`NODE_NAME`, vuelve a emitir el certificado) y cambiar la contraseña de la propia página. Los ajustes se guardan en `nodo.conf` y se aplican con `install.sh` en segundo plano; la página muestra cómo va.
+En `https://<NODE_NAME>/panel/admin`, con un menú arriba (y el idioma, español o inglés, como el resto del panel):
+
+- **Servicios**: arrancar, parar y reiniciar cada servicio, o parar y arrancar todos los nodos a la vez.
+- **Red**: cortar o conectar la red al momento (bitcoind y monerod siguen en marcha pero sin pares); activar o desactivar Tor e I2P; Bitcoin solo por Tor o por internet, conexiones entrantes, envío privado, máximo de conexiones y límite de subida; Monero: por dónde sincroniza y por dónde salen tus transacciones, número de pares y límites de velocidad.
+- **Horario**: conectar solo en una franja (p. ej. de 01:00 a 07:00, los días que elijas). Fuera de la franja la red se corta como con «Cortar ahora». Lo aplica cada minuto el servicio `nodo-horario`.
+- **Cadenas**: tamaño de cada cadena y espacio libre en cada disco; **mover** una cadena a otro disco (el nodo pasa a usarla), **copiarla** (p. ej. para otro nodo) o **usar otra carpeta** que ya tenga la cadena. La copia va con rsync en dos pasadas, así los servicios solo se paran un rato al final (`nodo-cadena`).
+- **Copias de seguridad**: de la configuración y las claves (no de las cadenas) a una carpeta o a un NAS por NFS o SMB, cada día, cada semana o a mano, cifradas con gpg (ver abajo).
+- **Ajustes**: caché de Bitcoin Core, redes que entran sin contraseña al RPC de Monero (o cambiar esa contraseña) y nombre del nodo (`NODE_NAME`, vuelve a emitir el certificado).
+- **Contraseñas**: la de la propia página.
+
+Los ajustes se guardan en `nodo.conf` (las contraseñas, en `~/.nodo-secretos`) y se aplican con `install.sh` en segundo plano; la página muestra cómo va en «Última tarea».
+
+Para montar el NAS de las copias y crear carpetas nuevas en discos de root, el panel usa un ayudante, `/usr/local/sbin/nodo-root`, que `install.sh` instala como root con una regla de sudoers solo para él (`/etc/sudoers.d/nodo-cripto`). Solo hace eso, con los argumentos validados; el panel no tiene más permisos de root.
 
 Antes hay que ponerle una contraseña (de 12 caracteres o más) desde una terminal en el nodo. Solo se guarda su hash, en `~/.nodo-admin`:
 ```bash
@@ -215,6 +227,19 @@ Todo lo demás (RPC de Bitcoin, P2P, Tor, I2P, base de datos) escucha solo en `1
 
 ---
 
+### Copias de seguridad
+
+Se configuran en el panel (Admin → Copias de seguridad) o en `nodo.conf` (`BACKUP_*`). Cada copia es un `nodo-backup-MÁQUINA-FECHA.tar.gz.gpg` con `nodo.conf`, `~/.nodo-secretos`, `~/.monero-rpc-login`, el hash de admin, las claves de las `.onion` (`~/.tor-nodo/hs-*`), las de I2P (`~/.i2pd/*.dat`), las de Bitcoin (`onion_v3_private_key`, `i2p_private_key`) y el certificado. Se guardan las últimas `BACKUP_GUARDAR` y se borran las más antiguas.
+
+- **Carpeta**: cualquier carpeta del nodo. En un **contenedor LXC** no se puede montar un NAS dentro: móntalo en el host Proxmox (Datacenter → Storage, o `/etc/fstab`) y pásalo al contenedor, p. ej. `pct set 100 -mp1 /mnt/pve/nas,mp=/mnt/backups`, y elige esa carpeta.
+- **NAS (NFS o SMB)**: el nodo lo monta solo mientras copia, en `/mnt/nodo-backup`, y deja las copias en la subcarpeta `nodo-cripto-MÁQUINA`.
+
+Con cifrado, la frase va en `~/.nodo-secretos` (`BACKUP_PASS`): **guárdala también fuera del nodo**, sin ella no se puede abrir la copia. Para restaurar en un nodo nuevo, instálalo, para los servicios y:
+```bash
+nodo-backup restaurar /ruta/nodo-backup-….tar.gz.gpg
+./install.sh
+```
+
 ## Dónde está cada cosa
 
 | Qué | Ruta |
@@ -230,9 +255,11 @@ Todo lo demás (RPC de Bitcoin, P2P, Tor, I2P, base de datos) escucha solo en `1
 | I2P | `~/.i2pd/` (`i2pd.conf`, `tunnels.conf`, claves) |
 | Certificado | `~/.electrs-ssl/` (`cert.pem`, `key.pem`, `server.pem`) |
 | Panel | `~/panel/` (contraseña de admin: hash en `~/.nodo-admin`) |
+| Herramientas del panel | `~/.local/bin/nodo-horario`, `nodo-backup`, `nodo-cadena`; estado en `~/.cache/nodo-cripto/` |
+| Ayudante de root | `/usr/local/sbin/nodo-root` y `/etc/sudoers.d/nodo-cripto` |
 | Servicios | `~/.config/systemd/user/*.service` |
 
-**Guarda una copia** de `~/.tor-nodo/hs-*` y `~/.i2pd/*.dat` si quieres conservar las mismas direcciones `.onion` e I2P al reinstalar. Sin ellas, se crean direcciones nuevas.
+Para conservar las mismas direcciones `.onion` e I2P al reinstalar, haz **copias de seguridad** desde el panel (o guarda `~/.tor-nodo/hs-*` y `~/.i2pd/*.dat`). Sin ellas, se crean direcciones nuevas.
 
 ## Comandos útiles
 

@@ -5,6 +5,7 @@
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Precios · nodo</title>
+<script src="i18n.js"></script>
 <style>
   :root {
     --bg: #0e1116; --panel: #161b22; --panel2: #1c222b; --line: #262d38;
@@ -21,6 +22,7 @@
   header { display: flex; align-items: center; gap: 14px; padding: 18px 24px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
   header h1 { font-size: 17px; margin: 0; font-weight: 600; letter-spacing: .2px; }
   header .spacer { flex: 1; }
+  header .lang-sel { font: inherit; font-size: 12px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; cursor: pointer; }
   .nav { display: flex; gap: 4px; margin-left: 8px; }
   .nav a { color: var(--muted); text-decoration: none; font-size: 13px; padding: 4px 10px; border-radius: 6px; border: 1px solid transparent; }
   .nav a:hover { color: var(--text); background: var(--panel2); }
@@ -62,17 +64,18 @@
 </head>
 <body>
 <header>
-  <h1>Panel de nodos</h1>
-  <nav class="nav"><a href="./">Estado</a><a href="precios" class="on">Precios</a><a href="logs">Logs</a><a href="admin">Admin</a><a href="/" title="Explorador de Bitcoin (mempool)">Mempool ↗</a><a data-xmr-port="8081" href="#" hidden title="Explorador de bloques de Monero">Explorador XMR ↗</a></nav>
+  <h1 data-i18n>Panel de nodos</h1>
+  <nav class="nav"><a href="./" data-i18n>Estado</a><a href="precios" class="on" data-i18n>Precios</a><a href="logs" data-i18n>Logs</a><a href="admin" data-i18n>Admin</a><a href="/" title="Explorador de Bitcoin (mempool)" data-i18n-attr="title">Mempool ↗</a><a data-xmr-port="8081" href="#" hidden title="Explorador de bloques de Monero" data-i18n-attr="title" data-i18n>Explorador XMR ↗</a></nav>
+  <select class="lang-sel"></select>
   <span class="spacer"></span>
-  <span class="updated" id="updated">Cargando…</span>
+  <span class="updated" id="updated" data-i18n>Cargando…</span>
 </header>
 <main>
   <div class="err" id="err"></div>
   <div class="grid" id="cards"></div>
 
   <div class="card conv">
-    <h2>Conversor</h2>
+    <h2 data-i18n>Conversor</h2>
     <div class="row">
       <label>Euros (EUR)<input id="c-eur" inputmode="decimal" autocomplete="off"></label>
       <label>Bitcoin (BTC)<input id="c-btc" inputmode="decimal" autocomplete="off"></label>
@@ -81,16 +84,36 @@
     </div>
   </div>
 
-  <p class="note" id="note">Datos de CoinGecko, pedidos por Tor desde el nodo. Gráfica: últimos 7 días.</p>
+  <p class="note" id="note" data-i18n>Datos de CoinGecko, pedidos por Tor desde el nodo. Gráfica: últimos 7 días.</p>
 </main>
 
 <script>
+I18N.add({
+  'Precios · nodo': 'Prices · node',
+  'Conversor': 'Converter',
+  'Datos de CoinGecko, pedidos por Tor desde el nodo. Gráfica: últimos 7 días.': 'Data from CoinGecko, fetched over Tor by the node. Chart: last 7 days.',
+  '{n} billones €': '{n} trillion €', '{n} mil M€': '{n} billion €', '{n} M€': '{n} million €',
+  '{sats} sats por XMR · {xmr} XMR por BTC': '{sats} sats per XMR · {xmr} XMR per BTC',
+  'sin gráfica': 'no chart', 'Evolución 7 días': '7-day trend', '7 días': '7 days',
+  'sin datos': 'no data',
+  'Máximo 24 h': '24 h high', 'Mínimo 24 h': '24 h low',
+  'Capitalización': 'Market cap', 'n.º {rank}': '#{rank}', 'Volumen 24 h': '24 h volume',
+  'Cálculo': 'Calculation', 'Máximo histórico': 'All-time high',
+  'No se pudieron actualizar los precios (se muestran los últimos obtenidos): {err}': 'Could not update prices (showing the last ones fetched): {err}',
+  'No se pudieron actualizar los precios: {err}': 'Could not update prices: {err}',
+  'Obteniendo precios por Tor…': 'Fetching prices over Tor…',
+  'Datos de CoinGecko, pedidos por {via} desde el nodo cada {min} min (las gráficas cada 30 min). XMR/BTC se calcula dividiendo XMR/EUR entre BTC/EUR. Gráfica: últimos 7 días.': 'Data from CoinGecko, fetched over {via} by the node every {min} min (charts every 30 min). XMR/BTC is calculated by dividing XMR/EUR by BTC/EUR. Chart: last 7 days.',
+  'Próxima actualización en {t}.': 'Next update in {t}.',
+  'No se pudo contactar con el panel: {err}': 'Could not reach the panel: {err}',
+  'precios de hace {t}': 'prices from {t} ago',
+});
+document.title = t('Precios · nodo');
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const nf = (v, min, max) => (v == null || !isFinite(v)) ? '—' : Number(v).toLocaleString('es-ES', { minimumFractionDigits: min, maximumFractionDigits: max ?? min });
+const nf = (v, min, max) => (v == null || !isFinite(v)) ? '—' : Number(v).toLocaleString(I18N.locale, { minimumFractionDigits: min, maximumFractionDigits: max ?? min });
 const eur = (v) => nf(v, v >= 1000 ? 0 : 2) + ' €';
 const btcAmt = (v) => nf(v, 8) + ' BTC';
-const big = (v) => v == null ? '—' : v >= 1e12 ? nf(v / 1e12, 2) + ' billones €' : v >= 1e9 ? nf(v / 1e9, 2) + ' mil M€' : nf(v / 1e6, 1) + ' M€';
+const big = (v) => v == null ? '—' : v >= 1e12 ? t('{n} billones €', { n: nf(v / 1e12, 2) }) : v >= 1e9 ? t('{n} mil M€', { n: nf(v / 1e9, 2) }) : t('{n} M€', { n: nf(v / 1e6, 1) });
 const pct = (v) => v == null || !isFinite(v) ? '<span>—</span>' : `<span class="${v >= 0 ? 'up' : 'down'}">${v >= 0 ? '▲' : '▼'} ${nf(Math.abs(v), 2)} %</span>`;
 const ago = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`; };
 
@@ -98,24 +121,24 @@ const PAIRS = [
   { key: 'btc_eur', title: 'BTC / EUR', logo: '<img src="btc.svg" alt="₿">', color: 'var(--btc)', fmt: (v) => nf(v, 0), unit: '€', full: eur },
   { key: 'xmr_eur', title: 'XMR / EUR', logo: '<img src="xmr.svg" alt="ɱ">', color: 'var(--xmr)', fmt: (v) => nf(v, 2), unit: '€', full: eur },
   { key: 'xmr_btc', title: 'XMR / BTC', logo: '<img src="xmr.svg" alt="ɱ">', color: 'var(--xmr)', fmt: (v) => nf(v, 8), unit: 'BTC', full: btcAmt,
-    sub: (p) => `${nf(Math.round(p * 1e8), 0)} sats por XMR · ${nf(1 / p, 2)} XMR por BTC` },
+    sub: (p) => t('{sats} sats por XMR · {xmr} XMR por BTC', { sats: nf(Math.round(p * 1e8), 0), xmr: nf(1 / p, 2) }) },
 ];
-let data = null, last = 0;
+let data = null, last = 0, lastJ = null, loadErr = null;
 
 function spark(points, color, full, times) {
-  if (!points || points.length < 2) return '<div class="sub">sin gráfica</div>';
+  if (!points || points.length < 2) return `<div class="sub">${t('sin gráfica')}</div>`;
   const W = 600, H = 90, min = Math.min(...points), max = Math.max(...points), span = max - min || 1;
   const xy = points.map((v, i) => [i / (points.length - 1) * W, H - 4 - (v - min) / span * (H - 8)]);
   const d = xy.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('');
   const id = 'g' + Math.random().toString(36).slice(2, 8);
   return `<div class="spark" data-points="${esc(JSON.stringify(points))}" data-times="${esc(JSON.stringify(times || []))}">
-    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="Evolución 7 días">
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="${t('Evolución 7 días')}">
       <defs><linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity=".28"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>
       <path d="${d}L${W} ${H}L0 ${H}Z" fill="url(#${id})"/>
       <path d="${d}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
       <circle class="dotp" r="3.5" fill="${color}" style="display:none"/>
     </svg>
-    <span class="lbl hi">${esc(full(max))}</span><span class="lbl lo">${esc(full(min))}</span><span class="cap">7 días</span>
+    <span class="lbl hi">${esc(full(max))}</span><span class="lbl lo">${esc(full(min))}</span><span class="cap">${t('7 días')}</span>
     <span class="tip"></span></div>`;
 }
 
@@ -123,7 +146,7 @@ function render() {
   if (!data) return;
   $('cards').innerHTML = PAIRS.map((P) => {
     const m = data[P.key];
-    if (!m) return `<div class="card"><h2><span class="logo" style="background:${P.color}">${P.logo}</span><span class="pair">${P.title}</span></h2><div class="sub">sin datos</div></div>`;
+    if (!m) return `<div class="card"><h2><span class="logo" style="background:${P.color}">${P.logo}</span><span class="pair">${P.title}</span></h2><div class="sub">${t('sin datos')}</div></div>`;
     return `<div class="card">
       <h2><span class="logo" style="background:${P.color}">${P.logo}</span><span class="pair">${P.title}</span></h2>
       <div class="price">${P.fmt(m.price)}<small>${P.unit}</small></div>
@@ -131,10 +154,10 @@ function render() {
       <div class="chg"><span class="badge"><span class="k">24 h</span>${pct(m.change24h)}</span><span class="badge"><span class="k">7 d</span>${pct(m.change7d)}</span></div>
       ${spark(m.sparkline, P.color, P.full, m.sparkTimes)}
       <dl>
-        <dt>Máximo 24 h</dt><dd>${esc(P.full(m.high24h))}</dd>
-        <dt>Mínimo 24 h</dt><dd>${esc(P.full(m.low24h))}</dd>
-        ${P.unit === '€' ? `<dt>Capitalización</dt><dd>${big(m.marketCap)}${m.rank ? ` · n.º ${m.rank}` : ''}</dd><dt>Volumen 24 h</dt><dd>${big(m.volume)}</dd>` : ''}
-        ${m.derived ? `<dt>Cálculo</dt><dd>XMR/EUR ÷ BTC/EUR</dd>` : `<dt>Máximo histórico</dt><dd>${esc(P.full(m.ath))}${m.athDate ? ` <span style="color:var(--dim)">(${new Date(m.athDate).toLocaleDateString('es-ES', { month: 'short', year: 'numeric' })})</span>` : ''}</dd>`}
+        <dt>${t('Máximo 24 h')}</dt><dd>${esc(P.full(m.high24h))}</dd>
+        <dt>${t('Mínimo 24 h')}</dt><dd>${esc(P.full(m.low24h))}</dd>
+        ${P.unit === '€' ? `<dt>${t('Capitalización')}</dt><dd>${big(m.marketCap)}${m.rank ? ` · ${t('n.º {rank}', { rank: m.rank })}` : ''}</dd><dt>${t('Volumen 24 h')}</dt><dd>${big(m.volume)}</dd>` : ''}
+        ${m.derived ? `<dt>${t('Cálculo')}</dt><dd>XMR/EUR ÷ BTC/EUR</dd>` : `<dt>${t('Máximo histórico')}</dt><dd>${esc(P.full(m.ath))}${m.athDate ? ` <span style="color:var(--dim)">(${new Date(m.athDate).toLocaleDateString(I18N.locale, { month: 'short', year: 'numeric' })})</span>` : ''}</dd>`}
       </dl></div>`;
   }).join('');
   convFrom(lastField);
@@ -150,7 +173,7 @@ document.addEventListener('mousemove', (e) => {
     const min = Math.min(...pts), max = Math.max(...pts), span = max - min || 1;
     const times = sp.dataset.times ? JSON.parse(sp.dataset.times) : null;
     const when = new Date(times && times[i] ? times[i] : Date.now() - (pts.length - 1 - i) * 3600e3);
-    tip.textContent = `${P.full(pts[i])} · ${when.toLocaleString('es-ES', { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`;
+    tip.textContent = `${P.full(pts[i])} · ${when.toLocaleString(I18N.locale, { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`;
     tip.style.left = `${(i / (pts.length - 1)) * 100}%`; tip.style.top = `${(90 - 4 - (pts[i] - min) / span * 82) / 90 * 100}%`; tip.style.display = 'block';
     dot.setAttribute('cx', i / (pts.length - 1) * 600); dot.setAttribute('cy', 90 - 4 - (pts[i] - min) / span * 82); dot.style.display = '';
   }
@@ -158,7 +181,7 @@ document.addEventListener('mousemove', (e) => {
 
 // conversor
 const parse = (s) => { const v = parseFloat(String(s).replace(/\s/g, '').replace(/\./g, (m, o, str) => (str.includes(',') ? '' : '.')).replace(',', '.')); return isFinite(v) ? v : null; };
-const fmtIn = (v, d) => v == null ? '' : Number(v.toFixed(d)).toLocaleString('es-ES', { maximumFractionDigits: d, useGrouping: false });
+const fmtIn = (v, d) => v == null ? '' : Number(v.toFixed(d)).toLocaleString(I18N.locale, { maximumFractionDigits: d, useGrouping: false });
 let lastField = 'btc';
 function convFrom(field) {
   if (!data || !data.btc_eur || !data.xmr_eur) return;
@@ -178,16 +201,28 @@ async function load() {
     const r = await fetch('api/prices', { cache: 'no-store' });
     const j = await r.json();
     if (j.updatedAt) { data = j; last = j.updatedAt; render(); }
-    const e = $('err');
-    if (j.error) { e.style.display = 'block'; e.textContent = `No se pudieron actualizar los precios${j.updatedAt ? ' (se muestran los últimos obtenidos)' : ''}: ${j.error}`; }
-    else e.style.display = 'none';
-    if (!j.updatedAt && !j.error) $('updated').textContent = 'Obteniendo precios por Tor…';
-    $('note').textContent = `Datos de CoinGecko, pedidos por ${j.via || 'Tor'} desde el nodo cada ${Math.round((j.intervalMs || 300000) / 60000)} min (las gráficas cada 30 min). XMR/BTC se calcula dividiendo XMR/EUR entre BTC/EUR. Gráfica: últimos 7 días.` + (j.nextAt ? ` Próxima actualización en ${ago(Math.max(0, j.nextAt - Date.now()))}.` : '');
+    lastJ = j; loadErr = null;
+    paintStatus();
   } catch (e) {
-    $('err').style.display = 'block'; $('err').textContent = 'No se pudo contactar con el panel: ' + e.message;
+    loadErr = e.message; paintStatus();
   }
 }
-setInterval(() => { if (last) $('updated').textContent = `precios de hace ${ago(Date.now() - last)}`; }, 1000);
+// Avisos, «actualizado» y nota inferior según la última respuesta (se repinta al cambiar de idioma)
+function paintStatus() {
+  if (loadErr != null) { $('err').style.display = 'block'; $('err').textContent = t('No se pudo contactar con el panel: {err}', { err: loadErr }); return; }
+  const j = lastJ; if (!j) return;
+  const e = $('err');
+  if (j.error) { e.style.display = 'block'; e.textContent = j.updatedAt ? t('No se pudieron actualizar los precios (se muestran los últimos obtenidos): {err}', { err: j.error }) : t('No se pudieron actualizar los precios: {err}', { err: j.error }); }
+  else e.style.display = 'none';
+  if (!j.updatedAt && !j.error) $('updated').textContent = t('Obteniendo precios por Tor…');
+  $('note').textContent = t('Datos de CoinGecko, pedidos por {via} desde el nodo cada {min} min (las gráficas cada 30 min). XMR/BTC se calcula dividiendo XMR/EUR entre BTC/EUR. Gráfica: últimos 7 días.', { via: j.via || 'Tor', min: Math.round((j.intervalMs || 300000) / 60000) }) + (j.nextAt ? ' ' + t('Próxima actualización en {t}.', { t: ago(Math.max(0, j.nextAt - Date.now())) }) : '');
+}
+const updatedLabel = () => { if (last) $('updated').textContent = t('precios de hace {t}', { t: ago(Date.now() - last) }); };
+setInterval(updatedLabel, 1000);
+window.addEventListener('langchange', () => {
+  document.title = t('Precios · nodo');
+  render(); paintStatus(); updatedLabel();
+});
 load(); setInterval(load, 30000);
 </script>
 <script>

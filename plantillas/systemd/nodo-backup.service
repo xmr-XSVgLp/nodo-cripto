@@ -1,0 +1,8 @@
+[Unit]
+Description=Copia de seguridad de la configuración y las claves del nodo (nodo-cripto)
+
+[Service]
+Type=oneshot
+Environment=NODO_REPO=${REPO_DIR}
+ExecStart=${HOME_DIR}/.local/bin/nodo-backup
+Nice=10

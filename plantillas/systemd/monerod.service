@@ -1,7 +1,7 @@
 [Unit]
 Description=Monero (monerod) solo por Tor e I2P
-After=tor-nodo.service i2pd-nodo.service
-Wants=tor-nodo.service i2pd-nodo.service
+After=${XMR_UNIDADES_RED}
+Wants=${XMR_UNIDADES_RED}
 RequiresMountsFor=${MONERO_DIR}
 
 [Service]

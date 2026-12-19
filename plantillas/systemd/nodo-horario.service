@@ -1,0 +1,13 @@
+[Unit]
+Description=Horario de conexión de los nodos (nodo-cripto: corta o conecta la red cada minuto)
+After=bitcoind.service monerod.service
+
+[Service]
+Type=simple
+Environment=NODO_REPO=${REPO_DIR}
+ExecStart=${HOME_DIR}/.local/bin/nodo-horario bucle
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=default.target

@@ -1,8 +1,8 @@
 [Unit]
 Description=Bitcoin Core (bitcoind)
 RequiresMountsFor=${BTC_DATADIR}
-Wants=tor-nodo.service
-After=network-online.target tor-nodo.service
+Wants=${BTC_UNIDADES_RED}
+After=network-online.target ${BTC_UNIDADES_RED}
 
 [Service]
 Type=simple

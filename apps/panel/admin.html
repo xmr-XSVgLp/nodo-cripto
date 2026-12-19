@@ -6,6 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>Admin · nodo</title>
+<script src="i18n.js"></script>
 <style>
   :root {
     --bg: #0e1116; --panel: #161b22; --panel2: #1c222b; --line: #262d38;
@@ -21,43 +22,60 @@
   header { display: flex; align-items: center; gap: 14px; padding: 18px 24px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
   header h1 { font-size: 17px; margin: 0; font-weight: 600; letter-spacing: .2px; }
   header .spacer { flex: 1; }
+  header .lang-sel { font-size: 12px; padding: 4px 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; color: var(--text); }
   .nav { display: flex; gap: 4px; margin-left: 8px; flex-wrap: wrap; }
   .nav a { color: var(--muted); text-decoration: none; font-size: 13px; padding: 4px 10px; border-radius: 6px; border: 1px solid transparent; }
   .nav a:hover { color: var(--text); background: var(--panel2); }
   .nav a.on { color: var(--text); background: var(--panel); border-color: var(--line); font-weight: 600; }
+  /* Menú de administración */
+  .tabs { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(6px); border-bottom: 1px solid var(--line); }
+  .tabs nav { max-width: 1000px; margin: 0 auto; padding: 0 24px; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+  .tabs a { color: var(--muted); text-decoration: none; font-size: 13.5px; padding: 11px 13px 10px; border-bottom: 2px solid transparent; white-space: nowrap; }
+  .tabs a:hover { color: var(--text); }
+  .tabs a.on { color: var(--text); border-bottom-color: var(--info); font-weight: 600; }
+  .tabs a .badge { display: inline-block; min-width: 8px; height: 8px; border-radius: 50%; margin-left: 6px; vertical-align: 1px; background: var(--warn); }
   main { max-width: 1000px; margin: 0 auto; padding: 20px 24px 60px; display: grid; gap: 18px; }
   section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
   section h2 { font-size: 15px; margin: 0 0 4px; }
+  section h3 { font-size: 13.5px; margin: 16px 0 2px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .4px; }
   .note { color: var(--muted); font-size: 12.5px; margin: 0 0 12px; }
+  .note.warn { color: var(--warn); }
   input, button, select {
     font: inherit; font-size: 13px; color: var(--text); background: var(--panel2); border: 1px solid var(--line);
     border-radius: 6px; padding: 6px 10px;
   }
-  input:focus { outline: 2px solid color-mix(in srgb, var(--info) 50%, transparent); outline-offset: 0; }
+  input:focus, select:focus { outline: 2px solid color-mix(in srgb, var(--info) 50%, transparent); outline-offset: 0; }
+  input[type="checkbox"] { width: 16px; height: 16px; padding: 0; accent-color: var(--info); vertical-align: -3px; }
   button { cursor: pointer; }
   button:hover:not(:disabled) { border-color: var(--muted); }
   button:disabled { opacity: .5; cursor: default; }
   button.primary { border-color: var(--info); color: var(--info); font-weight: 600; }
   button.danger { color: var(--bad); }
   table { width: 100%; border-collapse: collapse; }
-  td { padding: 7px 6px; border-top: 1px solid var(--line); vertical-align: middle; }
+  td, th { padding: 7px 6px; border-top: 1px solid var(--line); vertical-align: middle; text-align: left; }
+  th { color: var(--muted); font-weight: 500; font-size: 12.5px; border-top: 0; }
   tr:first-child td { border-top: 0; }
   td.acts { text-align: right; white-space: nowrap; }
   td.acts button { margin-left: 4px; padding: 4px 9px; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; background: var(--dim); }
-  .dot.active { background: var(--ok); } .dot.failed { background: var(--bad); } .dot.activating, .dot.deactivating, .dot.reloading { background: var(--warn); }
+  .dot.active, .dot.on { background: var(--ok); } .dot.failed, .dot.off { background: var(--bad); } .dot.activating, .dot.deactivating, .dot.reloading { background: var(--warn); }
   .st { color: var(--muted); font-size: 12.5px; }
-  .grid { display: grid; grid-template-columns: 220px 1fr; gap: 10px 16px; align-items: center; }
-  .grid label { color: var(--muted); font-size: 13px; }
+  .grid { display: grid; grid-template-columns: 230px 1fr; gap: 10px 16px; align-items: center; }
+  .grid label, .grid .lbl { color: var(--muted); font-size: 13px; }
   .grid .help { grid-column: 2; color: var(--dim); font-size: 12px; margin-top: -6px; }
+  .grid input[type="number"] { width: 140px; }
+  .grid input.wide { width: min(100%, 420px); }
   .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
   .msg { font-size: 13px; }
   .msg.ok { color: var(--ok); } .msg.err { color: var(--bad); }
   pre { font: 12px/1.5 var(--mono); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; max-height: 360px; overflow: auto; white-space: pre-wrap; word-break: break-word; margin: 10px 0 0; }
+  code { font: 12.5px var(--mono); }
   .secret { font: 13px var(--mono); background: var(--panel2); border: 1px dashed var(--warn); border-radius: 6px; padding: 8px 10px; margin-top: 10px; user-select: all; }
   .login { max-width: 380px; margin: 60px auto; }
+  .login input { width: 100%; margin: 8px 0 12px; }
   .opt { display: flex; gap: 16px; align-items: center; justify-content: space-between; padding: 12px 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
-  .opt:first-of-type { border-top: 0; }
+  .opt.first { border-top: 0; }
   .opt .what { flex: 1 1 320px; }
   .opt .what b { display: block; font-size: 14px; }
   .opt .what span { color: var(--muted); font-size: 12.5px; }
@@ -66,207 +84,648 @@
   .seg label:hover { border-color: var(--muted); }
   .seg input { position: absolute; opacity: 0; pointer-events: none; }
   .seg input:checked + label { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, var(--panel2)); }
+  .seg input.off:checked + label { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, var(--panel2)); }
   .seg input:focus-visible + label { outline: 2px solid color-mix(in srgb, var(--info) 60%, transparent); }
   .seg input:disabled + label { opacity: .4; cursor: not-allowed; }
   .ico { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
   .ico.tor { background: #9b6bd3; } .ico.net { background: var(--info); }
   .ico.i2p { border-radius: 2px; background: conic-gradient(#e5534b 0 25%, #f0b72f 0 50%, #3fb950 0 75%, #58a6ff 0); }
-  .login input { width: 100%; margin: 8px 0 12px; }
+  .netbox { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .netbox .big { font-size: 18px; font-weight: 650; display: flex; align-items: center; }
+  .netbox .big .dot { width: 11px; height: 11px; }
+  .days { display: flex; gap: 6px; flex-wrap: wrap; }
+  .days label { display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel2); font-size: 13px; cursor: pointer; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 12px; }
+  .card { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; background: var(--panel2); }
+  .card b { font-size: 14px; }
+  .card .path { font: 12.5px var(--mono); color: var(--text); word-break: break-all; margin: 4px 0; }
+  .card .meta { color: var(--muted); font-size: 12.5px; }
+  .bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 8px; }
+  .bar i { display: block; height: 100%; background: var(--info); }
+  .tag { display: inline-block; font-size: 11.5px; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); margin-left: 6px; }
+  .tag.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, var(--line)); }
+  .tag.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, var(--line)); }
+  .tag.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 50%, var(--line)); }
   [hidden] { display: none !important; }
-  @media (max-width: 700px) { .grid { grid-template-columns: 1fr; } .grid .help { grid-column: 1; } }
+  @media (max-width: 700px) { .grid { grid-template-columns: 1fr; } .grid .help { grid-column: 1; } header { padding: 14px 16px; } main { padding: 16px 12px 50px; } }
 </style>
 </head>
 <body>
 <header>
-  <h1>Panel de nodos</h1>
-  <nav class="nav"><a href="./">Estado</a><a href="precios">Precios</a><a href="logs">Logs</a><a href="admin" class="on">Admin</a><a href="/" title="Explorador de Bitcoin (mempool)">Mempool ↗</a></nav>
+  <h1 data-i18n>Panel de nodos</h1>
+  <nav class="nav"><a href="./" data-i18n>Estado</a><a href="precios" data-i18n>Precios</a><a href="logs" data-i18n>Logs</a><a href="admin" class="on" data-i18n>Admin</a><a href="/" title="Explorador de Bitcoin (mempool)" data-i18n-attr="title">Mempool ↗</a></nav>
   <span class="spacer"></span>
-  <button id="logout" hidden>Salir</button>
+  <select class="lang-sel"></select>
+  <button id="logout" hidden data-i18n>Salir</button>
 </header>
+
+<div class="tabs" id="tabsBar" hidden>
+  <nav id="tabs">
+    <a href="#servicios" data-tab="servicios"><span data-i18n>Servicios</span></a>
+    <a href="#red" data-tab="red"><span data-i18n>Red</span><span class="badge" id="netBadge" hidden></span></a>
+    <a href="#horario" data-tab="horario"><span data-i18n>Horario</span></a>
+    <a href="#cadenas" data-tab="cadenas"><span data-i18n>Cadenas</span></a>
+    <a href="#copias" data-tab="copias"><span data-i18n>Copias de seguridad</span></a>
+    <a href="#ajustes" data-tab="ajustes"><span data-i18n>Ajustes</span></a>
+    <a href="#seguridad" data-tab="seguridad"><span data-i18n>Contraseñas</span></a>
+  </nav>
+</div>
 
 <div id="nopass" hidden>
   <section class="login">
-    <h2>Admin sin contraseña</h2>
-    <p class="note">Para usar esta página, pon una contraseña desde una terminal en el nodo:</p>
+    <h2 data-i18n>Admin sin contraseña</h2>
+    <p class="note" data-i18n>Para usar esta página, pon una contraseña desde una terminal en el nodo:</p>
     <pre>cd ~/nodo-cripto &amp;&amp; ./install.sh admin</pre>
   </section>
 </div>
 
 <form id="loginForm" hidden>
   <section class="login">
-    <h2>Entrar en admin</h2>
-    <p class="note">Desde aquí se pueden parar y reiniciar los nodos y cambiar su configuración.</p>
-    <input type="password" id="pass" autocomplete="current-password" placeholder="Contraseña" required>
-    <button class="primary" type="submit">Entrar</button>
+    <h2 data-i18n>Entrar en admin</h2>
+    <p class="note" data-i18n>Desde aquí se pueden parar y reiniciar los nodos y cambiar su configuración.</p>
+    <input type="password" id="pass" autocomplete="current-password" placeholder="Contraseña" data-i18n-attr="placeholder" required>
+    <button class="primary" type="submit" data-i18n>Entrar</button>
     <span class="msg err" id="loginMsg"></span>
   </section>
 </form>
 
 <main id="app" hidden>
-  <section>
-    <h2>Servicios</h2>
-    <p class="note">El panel y la web de mempool no se pueden parar desde aquí (sin ellos no llegarías a esta página), solo reiniciar. Bitcoin Core puede tardar varios minutos en parar.</p>
-    <table id="svc"></table>
-  </section>
+  <p class="note warn" id="toolsNote" hidden data-i18n>Faltan las herramientas nuevas del panel (horario, copias, cadenas): en el nodo, ejecuta <code>cd ~/nodo-cripto &amp;&amp; git pull &amp;&amp; ./install.sh</code>.</p>
 
-  <section>
-    <h2>Bitcoin Core</h2>
-    <p class="note">Se guarda en <code>nodo.conf</code> y se aplica con <code>./install.sh bitcoin</code>, que reinicia bitcoind.</p>
-    <form id="btcForm" class="grid">
-      <label for="dbcache">Caché (dbcache, MB)</label>
-      <input type="number" id="dbcache" min="300" step="128" required>
-      <div class="help" id="dbcacheHelp"></div>
-      <label for="toronly">Conexiones</label>
-      <select id="toronly"><option value="1">Solo por Tor (más privado)</option><option value="0">Internet normal + Tor (sincroniza más rápido)</option></select>
-      <label for="pb">Envío privado de transacciones</label>
-      <select id="pb"><option value="1">Activado</option><option value="0">Desactivado</option></select>
-      <div class="help">Solo funciona con «Solo por Tor».</div>
-    </form>
-    <div class="row"><button class="primary" id="btcSave">Guardar y aplicar</button><span class="msg" id="btcMsg"></span></div>
-  </section>
-
-  <section>
-    <h2>Conexiones de Monero</h2>
-    <p class="note">Se guarda en <code>nodo.conf</code> y se aplica con <code>./install.sh monero</code>, que reinicia monerod. En los dos casos monerod no escucha en tu red (<code>--p2p-bind-ip 127.0.0.1</code>) y las entradas de otros nodos llegan solo por Tor e I2P.</p>
-    <div class="opt">
-      <div class="what"><b>Sincronizar la cadena</b><span id="syncHelp"></span></div>
-      <div class="seg" role="radiogroup" aria-label="Sincronizar la cadena">
-        <input type="radio" name="xsync" id="xsTor" value="tor"><label for="xsTor"><i class="ico tor"></i>Tor</label>
-        <input type="radio" name="xsync" id="xsNet" value="internet"><label for="xsNet"><i class="ico net"></i>Internet</label>
+  <!-- ============ Servicios ============ -->
+  <div data-page="servicios">
+    <section>
+      <h2 data-i18n>Servicios</h2>
+      <p class="note" data-i18n>El panel y la web de mempool no se pueden parar desde aquí (sin ellos no llegarías a esta página), solo reiniciar. Bitcoin Core puede tardar varios minutos en parar.</p>
+      <table id="svc"></table>
+      <div class="row">
+        <button class="danger" id="nodesStop" data-i18n>Parar todos los nodos</button>
+        <button id="nodesStart" data-i18n>Arrancar todos los nodos</button>
+        <span class="st" data-i18n>Bitcoin, electrs, mempool, Monero y el explorador. Tor, I2P y el panel siguen en marcha.</span>
       </div>
-    </div>
-    <div class="opt">
-      <div class="what"><b>Enviar transacciones</b><span id="txHelp"></span></div>
-      <div class="seg" role="radiogroup" aria-label="Enviar transacciones">
-        <input type="radio" name="xtx" id="xtTor" value="tor"><label for="xtTor"><i class="ico tor"></i>Tor</label>
-        <input type="radio" name="xtx" id="xtI2p" value="i2p"><label for="xtI2p"><i class="ico i2p"></i>I2P</label>
-        <input type="radio" name="xtx" id="xtBoth" value="tor+i2p"><label for="xtBoth"><i class="ico tor"></i><i class="ico i2p"></i>Tor + I2P</label>
+    </section>
+  </div>
+
+  <!-- ============ Red ============ -->
+  <div data-page="red">
+    <section>
+      <h2 data-i18n>Conexión a la red</h2>
+      <p class="note" data-i18n>Cortar la red deja bitcoind y monerod en marcha pero sin pares: no descargan ni envían nada, y el panel, electrs y los exploradores siguen contestando con lo que ya tienen.</p>
+      <div class="netbox">
+        <span class="big" id="netNow"><span class="dot"></span>—</span>
+        <span class="st" id="netWhy"></span>
+        <span class="spacer" style="flex:1"></span>
+        <button class="danger" id="netCut" data-i18n>Cortar ahora</button>
+        <button class="primary" id="netOn" data-i18n>Conectar ahora</button>
+        <button id="netAuto" hidden data-i18n>Volver al horario</button>
       </div>
-    </div>
-    <div class="row"><button class="primary" id="xnetSave">Guardar y aplicar</button><span class="msg" id="xnetMsg"></span></div>
-  </section>
+      <span class="msg" id="netMsg"></span>
+    </section>
 
-  <section>
-    <h2>RPC de Monero (carteras)</h2>
-    <p class="note">Redes o IPs que entran sin contraseña al RPC (18081 / 18089), separadas por comas. Ejemplo: <code>192.168.1.0/24,192.168.30.0/24</code>. Vacío = todos con contraseña. Se aplica con <code>./install.sh rpcproxy panel</code>: el panel se reinicia y tendrás que volver a entrar.</p>
-    <form id="xmrForm" class="grid">
-      <label for="allow">Sin contraseña desde</label>
-      <input type="text" id="allow" spellcheck="false" autocomplete="off">
-    </form>
-    <div class="row"><button class="primary" id="xmrSave">Guardar y aplicar</button><span class="msg" id="xmrMsg"></span></div>
-    <div class="row"><button class="danger" id="xmrPass">Cambiar la contraseña del RPC</button><span class="msg" id="passMsg"></span></div>
-    <div id="newPass" hidden></div>
-  </section>
+    <section>
+      <h2 data-i18n>Tor e I2P</h2>
+      <p class="note" data-i18n>Sin Tor no hay direcciones .onion (Electrum, mempool y el explorador por Tor dejan de funcionar), Bitcoin va por internet y Monero sincroniza por internet. Sin I2P, Monero no recibe ni envía por I2P.</p>
+      <div class="opt first">
+        <div class="what"><b>Tor</b><span id="torHelp"></span></div>
+        <div class="seg"><input type="radio" name="tor" id="torOn" value="1"><label for="torOn"><i class="ico tor"></i><span data-i18n>Activado</span></label>
+          <input type="radio" name="tor" id="torOff" value="0" class="off"><label for="torOff" data-i18n>Desactivado</label></div>
+      </div>
+      <div class="opt">
+        <div class="what"><b>I2P</b><span id="i2pHelp"></span></div>
+        <div class="seg"><input type="radio" name="i2p" id="i2pOn" value="1"><label for="i2pOn"><i class="ico i2p"></i><span data-i18n>Activado</span></label>
+          <input type="radio" name="i2p" id="i2pOff" value="0" class="off"><label for="i2pOff" data-i18n>Desactivado</label></div>
+      </div>
 
-  <section>
-    <h2>Nombre del nodo</h2>
-    <p class="note">El nombre con el que entras al nodo en tu red (<code>https://<i>nombre</i>/panel</code>), el que se muestra en «Conectar carteras» y el que lleva el certificado SSL. Se guarda en <code>nodo.conf</code> (<code>NODE_NAME</code>) y se aplica con <code>./install.sh ssl panel</code>: el certificado se vuelve a emitir (las carteras con SSL te pedirán aceptarlo otra vez) y el panel se reinicia.</p>
-    <form id="nameForm" class="grid">
-      <label for="nodename">Nombre (o IP)</label>
-      <input type="text" id="nodename" spellcheck="false" autocomplete="off" required maxlength="253" pattern="[A-Za-z0-9.\-]+">
-      <div class="help">El nodo no puede cambiar tu DNS: en tu router o servidor DNS (OPNsense, AdGuard…) haz que el nombre nuevo apunte a la IP del nodo<span id="lanIp"></span>.</div>
-    </form>
-    <div class="row"><button class="primary" id="nameSave">Guardar y aplicar</button><span class="msg" id="nameMsg"></span></div>
-  </section>
+      <h3>Bitcoin Core</h3>
+      <div class="opt first">
+        <div class="what"><b data-i18n>Conexiones</b><span id="btcNetHelp"></span></div>
+        <div class="seg"><input type="radio" name="btcnet" id="bnTor" value="1"><label for="bnTor"><i class="ico tor"></i><span data-i18n>Solo Tor</span></label>
+          <input type="radio" name="btcnet" id="bnNet" value="0"><label for="bnNet"><i class="ico net"></i><span id="bnNetLbl">Internet + Tor</span></label></div>
+      </div>
+      <div class="opt">
+        <div class="what"><b data-i18n>Conexiones entrantes</b><span data-i18n>Otros nodos se conectan al tuyo por su dirección .onion (ayuda a la red). Sin ellas, solo salientes.</span></div>
+        <div class="seg"><input type="radio" name="btclisten" id="blOn" value="1"><label for="blOn" data-i18n>Aceptar</label>
+          <input type="radio" name="btclisten" id="blOff" value="0" class="off"><label for="blOff" data-i18n>No</label></div>
+      </div>
+      <div class="opt">
+        <div class="what"><b data-i18n>Envío privado de transacciones</b><span data-i18n>Las transacciones de tus carteras salen por conexiones Tor de un solo uso. Solo con «Solo Tor».</span></div>
+        <div class="seg"><input type="radio" name="btcpb" id="pbOn" value="1"><label for="pbOn" data-i18n>Activado</label>
+          <input type="radio" name="btcpb" id="pbOff" value="0" class="off"><label for="pbOff" data-i18n>Desactivado</label></div>
+      </div>
+      <div class="grid" style="margin-top:10px">
+        <label for="maxconn" data-i18n>Máximo de conexiones</label>
+        <input type="number" id="maxconn" min="8" max="1000" placeholder="125">
+        <label for="maxup" data-i18n>Límite de subida (MiB/día)</label>
+        <input type="number" id="maxup" min="0" max="10000000" placeholder="sin límite" data-i18n-attr="placeholder">
+        <div class="help" data-i18n>Al llegar al límite deja de servir bloques antiguos a otros nodos (los nuevos se siguen enviando). Vacío = sin límite.</div>
+      </div>
 
-  <section>
-    <h2>Contraseña de esta página</h2>
-    <p class="note">Al cambiarla se cierran las sesiones abiertas en otros navegadores. Si la olvidas, pon otra desde una terminal en el nodo con <code>./install.sh admin</code>.</p>
-    <form id="apForm" class="grid">
-      <input type="text" name="username" value="admin" autocomplete="username" hidden>
-      <label for="apCur">Contraseña actual</label>
-      <input type="password" id="apCur" autocomplete="current-password" required>
-      <label for="apNew">Contraseña nueva</label>
-      <input type="password" id="apNew" autocomplete="new-password" minlength="12" required>
-      <div class="help">Al menos 12 caracteres.</div>
-      <label for="apNew2">Repite la nueva</label>
-      <input type="password" id="apNew2" autocomplete="new-password" minlength="12" required>
-    </form>
-    <div class="row"><button class="primary" id="apSave">Cambiar contraseña</button><span class="msg" id="apMsg"></span></div>
-  </section>
+      <h3>Monero</h3>
+      <div class="opt first">
+        <div class="what"><b data-i18n>Sincronizar la cadena</b><span id="syncHelp"></span></div>
+        <div class="seg">
+          <input type="radio" name="xsync" id="xsTor" value="tor"><label for="xsTor"><i class="ico tor"></i>Tor</label>
+          <input type="radio" name="xsync" id="xsNet" value="internet"><label for="xsNet"><i class="ico net"></i>Internet</label>
+        </div>
+      </div>
+      <div class="opt">
+        <div class="what"><b data-i18n>Enviar transacciones</b><span id="txHelp"></span></div>
+        <div class="seg">
+          <input type="radio" name="xtx" id="xtTor" value="tor"><label for="xtTor"><i class="ico tor"></i>Tor</label>
+          <input type="radio" name="xtx" id="xtI2p" value="i2p"><label for="xtI2p"><i class="ico i2p"></i>I2P</label>
+          <input type="radio" name="xtx" id="xtBoth" value="tor+i2p"><label for="xtBoth"><i class="ico tor"></i><i class="ico i2p"></i>Tor + I2P</label>
+        </div>
+      </div>
+      <div class="grid" style="margin-top:10px">
+        <label for="xout" data-i18n>Pares salientes</label>
+        <input type="number" id="xout" min="0" max="1000" placeholder="12">
+        <label for="xin" data-i18n>Pares entrantes (Tor/I2P)</label>
+        <input type="number" id="xin" min="0" max="1000" placeholder="—">
+        <label for="xup" data-i18n>Límite de subida (kB/s)</label>
+        <input type="number" id="xup" min="1" max="10000000" placeholder="sin límite" data-i18n-attr="placeholder">
+        <label for="xdown" data-i18n>Límite de bajada (kB/s)</label>
+        <input type="number" id="xdown" min="1" max="10000000" placeholder="sin límite" data-i18n-attr="placeholder">
+        <div class="help" data-i18n>Vacío = lo que decide monerod.</div>
+      </div>
+      <div class="row"><button class="primary" id="redSave" data-i18n>Guardar y aplicar</button><span class="msg" id="redMsg"></span></div>
+      <p class="note" style="margin-top:10px" data-i18n>Se aplica con <code>./install.sh tor i2p bitcoin monero</code>: solo se reinicia lo que cambia (Bitcoin Core puede tardar varios minutos en parar).</p>
+    </section>
+  </div>
+
+  <!-- ============ Horario ============ -->
+  <div data-page="horario">
+    <section>
+      <h2 data-i18n>Horario de conexión</h2>
+      <p class="note" data-i18n>Los nodos solo se conectan a la red dentro de la franja. Fuera, bitcoind y monerod siguen en marcha sin pares (como «Cortar ahora»), y al empezar la franja se ponen al día. Lo aplica cada minuto el servicio <code>nodo-horario</code>.</p>
+      <form id="horForm" class="grid">
+        <span class="lbl" data-i18n>Horario</span>
+        <label class="row" style="margin:0;gap:8px;color:var(--text)"><input type="checkbox" id="horOn"> <span data-i18n>Conectar solo dentro de la franja</span></label>
+        <label for="horDesde" data-i18n>Desde</label>
+        <input type="time" id="horDesde" required>
+        <label for="horHasta" data-i18n>Hasta</label>
+        <input type="time" id="horHasta" required>
+        <div class="help" data-i18n>Si «hasta» es antes que «desde», la franja cruza la medianoche (p. ej. de 23:00 a 07:00).</div>
+        <span class="lbl" data-i18n>Días</span>
+        <div class="days" id="horDias"></div>
+        <div class="help" data-i18n>Días en que empieza la franja.</div>
+      </form>
+      <div class="row"><button class="primary" id="horSave" data-i18n>Guardar</button><span class="msg" id="horMsg"></span></div>
+      <p class="note" id="horNow" style="margin-top:12px"></p>
+    </section>
+  </div>
+
+  <!-- ============ Cadenas ============ -->
+  <div data-page="cadenas">
+    <section>
+      <h2 data-i18n>Dónde están las cadenas</h2>
+      <p class="note" data-i18n>Tamaño de cada cadena y espacio libre en su disco. El tamaño se calcula al abrir esta pestaña (puede tardar un poco).</p>
+      <div class="cards" id="chainCards"><p class="st" data-i18n>Cargando…</p></div>
+      <div class="row"><button id="chainRefresh" data-i18n>Actualizar</button></div>
+    </section>
+
+    <section>
+      <h2 data-i18n>Mover, copiar o cambiar la carpeta</h2>
+      <p class="note" data-i18n>La copia se hace con rsync en dos pasadas: la primera con el nodo en marcha (lo largo) y la segunda con los servicios de esa cadena parados (solo lo que ha cambiado). Al terminar se aplica con install.sh y los servicios vuelven a arrancar. El progreso sale abajo, en «Última tarea».</p>
+      <form id="chainForm" class="grid">
+        <label for="chainSel" data-i18n>Cadena</label>
+        <select id="chainSel"><option value="bitcoin">Bitcoin Core</option><option value="electrs">electrs</option><option value="monero">Monero</option></select>
+        <span class="lbl" data-i18n>Qué hacer</span>
+        <div class="seg">
+          <input type="radio" name="chainAct" id="caMove" value="mover" checked><label for="caMove" data-i18n>Mover</label>
+          <input type="radio" name="chainAct" id="caCopy" value="copiar"><label for="caCopy" data-i18n>Copiar</label>
+          <input type="radio" name="chainAct" id="caUse" value="usar"><label for="caUse" data-i18n>Usar otra carpeta</label>
+        </div>
+        <div class="help" id="chainActHelp"></div>
+        <label for="chainDest" data-i18n>Carpeta de destino</label>
+        <input type="text" id="chainDest" class="wide" list="chainDestList" spellcheck="false" autocomplete="off" placeholder="/mnt/disco2/Bitcoin" required>
+        <datalist id="chainDestList"></datalist>
+        <div class="help" id="chainDestHelp"></div>
+        <span class="lbl" id="chainDelLbl" data-i18n>Carpeta antigua</span>
+        <label class="row" id="chainDelRow" style="margin:0;gap:8px;color:var(--text)"><input type="checkbox" id="chainDel"> <span data-i18n>Borrarla al terminar (si no, se queda para que la borres tú)</span></label>
+      </form>
+      <div class="row"><button class="primary" id="chainGo" data-i18n>Empezar</button><span class="msg" id="chainMsg"></span></div>
+    </section>
+
+    <section>
+      <h2 data-i18n>Discos montados</h2>
+      <p class="note" id="mountsNote"></p>
+      <table id="mounts"></table>
+    </section>
+  </div>
+
+  <!-- ============ Copias de seguridad ============ -->
+  <div data-page="copias">
+    <section>
+      <h2 data-i18n>Copias de seguridad</h2>
+      <p class="note" data-i18n>Se copia lo que no se puede volver a generar igual: <code>nodo.conf</code>, las contraseñas generadas, las claves de las direcciones .onion e I2P, el certificado SSL y la contraseña de esta página. Las cadenas no (se vuelven a sincronizar o se copian desde «Cadenas»).</p>
+      <div id="bkLast" class="note"></div>
+      <table id="bkList"></table>
+      <div class="row">
+        <button class="primary" id="bkNow" data-i18n>Hacer una copia ahora</button>
+        <button id="bkTest" data-i18n>Probar el destino</button>
+        <span class="msg" id="bkMsg"></span>
+      </div>
+    </section>
+
+    <section>
+      <h2 data-i18n>Destino y frecuencia</h2>
+      <form id="bkForm" class="grid">
+        <span class="lbl" data-i18n>Destino</span>
+        <div class="seg">
+          <input type="radio" name="bkdest" id="bdNone" value=""><label for="bdNone" data-i18n>Sin copias</label>
+          <input type="radio" name="bkdest" id="bdDir" value="carpeta"><label for="bdDir" data-i18n>Carpeta</label>
+          <input type="radio" name="bkdest" id="bdNfs" value="nfs"><label for="bdNfs">NAS (NFS)</label>
+          <input type="radio" name="bkdest" id="bdSmb" value="smb"><label for="bdSmb">NAS (SMB)</label>
+        </div>
+        <div class="help" id="bkDestHelp"></div>
+
+        <label for="bkDir" class="bk-dir" data-i18n>Carpeta</label>
+        <input type="text" id="bkDir" class="wide bk-dir" spellcheck="false" autocomplete="off" placeholder="/mnt/backups">
+        <div class="help bk-dir" data-i18n>Una carpeta de este equipo: p. ej. un NAS que monta el host Proxmox y se pasa al contenedor (<code>pct set ID -mp1 /mnt/pve/nas,mp=/mnt/backups</code>).</div>
+
+        <label for="bkSrv" class="bk-nas" data-i18n>Servidor del NAS</label>
+        <input type="text" id="bkSrv" class="wide bk-nas" spellcheck="false" autocomplete="off" placeholder="192.168.1.20">
+        <label for="bkRec" class="bk-nas" data-i18n>Recurso</label>
+        <input type="text" id="bkRec" class="wide bk-nas" spellcheck="false" autocomplete="off">
+        <div class="help bk-nas" id="bkRecHelp"></div>
+        <label for="bkUser" class="bk-smb" data-i18n>Usuario</label>
+        <input type="text" id="bkUser" class="bk-smb" spellcheck="false" autocomplete="off">
+        <label for="bkPass" class="bk-smb" data-i18n>Contraseña del NAS</label>
+        <input type="password" id="bkPass" class="bk-smb" autocomplete="new-password">
+        <label for="bkDom" class="bk-smb" data-i18n>Dominio (opcional)</label>
+        <input type="text" id="bkDom" class="bk-smb" spellcheck="false" autocomplete="off">
+
+        <label for="bkFreq" data-i18n>Frecuencia</label>
+        <select id="bkFreq"><option value="diaria" data-i18n>Cada día</option><option value="semanal" data-i18n>Cada semana (lunes)</option><option value="manual" data-i18n>Solo a mano</option></select>
+        <label for="bkHora" data-i18n>Hora</label>
+        <input type="time" id="bkHora" required>
+        <label for="bkKeep" data-i18n>Copias que se guardan</label>
+        <input type="number" id="bkKeep" min="1" max="365" required>
+        <span class="lbl" data-i18n>Cifrado</span>
+        <label class="row" style="margin:0;gap:8px;color:var(--text)"><input type="checkbox" id="bkEnc"> <span data-i18n>Cifrar las copias (gpg, AES-256)</span></label>
+        <label for="bkKey" class="bk-enc" data-i18n>Frase de cifrado</label>
+        <div class="row bk-enc" style="margin:0"><input type="password" id="bkKey" autocomplete="new-password" minlength="12" style="width:min(100%,300px)"><button type="button" id="bkGen" data-i18n>Generar</button></div>
+        <div class="help bk-enc" data-i18n>Guárdala también fuera del nodo (gestor de contraseñas, papel): sin ella no se puede restaurar una copia. Al menos 12 caracteres.</div>
+      </form>
+      <div id="bkGenOut" hidden></div>
+      <div class="row"><button class="primary" id="bkSave" data-i18n>Guardar</button><span class="msg" id="bkSaveMsg"></span></div>
+      <p class="note" style="margin-top:14px" data-i18n>Para restaurar en un nodo nuevo: instala, para los servicios y ejecuta <code>nodo-backup restaurar /ruta/nodo-backup-….tar.gz.gpg</code>; después <code>./install.sh</code>.</p>
+    </section>
+  </div>
+
+  <!-- ============ Ajustes ============ -->
+  <div data-page="ajustes">
+    <section>
+      <h2>Bitcoin Core</h2>
+      <p class="note" data-i18n>Se guarda en <code>nodo.conf</code> y se aplica con <code>./install.sh bitcoin</code>, que reinicia bitcoind.</p>
+      <form id="btcForm" class="grid">
+        <label for="dbcache" data-i18n>Caché (dbcache, MB)</label>
+        <input type="number" id="dbcache" min="300" step="128" required>
+        <div class="help" id="dbcacheHelp"></div>
+      </form>
+      <div class="row"><button class="primary" id="btcSave" data-i18n>Guardar y aplicar</button><span class="msg" id="btcMsg"></span></div>
+    </section>
+
+    <section>
+      <h2 data-i18n>RPC de Monero (carteras)</h2>
+      <p class="note" data-i18n>Redes o IPs que entran sin contraseña al RPC (18081 / 18089), separadas por comas. Ejemplo: <code>192.168.1.0/24,192.168.30.0/24</code>. Vacío = todos con contraseña. Se aplica con <code>./install.sh rpcproxy panel</code>: el panel se reinicia y tendrás que volver a entrar.</p>
+      <form id="xmrForm" class="grid">
+        <label for="allow" data-i18n>Sin contraseña desde</label>
+        <input type="text" id="allow" class="wide" spellcheck="false" autocomplete="off">
+      </form>
+      <div class="row"><button class="primary" id="xmrSave" data-i18n>Guardar y aplicar</button><span class="msg" id="xmrMsg"></span></div>
+      <div class="row"><button class="danger" id="xmrPass" data-i18n>Cambiar la contraseña del RPC</button><span class="msg" id="passMsg"></span></div>
+      <div id="newPass" hidden></div>
+    </section>
+
+    <section>
+      <h2 data-i18n>Nombre del nodo</h2>
+      <p class="note" data-i18n>El nombre con el que entras al nodo en tu red (<code>https://<i>nombre</i>/panel</code>), el que se muestra en «Conectar carteras» y el que lleva el certificado SSL. Se guarda en <code>nodo.conf</code> (<code>NODE_NAME</code>) y se aplica con <code>./install.sh ssl panel</code>: el certificado se vuelve a emitir (las carteras con SSL te pedirán aceptarlo otra vez) y el panel se reinicia.</p>
+      <form id="nameForm" class="grid">
+        <label for="nodename" data-i18n>Nombre (o IP)</label>
+        <input type="text" id="nodename" class="wide" spellcheck="false" autocomplete="off" required maxlength="253" pattern="[A-Za-z0-9.\-]+">
+        <div class="help"><span data-i18n>El nodo no puede cambiar tu DNS: en tu router o servidor DNS (OPNsense, AdGuard…) haz que el nombre nuevo apunte a la IP del nodo</span><span id="lanIp"></span>.</div>
+      </form>
+      <div class="row"><button class="primary" id="nameSave" data-i18n>Guardar y aplicar</button><span class="msg" id="nameMsg"></span></div>
+    </section>
+  </div>
+
+  <!-- ============ Contraseñas ============ -->
+  <div data-page="seguridad">
+    <section>
+      <h2 data-i18n>Contraseña de esta página</h2>
+      <p class="note" data-i18n>Al cambiarla se cierran las sesiones abiertas en otros navegadores. Si la olvidas, pon otra desde una terminal en el nodo con <code>./install.sh admin</code>.</p>
+      <form id="apForm" class="grid">
+        <input type="text" name="username" value="admin" autocomplete="username" hidden>
+        <label for="apCur" data-i18n>Contraseña actual</label>
+        <input type="password" id="apCur" autocomplete="current-password" required>
+        <label for="apNew" data-i18n>Contraseña nueva</label>
+        <input type="password" id="apNew" autocomplete="new-password" minlength="12" required>
+        <div class="help" data-i18n>Al menos 12 caracteres.</div>
+        <label for="apNew2" data-i18n>Repite la nueva</label>
+        <input type="password" id="apNew2" autocomplete="new-password" minlength="12" required>
+      </form>
+      <div class="row"><button class="primary" id="apSave" data-i18n>Cambiar contraseña</button><span class="msg" id="apMsg"></span></div>
+    </section>
+  </div>
 
   <section id="jobBox" hidden>
-    <h2>Última tarea</h2>
+    <h2 data-i18n>Última tarea</h2>
     <p class="note" id="jobInfo"></p>
     <pre id="jobLog"></pre>
   </section>
 </main>
 
 <script>
+I18N.add({
+  'Salir': 'Log out', 'Servicios': 'Services', 'Red': 'Network', 'Horario': 'Schedule', 'Cadenas': 'Blockchains',
+  'Copias de seguridad': 'Backups', 'Ajustes': 'Settings', 'Contraseñas': 'Passwords',
+  'Admin sin contraseña': 'Admin has no password',
+  'Para usar esta página, pon una contraseña desde una terminal en el nodo:': 'To use this page, set a password from a terminal on the node:',
+  'Entrar en admin': 'Log in to admin', 'Entrar': 'Log in', 'Contraseña': 'Password',
+  'Desde aquí se pueden parar y reiniciar los nodos y cambiar su configuración.': 'From here you can stop and restart the nodes and change their configuration.',
+  'Faltan las herramientas nuevas del panel (horario, copias, cadenas): en el nodo, ejecuta <code>cd ~/nodo-cripto &amp;&amp; git pull &amp;&amp; ./install.sh</code>.': 'The panel\'s new tools (schedule, backups, blockchains) are missing: on the node, run <code>cd ~/nodo-cripto &amp;&amp; git pull &amp;&amp; ./install.sh</code>.',
+  // Servicios
+  'El panel y la web de mempool no se pueden parar desde aquí (sin ellos no llegarías a esta página), solo reiniciar. Bitcoin Core puede tardar varios minutos en parar.': 'The panel and the mempool website can\'t be stopped from here (without them you couldn\'t reach this page), only restarted. Bitcoin Core can take several minutes to stop.',
+  'Parar todos los nodos': 'Stop all nodes', 'Arrancar todos los nodos': 'Start all nodes',
+  'Bitcoin, electrs, mempool, Monero y el explorador. Tor, I2P y el panel siguen en marcha.': 'Bitcoin, electrs, mempool, Monero and the explorer. Tor, I2P and the panel keep running.',
+  'Reiniciar': 'Restart', 'Parar': 'Stop', 'Arrancar': 'Start',
+  'en marcha': 'running', 'parado': 'stopped', 'con error': 'failed', 'arrancando': 'starting', 'parando': 'stopping', 'recargando': 'reloading',
+  'Monero RPC (contraseña)': 'Monero RPC (password)', 'Explorador Monero': 'Monero explorer', 'Explorador Monero SSL': 'Monero explorer SSL', 'mempool web': 'mempool web',
+  '¿{verb} {name}?': '{verb} {name}?',
+  '¿Parar Bitcoin, electrs, mempool, Monero y el explorador? Bitcoin Core puede tardar varios minutos en parar.': 'Stop Bitcoin, electrs, mempool, Monero and the explorer? Bitcoin Core can take several minutes to stop.',
+  // Red
+  'Conexión a la red': 'Network connection',
+  'Cortar la red deja bitcoind y monerod en marcha pero sin pares: no descargan ni envían nada, y el panel, electrs y los exploradores siguen contestando con lo que ya tienen.': 'Cutting the network keeps bitcoind and monerod running but without peers: they download and send nothing, and the panel, electrs and the explorers keep answering with what they already have.',
+  'Cortar ahora': 'Cut now', 'Conectar ahora': 'Connect now', 'Volver al horario': 'Back to schedule',
+  'Conectada': 'Connected', 'Cortada': 'Cut off',
+  'siempre conectada (sin horario)': 'always connected (no schedule)',
+  'por el horario: conecta de {d} a {h}': 'by schedule: connects from {d} to {h}',
+  'por el horario: dentro de la franja ({d}–{h})': 'by schedule: inside the window ({d}–{h})',
+  'a mano, hasta el siguiente cambio del horario': 'manually, until the next schedule change',
+  'a mano': 'manually',
+  'desde {t}': 'since {t}',
+  'Falta nodo-horario: ejecuta ./install.sh panel en el nodo.': 'nodo-horario is missing: run ./install.sh panel on the node.',
+  '¿Cortar la red de los nodos ahora? Seguirá cortada hasta que la conectes (o hasta el siguiente cambio del horario).': 'Cut the nodes\' network now? It stays cut until you connect it (or until the next schedule change).',
+  'Tor e I2P': 'Tor and I2P',
+  'Sin Tor no hay direcciones .onion (Electrum, mempool y el explorador por Tor dejan de funcionar), Bitcoin va por internet y Monero sincroniza por internet. Sin I2P, Monero no recibe ni envía por I2P.': 'Without Tor there are no .onion addresses (Electrum, mempool and the explorer over Tor stop working), Bitcoin goes over the internet and Monero syncs over the internet. Without I2P, Monero neither receives nor sends over I2P.',
+  'Activado': 'On', 'Desactivado': 'Off', 'Aceptar': 'Accept', 'No': 'No',
+  'Proxy SOCKS de los nodos y direcciones .onion (Electrum, mempool, explorador, Monero).': 'SOCKS proxy for the nodes and .onion addresses (Electrum, mempool, explorer, Monero).',
+  'Red anónima para Monero (entradas y transacciones).': 'Anonymous network for Monero (inbound and transactions).',
+  'I2P no está instalado (INSTALL_I2P=0).': 'I2P is not installed (INSTALL_I2P=0).',
+  'Conexiones': 'Connections', 'Solo Tor': 'Tor only', 'Internet + Tor': 'Internet + Tor', 'Solo internet': 'Internet only',
+  'Solo por Tor: nadie en la red Bitcoin ve la IP de casa. La primera sincronización es más lenta.': 'Tor only: nobody on the Bitcoin network sees your home IP. The initial sync is slower.',
+  'Internet normal (más rápido) y Tor para los nodos .onion. Los pares ven tu IP.': 'Regular internet (faster) and Tor for .onion nodes. Peers see your IP.',
+  'Sin Tor, solo por internet: los pares ven tu IP.': 'Without Tor, internet only: peers see your IP.',
+  'Conexiones entrantes': 'Inbound connections',
+  'Otros nodos se conectan al tuyo por su dirección .onion (ayuda a la red). Sin ellas, solo salientes.': 'Other nodes connect to yours via its .onion address (helps the network). Without them, outbound only.',
+  'Envío privado de transacciones': 'Private transaction broadcast',
+  'Las transacciones de tus carteras salen por conexiones Tor de un solo uso. Solo con «Solo Tor».': 'Your wallets\' transactions go out over single-use Tor connections. Only with "Tor only".',
+  'Máximo de conexiones': 'Maximum connections', 'Límite de subida (MiB/día)': 'Upload limit (MiB/day)', 'sin límite': 'no limit',
+  'Al llegar al límite deja de servir bloques antiguos a otros nodos (los nuevos se siguen enviando). Vacío = sin límite.': 'When the limit is reached it stops serving old blocks to other nodes (new ones are still sent). Empty = no limit.',
+  'Sincronizar la cadena': 'Sync the blockchain', 'Enviar transacciones': 'Send transactions',
+  'Pares salientes': 'Outbound peers', 'Pares entrantes (Tor/I2P)': 'Inbound peers (Tor/I2P)', 'Límite de subida (kB/s)': 'Upload limit (kB/s)', 'Límite de bajada (kB/s)': 'Download limit (kB/s)',
+  'Vacío = lo que decide monerod.': 'Empty = monerod\'s default.',
+  'Guardar y aplicar': 'Save and apply', 'Guardar': 'Save',
+  'Se aplica con <code>./install.sh tor i2p bitcoin monero</code>: solo se reinicia lo que cambia (Bitcoin Core puede tardar varios minutos en parar).': 'Applied with <code>./install.sh tor i2p bitcoin monero</code>: only what changes is restarted (Bitcoin Core can take several minutes to stop).',
+  'Pares y bloques por Tor (--proxy). Más privado, pero sincroniza más despacio.': 'Peers and blocks over Tor (--proxy). More private, but syncs more slowly.',
+  'Pares y bloques directos por internet: sincroniza más rápido, pero tu proveedor y los pares ven tu IP y que usas Monero. Tus transacciones siguen saliendo solo por lo que elijas abajo.': 'Peers and blocks directly over the internet: syncs faster, but your ISP and peers see your IP and that you use Monero. Your transactions still go out only through what you choose below.',
+  'Tus transacciones solo van a pares de servicios ocultos de Tor (--tx-proxy), con relleno (--pad-transactions).': 'Your transactions only go to Tor hidden-service peers (--tx-proxy), with padding (--pad-transactions).',
+  'Tus transacciones solo van a pares de I2P (--tx-proxy), con relleno (--pad-transactions).': 'Your transactions only go to I2P peers (--tx-proxy), with padding (--pad-transactions).',
+  'Tus transacciones solo van a pares de servicios ocultos (--tx-proxy), con relleno (--pad-transactions). Tor + I2P usa las dos redes a la vez.': 'Your transactions only go to hidden-service peers (--tx-proxy), with padding (--pad-transactions). Tor + I2P uses both networks at once.',
+  'Sin Tor ni I2P, tus transacciones de Monero salen directas por internet (se ve tu IP).': 'Without Tor or I2P, your Monero transactions go out directly over the internet (your IP is visible).',
+  'Se reiniciará lo que cambie (Tor, I2P, bitcoind, monerod). ¿Seguir?': 'Whatever changes will be restarted (Tor, I2P, bitcoind, monerod). Continue?',
+  'Vas a desactivar Tor: las direcciones .onion dejarán de funcionar (carteras por Tor, mempool y explorador por Tor) y los nodos irán por internet, con tu IP visible. ¿Seguir?': 'You are turning Tor off: the .onion addresses will stop working (wallets over Tor, mempool and explorer over Tor) and the nodes will use the internet, with your IP visible. Continue?',
+  'Monero sincronizará directo por internet: tu proveedor y los nodos a los que se conecte verán tu IP y que usas Monero. ¿Seguir?': 'Monero will sync directly over the internet: your ISP and the nodes it connects to will see your IP and that you use Monero. Continue?',
+  // Horario
+  'Horario de conexión': 'Connection schedule',
+  'Los nodos solo se conectan a la red dentro de la franja. Fuera, bitcoind y monerod siguen en marcha sin pares (como «Cortar ahora»), y al empezar la franja se ponen al día. Lo aplica cada minuto el servicio <code>nodo-horario</code>.': 'The nodes only connect to the network inside the time window. Outside it, bitcoind and monerod keep running without peers (like "Cut now"), and they catch up when the window starts. The <code>nodo-horario</code> service applies it every minute.',
+  'Conectar solo dentro de la franja': 'Connect only inside the time window', 'Desde': 'From', 'Hasta': 'Until', 'Días': 'Days',
+  'Si «hasta» es antes que «desde», la franja cruza la medianoche (p. ej. de 23:00 a 07:00).': 'If "until" is earlier than "from", the window crosses midnight (e.g. 23:00 to 07:00).',
+  'Días en que empieza la franja.': 'Days on which the window starts.',
+  'L': 'Mon', 'M': 'Tue', 'X': 'Wed', 'J': 'Thu', 'V': 'Fri', 'S': 'Sat', 'D': 'Sun',
+  'Elige al menos un día.': 'Choose at least one day.',
+  'Ahora: {estado}.': 'Now: {estado}.', 'dentro de la franja': 'inside the window', 'fuera de la franja': 'outside the window', 'sin horario': 'no schedule',
+  // Cadenas
+  'Dónde están las cadenas': 'Where the blockchains are',
+  'Tamaño de cada cadena y espacio libre en su disco. El tamaño se calcula al abrir esta pestaña (puede tardar un poco).': 'Size of each blockchain and free space on its disk. The size is computed when this tab opens (it can take a moment).',
+  'Actualizar': 'Refresh',
+  'Mover, copiar o cambiar la carpeta': 'Move, copy or change the folder',
+  'La copia se hace con rsync en dos pasadas: la primera con el nodo en marcha (lo largo) y la segunda con los servicios de esa cadena parados (solo lo que ha cambiado). Al terminar se aplica con install.sh y los servicios vuelven a arrancar. El progreso sale abajo, en «Última tarea».': 'The copy is done with rsync in two passes: the first with the node running (the long part) and the second with that blockchain\'s services stopped (only what changed). When done it is applied with install.sh and the services start again. Progress is shown below, under "Last task".',
+  'Cadena': 'Blockchain', 'Qué hacer': 'What to do', 'Mover': 'Move', 'Copiar': 'Copy', 'Usar otra carpeta': 'Use another folder',
+  'Carpeta de destino': 'Destination folder', 'Carpeta antigua': 'Old folder',
+  'Borrarla al terminar (si no, se queda para que la borres tú)': 'Delete it when done (otherwise it stays for you to delete)',
+  'Empezar': 'Start', 'Discos montados': 'Mounted disks',
+  'Copia la cadena a la carpeta nueva y el nodo pasa a usarla.': 'Copies the blockchain to the new folder and the node switches to it.',
+  'Hace una copia en otra carpeta (p. ej. para otro nodo o como copia de seguridad). El nodo sigue usando la actual.': 'Makes a copy in another folder (e.g. for another node or as a backup). The node keeps using the current one.',
+  'El nodo pasa a usar esa carpeta sin copiar nada: si ya tiene la cadena sincronizada, sigue desde ahí; si está vacía, sincroniza desde cero.': 'The node switches to that folder without copying anything: if it already holds the synced blockchain, it continues from there; if it is empty, it syncs from scratch.',
+  'La carpeta de la cadena, no la del disco: p. ej. {e}.': 'The blockchain\'s folder, not the disk\'s: e.g. {e}.',
+  'actual': 'current', 'con la cadena': 'has blockchain', 'vacía': 'empty', 'no existe': 'missing',
+  'Bloques en {d}': 'Blocks in {d}', 'libres': 'free', 'de': 'of',
+  'Disco del sistema': 'System disk', 'disco': 'disk', 'sin permiso de escritura': 'not writable',
+  'Disco': 'Disk', 'Tipo': 'Type', 'Libre': 'Free', 'Total': 'Total',
+  'En un contenedor LXC solo se ven los discos que le pasa el host. Para añadir uno, en el host Proxmox: <code>pct set ID -mp2 /ruta/en/el/host,mp=/mnt/disco2</code> (y reinicia el contenedor). En una VM, añade un disco en Proxmox y móntalo con el asistente (<code>./install.sh configurar</code>).': 'In an LXC container you only see the disks the host passes to it. To add one, on the Proxmox host: <code>pct set ID -mp2 /path/on/host,mp=/mnt/disco2</code> (and restart the container). In a VM, add a disk in Proxmox and mount it with the wizard (<code>./install.sh configurar</code>).',
+  'Para crear carpetas nuevas en discos de root el panel usa el ayudante <code>nodo-root</code>, que no está instalado: ejecuta <code>./install.sh sistema</code> en el nodo.': 'To create new folders on root-owned disks the panel uses the <code>nodo-root</code> helper, which is not installed: run <code>./install.sh sistema</code> on the node.',
+  'Pon la carpeta de destino.': 'Enter the destination folder.',
+  '{accion} {cadena} a {dest}. Los servicios de esa cadena se pararán un rato al final de la copia. ¿Seguir?': '{accion} {cadena} to {dest}. That blockchain\'s services will stop for a while at the end of the copy. Continue?',
+  'Se borrará la carpeta antigua ({o}) cuando termine. ¿Seguro?': 'The old folder ({o}) will be deleted when it finishes. Are you sure?',
+  'Empezada: mira «Última tarea».': 'Started: see "Last task".',
+  // Copias
+  'Se copia lo que no se puede volver a generar igual: <code>nodo.conf</code>, las contraseñas generadas, las claves de las direcciones .onion e I2P, el certificado SSL y la contraseña de esta página. Las cadenas no (se vuelven a sincronizar o se copian desde «Cadenas»).': 'It copies what can\'t be regenerated identically: <code>nodo.conf</code>, the generated passwords, the .onion and I2P address keys, the SSL certificate and this page\'s password. Not the blockchains (they re-sync or can be copied from "Blockchains").',
+  'Hacer una copia ahora': 'Back up now', 'Probar el destino': 'Test destination',
+  'Destino y frecuencia': 'Destination and frequency', 'Destino': 'Destination', 'Sin copias': 'No backups', 'Carpeta': 'Folder',
+  'Una carpeta de este equipo: p. ej. un NAS que monta el host Proxmox y se pasa al contenedor (<code>pct set ID -mp1 /mnt/pve/nas,mp=/mnt/backups</code>).': 'A folder on this machine: e.g. a NAS mounted by the Proxmox host and passed to the container (<code>pct set ID -mp1 /mnt/pve/nas,mp=/mnt/backups</code>).',
+  'Servidor del NAS': 'NAS server', 'Recurso': 'Share', 'Usuario': 'User', 'Contraseña del NAS': 'NAS password', 'Dominio (opcional)': 'Domain (optional)',
+  'Frecuencia': 'Frequency', 'Cada día': 'Every day', 'Cada semana (lunes)': 'Every week (Monday)', 'Solo a mano': 'Manual only', 'Hora': 'Time',
+  'Copias que se guardan': 'Backups kept', 'Cifrado': 'Encryption', 'Cifrar las copias (gpg, AES-256)': 'Encrypt backups (gpg, AES-256)',
+  'Frase de cifrado': 'Encryption passphrase', 'Generar': 'Generate',
+  'Guárdala también fuera del nodo (gestor de contraseñas, papel): sin ella no se puede restaurar una copia. Al menos 12 caracteres.': 'Keep it outside the node too (password manager, paper): without it a backup can\'t be restored. At least 12 characters.',
+  'Para restaurar en un nodo nuevo: instala, para los servicios y ejecuta <code>nodo-backup restaurar /ruta/nodo-backup-….tar.gz.gpg</code>; después <code>./install.sh</code>.': 'To restore on a new node: install, stop the services and run <code>nodo-backup restaurar /path/nodo-backup-….tar.gz.gpg</code>; then <code>./install.sh</code>.',
+  'La NAS la monta el propio nodo solo mientras copia (en /mnt/nodo-backup) y guarda las copias en la carpeta nodo-cripto-{h} del recurso.': 'The node mounts the NAS itself only while copying (at /mnt/nodo-backup) and stores the backups in the share\'s nodo-cripto-{h} folder.',
+  'Dentro de un contenedor LXC no se puede montar un NAS: móntalo en el host Proxmox, pásalo al contenedor y elige «Carpeta».': 'A NAS can\'t be mounted inside an LXC container: mount it on the Proxmox host, pass it to the container and choose "Folder".',
+  'Carpeta exportada por NFS, p. ej. /volume1/backups.': 'Folder exported over NFS, e.g. /volume1/backups.',
+  'Nombre del recurso compartido, opcionalmente con subcarpeta: p. ej. backups o backups/nodo.': 'Share name, optionally with a subfolder: e.g. backups or backups/nodo.',
+  'guardada (déjala vacía para no cambiarla)': 'saved (leave empty to keep it)',
+  'Aún no se ha hecho ninguna copia.': 'No backup has been made yet.',
+  'Última copia: {fecha} · {estado}': 'Last backup: {fecha} · {estado}', 'bien': 'OK', 'error': 'error',
+  'Copias en el destino ({n}):': 'Backups at the destination ({n}):',
+  'Archivo': 'File', 'Tamaño': 'Size',
+  'Guarda esta frase fuera del nodo ahora (gestor de contraseñas o papel). Se guarda al pulsar «Guardar».': 'Store this passphrase outside the node now (password manager or paper). It is saved when you press "Save".',
+  'Copia empezada: mira «Última tarea».': 'Backup started: see "Last task".',
+  'Primero elige y guarda el destino de las copias.': 'First choose and save the backup destination.',
+  'Las dos frases no coinciden.': 'The passphrases don\'t match.',
+  // Ajustes
+  'Se guarda en <code>nodo.conf</code> y se aplica con <code>./install.sh bitcoin</code>, que reinicia bitcoind.': 'Saved in <code>nodo.conf</code> and applied with <code>./install.sh bitcoin</code>, which restarts bitcoind.',
+  'Caché (dbcache, MB)': 'Cache (dbcache, MB)',
+  'Entre 300 y {max} MB (la mitad de los {ram} MB de RAM). Más caché acelera la sincronización, pero bitcoind usa bastante más RAM que este número.': 'Between 300 and {max} MB (half of the {ram} MB of RAM). More cache speeds up syncing, but bitcoind uses quite a bit more RAM than this number.',
+  'RPC de Monero (carteras)': 'Monero RPC (wallets)',
+  'Redes o IPs que entran sin contraseña al RPC (18081 / 18089), separadas por comas. Ejemplo: <code>192.168.1.0/24,192.168.30.0/24</code>. Vacío = todos con contraseña. Se aplica con <code>./install.sh rpcproxy panel</code>: el panel se reinicia y tendrás que volver a entrar.': 'Networks or IPs that reach the RPC (18081 / 18089) without a password, comma-separated. Example: <code>192.168.1.0/24,192.168.30.0/24</code>. Empty = everyone needs the password. Applied with <code>./install.sh rpcproxy panel</code>: the panel restarts and you\'ll need to log in again.',
+  'Sin contraseña desde': 'No password from', 'Cambiar la contraseña del RPC': 'Change the RPC password',
+  'Nombre del nodo': 'Node name',
+  'El nombre con el que entras al nodo en tu red (<code>https://<i>nombre</i>/panel</code>), el que se muestra en «Conectar carteras» y el que lleva el certificado SSL. Se guarda en <code>nodo.conf</code> (<code>NODE_NAME</code>) y se aplica con <code>./install.sh ssl panel</code>: el certificado se vuelve a emitir (las carteras con SSL te pedirán aceptarlo otra vez) y el panel se reinicia.': 'The name you use to reach the node on your network (<code>https://<i>name</i>/panel</code>), the one shown in "Connect wallets" and the one on the SSL certificate. Saved in <code>nodo.conf</code> (<code>NODE_NAME</code>) and applied with <code>./install.sh ssl panel</code>: the certificate is reissued (wallets using SSL will ask you to accept it again) and the panel restarts.',
+  'Nombre (o IP)': 'Name (or IP)',
+  'El nodo no puede cambiar tu DNS: en tu router o servidor DNS (OPNsense, AdGuard…) haz que el nombre nuevo apunte a la IP del nodo': 'The node can\'t change your DNS: on your router or DNS server (OPNsense, AdGuard…) point the new name to the node\'s IP',
+  'Se reiniciará Bitcoin Core (puede tardar varios minutos en parar). ¿Seguir?': 'Bitcoin Core will restart (it can take several minutes to stop). Continue?',
+  'Se reiniciarán el proxy RPC de Monero y el panel. ¿Seguir?': 'The Monero RPC proxy and the panel will restart. Continue?',
+  'Se creará una contraseña nueva para el RPC de Monero. Las carteras que entran con contraseña (desde fuera de las redes permitidas) dejarán de conectar hasta que pongas la nueva. ¿Seguir?': 'A new password will be created for the Monero RPC. Wallets that log in with a password (from outside the allowed networks) will stop connecting until you enter the new one. Continue?',
+  'Contraseña cambiada. Cópiala ahora: no se vuelve a mostrar aquí (está en ~/.monero-rpc-login).': 'Password changed. Copy it now: it won\'t be shown here again (it is in ~/.monero-rpc-login).',
+  'usuario': 'user', 'contraseña': 'password',
+  'El nodo pasará a llamarse {v}. Se volverá a emitir el certificado SSL y se reiniciarán el panel y las webs con SSL. Acuérdate de apuntar {v} a la IP del nodo en tu DNS. ¿Seguir?': 'The node will be renamed {v}. The SSL certificate will be reissued and the panel and SSL websites restarted. Remember to point {v} to the node\'s IP in your DNS. Continue?',
+  'No encuentro nodo.conf: los ajustes no se pueden cambiar desde aquí.': 'nodo.conf not found: settings can\'t be changed from here.',
+  // Contraseñas
+  'Contraseña de esta página': 'Password for this page',
+  'Al cambiarla se cierran las sesiones abiertas en otros navegadores. Si la olvidas, pon otra desde una terminal en el nodo con <code>./install.sh admin</code>.': 'Changing it closes sessions open in other browsers. If you forget it, set a new one from a terminal on the node with <code>./install.sh admin</code>.',
+  'Contraseña actual': 'Current password', 'Contraseña nueva': 'New password', 'Al menos 12 caracteres.': 'At least 12 characters.', 'Repite la nueva': 'Repeat the new one',
+  'Cambiar contraseña': 'Change password', 'Las dos contraseñas nuevas no coinciden.': 'The two new passwords don\'t match.',
+  'Contraseña cambiada. Las demás sesiones se han cerrado.': 'Password changed. Other sessions have been closed.',
+  // Tareas y mensajes
+  'Última tarea': 'Last task', 'en marcha…': 'running…', 'terminada bien': 'finished OK', 'terminada con error': 'finished with an error', '(sin salida todavía)': '(no output yet)',
+  'No había nada que cambiar.': 'Nothing to change.', 'Guardado. Aplicando…': 'Saved. Applying…', 'Guardado.': 'Saved.',
+  'Sesión caducada: vuelve a entrar.': 'Session expired: log in again.', 'Contraseña incorrecta.': 'Wrong password.',
+  'Ya hay una tarea en marcha: espera a que termine.': 'A task is already running: wait for it to finish.',
+  'La contraseña actual no es correcta.': 'The current password is wrong.',
+  'La contraseña nueva debe tener al menos 12 caracteres.': 'The new password must be at least 12 characters.',
+  'La contraseña nueva es igual que la actual.': 'The new password is the same as the current one.',
+  'Sin Tor, Bitcoin no puede ir «solo por Tor».': 'Without Tor, Bitcoin can\'t be "Tor only".',
+  'Sin Tor, Monero no puede sincronizar por Tor.': 'Without Tor, Monero can\'t sync over Tor.',
+  'El envío privado de transacciones necesita «solo por Tor».': 'Private transaction broadcast needs "Tor only".',
+  'La franja no puede empezar y acabar a la misma hora.': 'The window can\'t start and end at the same time.',
+  'Pon la carpeta de las copias.': 'Enter the backup folder.', 'Pon el servidor y el recurso del NAS.': 'Enter the NAS server and share.',
+  'En NFS el recurso es la carpeta exportada, p. ej. /volume1/backups.': 'With NFS the share is the exported folder, e.g. /volume1/backups.',
+  'En SMB el recurso es el nombre compartido (p. ej. backups), sin / al principio.': 'With SMB the share is the share name (e.g. backups), with no leading /.',
+  'Pon el usuario del NAS.': 'Enter the NAS user.', 'Pon la contraseña del NAS.': 'Enter the NAS password.',
+  'Pon la frase de cifrado de las copias (o desactiva el cifrado).': 'Enter the backup encryption passphrase (or turn encryption off).',
+  'Las copias no pueden ir dentro de la carpeta de una cadena.': 'Backups can\'t go inside a blockchain\'s folder.',
+  'La frase de cifrado debe tener al menos 12 caracteres.': 'The encryption passphrase must be at least 12 characters.',
+  'Pon una ruta absoluta sin espacios (p. ej. /mnt/disco2/Bitcoin).': 'Enter an absolute path with no spaces (e.g. /mnt/disco2/Bitcoin).',
+  'Es la carpeta que ya usa.': 'That is the folder it already uses.',
+  'El destino no puede estar dentro de la carpeta actual (ni al revés).': 'The destination can\'t be inside the current folder (or the other way round).',
+});
+
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const STATE_TXT = { active: 'en marcha', inactive: 'parado', failed: 'con error', activating: 'arrancando', deactivating: 'parando', reloading: 'recargando' };
+const CHAIN_NAME = { bitcoin: 'Bitcoin Core', electrs: 'electrs', monero: 'Monero' };
+const CHAIN_STD = { bitcoin: 'Bitcoin', electrs: 'electrs-db', monero: 'Monero' };
+const DAYS = [['1', 'L'], ['2', 'M'], ['3', 'X'], ['4', 'J'], ['5', 'V'], ['6', 'S'], ['7', 'D']];
+const gb = (b) => b == null ? '—' : b >= 1e12 ? `${(b / 1e12).toLocaleString(I18N.locale, { maximumFractionDigits: 2 })} TB` : b >= 1e9 ? `${Math.round(b / 1e9).toLocaleString(I18N.locale)} GB` : b >= 1e6 ? `${Math.round(b / 1e6)} MB` : `${Math.round(b / 1e3)} kB`;
 
 async function api(route, body) {
   const opt = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Nodo-Admin': '1' }, body: JSON.stringify(body) };
   const r = await fetch(`api/admin/${route}`, { credentials: 'same-origin', cache: 'no-store', ...opt });
   const j = await r.json().catch(() => ({ error: `Error ${r.status}` }));
-  if (r.status === 401 && route !== 'login') { showLogin(); throw new Error(j.error); }
-  if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
+  if (r.status === 401 && route !== 'login') { showLogin(); throw new Error(t(j.error)); }
+  if (!r.ok) throw new Error(t(j.error || `Error ${r.status}`));
   return j;
 }
 
 function msg(el, text, ok) { el.textContent = text; el.className = `msg ${ok ? 'ok' : 'err'}`; }
+const radio = (name) => (document.querySelector(`input[name="${name}"]:checked`) || {}).value;
+function setRadio(name, v) { const r = document.querySelector(`input[name="${name}"][value="${CSS.escape(v ?? '')}"]`); if (r) r.checked = true; }
 
 function showLogin() {
-  $('app').hidden = true; $('logout').hidden = true; $('nopass').hidden = true;
+  $('app').hidden = true; $('logout').hidden = true; $('nopass').hidden = true; $('tabsBar').hidden = true;
   $('loginForm').hidden = false; $('pass').focus();
   clearInterval(timer); timer = null;
 }
 
-let timer = null, settings = null;
+// ---------- pestañas ----------
+const TABS = ['servicios', 'red', 'horario', 'cadenas', 'copias', 'ajustes', 'seguridad'];
+let tab = 'servicios';
+function showTab() {
+  const h = location.hash.slice(1);
+  tab = TABS.includes(h) ? h : 'servicios';
+  document.querySelectorAll('[data-page]').forEach((d) => { d.hidden = d.dataset.page !== tab; });
+  document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
+  if (tab === 'cadenas' && !chainsLoaded) loadChains();
+}
+window.addEventListener('hashchange', showTab);
+
+let timer = null, settings = null, ST = null, lastStatus = null, chainsLoaded = false, chainsData = null;
 
 async function start() {
   const s = await api('session');
   if (!s.configured) { $('nopass').hidden = false; return; }
   if (!s.auth) return showLogin();
-  $('loginForm').hidden = true; $('app').hidden = false; $('logout').hidden = false;
+  $('loginForm').hidden = true; $('app').hidden = false; $('logout').hidden = false; $('tabsBar').hidden = false;
+  showTab();
   await load(true);
   if (!timer) timer = setInterval(() => load(false).catch(() => {}), 5000);
 }
 
 async function load(fillForms) {
   const [st, status] = await Promise.all([api('state'), fetch('api/status', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({}))]);
-  const live = Object.fromEntries((status.services || []).map((x) => [x.id, x]));
-  $('svc').innerHTML = st.services.map((s) => {
-    const l = live[s.id] || {}; const a = l.active || 'unknown';
-    return `<tr><td><span class="dot ${esc(a)}"></span>${esc(s.name)} <span class="st">· ${esc(STATE_TXT[a] || a)}</span></td>
-      <td class="acts">
-        <button data-u="${esc(s.id)}" data-a="restart">Reiniciar</button>
-        ${a === 'active' || a === 'activating'
-          ? (s.canStop ? `<button class="danger" data-u="${esc(s.id)}" data-a="stop">Parar</button>` : '')
-          : `<button data-u="${esc(s.id)}" data-a="start">Arrancar</button>`}
-      </td></tr>`;
-  }).join('');
-  if (fillForms && st.settings) {
-    settings = st.settings;
-    $('dbcache').value = settings.BITCOIN_DBCACHE || 2048;
-    $('dbcache').max = st.maxDbcache;
-    $('dbcacheHelp').textContent = `Entre 300 y ${st.maxDbcache} MB (la mitad de los ${st.ramMb} MB de RAM). Más caché acelera la sincronización, pero bitcoind usa bastante más RAM que este número.`;
-    $('toronly').value = settings.BITCOIN_TOR_ONLY ?? '1';
-    $('pb').value = settings.BITCOIN_PRIVATEBROADCAST ?? '1';
-    $('allow').value = settings.ALLOW_IPS ?? '';
-    $('nodename').value = settings.NODE_NAME || '';
-    $('lanIp').textContent = st.lanIp ? ` (${st.lanIp})` : '';
-    setRadio('xsync', settings.XMR_SYNC || 'tor');
-    setRadio('xtx', settings.XMR_TX || 'tor+i2p');
-    $('xtI2p').disabled = $('xtBoth').disabled = !st.i2p;
-    xnetHelp();
-  }
-  if (!st.settings && fillForms) { msg($('btcMsg'), 'No encuentro nodo.conf: los ajustes no se pueden cambiar desde aquí.', false); }
+  ST = st; lastStatus = status;
+  renderServices();
+  renderNet();
+  renderBackup();
+  $('toolsNote').hidden = st.tools !== false;
+  if (fillForms && st.settings) fill(st);
+  if (!st.settings && fillForms) msg($('btcMsg'), t('No encuentro nodo.conf: los ajustes no se pueden cambiar desde aquí.'), false);
+  const wasRunning = lastJobRunning;
   showJob(st.job);
+  if (wasRunning && st.job && !st.job.running && chainsLoaded) loadChains();
 }
 
+function renderServices() {
+  if (!ST) return;
+  const sv = (lastStatus || {}).services;
+  const live = Object.fromEntries((Array.isArray(sv) ? sv : []).map((x) => [x.id, x]));
+  $('svc').innerHTML = ST.services.map((s) => {
+    const l = live[s.id] || {}; const a = l.active || 'unknown';
+    return `<tr><td><span class="dot ${esc(a)}"></span>${esc(t(s.name))} <span class="st">· ${esc(t(STATE_TXT[a] || a))}</span></td>
+      <td class="acts">
+        <button data-u="${esc(s.id)}" data-a="restart">${esc(t('Reiniciar'))}</button>
+        ${a === 'active' || a === 'activating'
+          ? (s.canStop ? `<button class="danger" data-u="${esc(s.id)}" data-a="stop">${esc(t('Parar'))}</button>` : '')
+          : `<button data-u="${esc(s.id)}" data-a="start">${esc(t('Arrancar'))}</button>`}
+      </td></tr>`;
+  }).join('');
+}
+
+function fill(st) {
+  settings = st.settings;
+  const v = settings;
+  // Red
+  setRadio('tor', v.TOR_ACTIVO ?? '1'); setRadio('i2p', v.I2P_ACTIVO ?? '1');
+  setRadio('btcnet', v.BITCOIN_TOR_ONLY ?? '1'); setRadio('btclisten', v.BITCOIN_LISTEN ?? '1'); setRadio('btcpb', v.BITCOIN_PRIVATEBROADCAST ?? '1');
+  $('maxconn').value = v.BITCOIN_MAXCONN || ''; $('maxup').value = v.BITCOIN_MAXUPLOAD || '';
+  setRadio('xsync', v.XMR_SYNC || 'tor'); setRadio('xtx', v.XMR_TX || 'tor+i2p');
+  $('xout').value = v.XMR_OUT_PEERS || ''; $('xin').value = v.XMR_IN_PEERS || ''; $('xup').value = v.XMR_LIMIT_UP || ''; $('xdown').value = v.XMR_LIMIT_DOWN || '';
+  netForm();
+  // Horario
+  $('horOn').checked = v.HORARIO === '1'; $('horDesde').value = v.HORARIO_DESDE || '01:00'; $('horHasta').value = v.HORARIO_HASTA || '07:00';
+  const dias = v.HORARIO_DIAS || '1234567';
+  document.querySelectorAll('#horDias input').forEach((c) => { c.checked = dias.includes(c.value); });
+  horForm();
+  // Copias
+  setRadio('bkdest', v.BACKUP_DESTINO || '');
+  $('bkDir').value = v.BACKUP_CARPETA || ''; $('bkSrv').value = v.BACKUP_NAS_SERVIDOR || ''; $('bkRec').value = v.BACKUP_NAS_RECURSO || '';
+  $('bkUser').value = v.BACKUP_NAS_USUARIO || ''; $('bkDom').value = v.BACKUP_NAS_DOMINIO || ''; $('bkPass').value = '';
+  $('bkFreq').value = v.BACKUP_FRECUENCIA || 'diaria'; $('bkHora').value = v.BACKUP_HORA || '03:30'; $('bkKeep').value = v.BACKUP_GUARDAR || '14';
+  $('bkEnc').checked = (v.BACKUP_CIFRAR ?? '1') === '1'; $('bkKey').value = '';
+  bkForm();
+  // Ajustes
+  $('dbcache').value = v.BITCOIN_DBCACHE || 2048; $('dbcache').max = st.maxDbcache;
+  dbHelp();
+  $('allow').value = v.ALLOW_IPS ?? '';
+  $('nodename').value = v.NODE_NAME || '';
+  $('lanIp').textContent = st.lanIp ? ` (${st.lanIp})` : '';
+}
+function dbHelp() { if (ST) $('dbcacheHelp').textContent = t('Entre 300 y {max} MB (la mitad de los {ram} MB de RAM). Más caché acelera la sincronización, pero bitcoind usa bastante más RAM que este número.', { max: ST.maxDbcache, ram: ST.ramMb }); }
+
 function showJob(j) {
+  lastJob = j; lastJobRunning = !!(j && j.running);
   if (!j) return;
   $('jobBox').hidden = false;
-  const when = new Date(j.started).toLocaleString();
-  $('jobInfo').innerHTML = `<code>./install.sh ${esc(j.steps.join(' '))}</code> · ${esc(when)} · ` +
-    (j.running ? '<b style="color:var(--warn)">en marcha…</b>' : j.ok ? '<b style="color:var(--ok)">terminada bien</b>' : '<b style="color:var(--bad)">terminada con error</b>');
+  const when = new Date(j.started).toLocaleString(I18N.locale);
+  $('jobInfo').innerHTML = `<code>${esc(j.steps.join(' '))}</code> · ${esc(when)} · ` +
+    (j.running ? `<b style="color:var(--warn)">${esc(t('en marcha…'))}</b>` : j.ok ? `<b style="color:var(--ok)">${esc(t('terminada bien'))}</b>` : `<b style="color:var(--bad)">${esc(t('terminada con error'))}</b>`);
   const pre = $('jobLog'); const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
-  pre.textContent = j.log || '(sin salida todavía)';
+  pre.textContent = j.log || t('(sin salida todavía)');
   if (atEnd) pre.scrollTop = pre.scrollHeight;
 }
+let lastJob = null, lastJobRunning = false;
 
 $('loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -275,38 +734,55 @@ $('loginForm').addEventListener('submit', async (e) => {
   catch (err) { msg($('loginMsg'), err.message, false); }
   finally { b.disabled = false; }
 });
-
 $('logout').addEventListener('click', async () => { try { await api('logout', {}); } catch {} showLogin(); });
 
+// ---------- servicios ----------
 $('svc').addEventListener('click', async (e) => {
   const b = e.target.closest('button[data-u]'); if (!b) return;
   const name = b.closest('tr').querySelector('td').textContent.split('·')[0].trim();
-  const verb = { restart: 'Reiniciar', stop: 'Parar', start: 'Arrancar' }[b.dataset.a];
-  if (b.dataset.a !== 'start' && !confirm(`${verb} ${name}?`)) return;
+  const verb = t({ restart: 'Reiniciar', stop: 'Parar', start: 'Arrancar' }[b.dataset.a]);
+  if (b.dataset.a !== 'start' && !confirm(t('¿{verb} {name}?', { verb, name }))) return;
   b.disabled = true;
   try { await api('service', { unit: b.dataset.u, action: b.dataset.a }); setTimeout(() => load(false).catch(() => {}), 1500); }
   catch (err) { alert(err.message); b.disabled = false; }
 });
-
-async function save(group, values, btn, out) {
-  btn.disabled = true; out.textContent = '';
-  try {
-    const r = await api('settings', { group, values });
-    if (r.unchanged) msg(out, 'No había nada que cambiar.', true);
-    else { msg(out, `Guardado (${Object.entries(r.changed).map(([k, v]) => `${k}=${v}`).join(', ')}). Aplicando…`, true); settings = { ...settings, ...r.changed }; }
-    load(false).catch(() => {});
-  } catch (err) { msg(out, err.message, false); }
-  finally { btn.disabled = false; }
+for (const [id, action] of [['nodesStop', 'stop'], ['nodesStart', 'start']]) {
+  $(id).addEventListener('click', async () => {
+    if (action === 'stop' && !confirm(t('¿Parar Bitcoin, electrs, mempool, Monero y el explorador? Bitcoin Core puede tardar varios minutos en parar.'))) return;
+    $(id).disabled = true;
+    try { await api('nodes', { action }); setTimeout(() => load(false).catch(() => {}), 1500); }
+    catch (err) { alert(err.message); }
+    finally { $(id).disabled = false; }
+  });
 }
 
-$('btcSave').addEventListener('click', () => {
-  if (!$('btcForm').reportValidity()) return;
-  if (!confirm('Se reiniciará Bitcoin Core (puede tardar varios minutos en parar). ¿Seguir?')) return;
-  save('bitcoin', { BITCOIN_DBCACHE: $('dbcache').value, BITCOIN_TOR_ONLY: $('toronly').value, BITCOIN_PRIVATEBROADCAST: $('pb').value }, $('btcSave'), $('btcMsg'));
-});
+// ---------- red ----------
+function renderNet() {
+  const n = ST && ST.net;
+  const box = $('netNow');
+  if (!n) { box.innerHTML = '<span class="dot"></span>—'; $('netWhy').textContent = t('Falta nodo-horario: ejecuta ./install.sh panel en el nodo.'); $('netBadge').hidden = true; return; }
+  const [estado, motivo, desde] = (n.aplicado || 'on siempre').split(' ');
+  const on = estado !== 'off';
+  box.innerHTML = `<span class="dot ${on ? 'on' : 'off'}"></span>${esc(t(on ? 'Conectada' : 'Cortada'))}`;
+  let why = motivo === 'manual' ? t('a mano, hasta el siguiente cambio del horario')
+    : n.horario ? (on ? t('por el horario: dentro de la franja ({d}–{h})', { d: n.desde, h: n.hasta }) : t('por el horario: conecta de {d} a {h}', { d: n.desde, h: n.hasta }))
+    : t('siempre conectada (sin horario)');
+  if (desde && motivo !== 'siempre') why += ` · ${t('desde {t}', { t: new Date(+desde * 1000).toLocaleString(I18N.locale, { weekday: 'short', hour: '2-digit', minute: '2-digit' }) })}`;
+  $('netWhy').textContent = why;
+  $('netCut').hidden = !on; $('netOn').hidden = on; $('netAuto').hidden = motivo !== 'manual' || !n.horario;
+  $('netBadge').hidden = on;
+  $('horNow').textContent = t('Ahora: {estado}.', { estado: t({ dentro: 'dentro de la franja', fuera: 'fuera de la franja', sin: 'sin horario' }[n.franja] || n.franja) }) + ` ${t(on ? 'Conectada' : 'Cortada')} · ${why}`;
+}
+for (const [id, action] of [['netCut', 'cortar'], ['netOn', 'conectar'], ['netAuto', 'auto']]) {
+  $(id).addEventListener('click', async () => {
+    if (action === 'cortar' && !confirm(t('¿Cortar la red de los nodos ahora? Seguirá cortada hasta que la conectes (o hasta el siguiente cambio del horario).'))) return;
+    $(id).disabled = true; $('netMsg').textContent = '';
+    try { const r = await api('network', { action }); ST.net = r.net; renderNet(); }
+    catch (err) { msg($('netMsg'), err.message, false); }
+    finally { $(id).disabled = false; }
+  });
+}
 
-const radio = (name) => (document.querySelector(`input[name="${name}"]:checked`) || {}).value;
-function setRadio(name, v) { const r = document.querySelector(`input[name="${name}"][value="${CSS.escape(v)}"]`); if (r) r.checked = true; }
 const SYNC_HELP = {
   tor: 'Pares y bloques por Tor (--proxy). Más privado, pero sincroniza más despacio.',
   internet: 'Pares y bloques directos por internet: sincroniza más rápido, pero tu proveedor y los pares ven tu IP y que usas Monero. Tus transacciones siguen saliendo solo por lo que elijas abajo.',
@@ -316,57 +792,236 @@ const TX_HELP = {
   i2p: 'Tus transacciones solo van a pares de I2P (--tx-proxy), con relleno (--pad-transactions).',
   'tor+i2p': 'Tus transacciones solo van a pares de servicios ocultos (--tx-proxy), con relleno (--pad-transactions). Tor + I2P usa las dos redes a la vez.',
 };
-function xnetHelp() {
-  $('syncHelp').textContent = SYNC_HELP[radio('xsync')] || '';
-  $('txHelp').textContent = (TX_HELP[radio('xtx')] || '') + ($('xtI2p').disabled ? ' I2P no está instalado (INSTALL_I2P=0).' : '');
+// Coherencia del formulario de red: sin Tor no hay «solo Tor» ni sincronizar por Tor, etc.
+function netForm() {
+  const tor = radio('tor') !== '0';
+  const i2pAvail = !ST || ST.i2p;
+  const i2p = i2pAvail && radio('i2p') !== '0';
+  $('i2pOn').disabled = !i2pAvail; if (!i2pAvail) setRadio('i2p', '0');
+  $('torHelp').textContent = t('Proxy SOCKS de los nodos y direcciones .onion (Electrum, mempool, explorador, Monero).');
+  $('i2pHelp').textContent = i2pAvail ? t('Red anónima para Monero (entradas y transacciones).') : t('I2P no está instalado (INSTALL_I2P=0).');
+  $('bnTor').disabled = !tor; if (!tor) setRadio('btcnet', '0');
+  $('bnNetLbl').textContent = t(tor ? 'Internet + Tor' : 'Solo internet');
+  $('blOn').disabled = !tor; if (!tor) setRadio('btclisten', '0');
+  const torOnly = radio('btcnet') === '1';
+  $('pbOn').disabled = !torOnly; if (!torOnly) setRadio('btcpb', '0');
+  $('btcNetHelp').textContent = t(!tor ? 'Sin Tor, solo por internet: los pares ven tu IP.' : torOnly ? 'Solo por Tor: nadie en la red Bitcoin ve la IP de casa. La primera sincronización es más lenta.' : 'Internet normal (más rápido) y Tor para los nodos .onion. Los pares ven tu IP.');
+  $('xsTor').disabled = !tor; if (!tor) setRadio('xsync', 'internet');
+  $('xtTor').disabled = !tor; $('xtBoth').disabled = !(tor && i2p); $('xtI2p').disabled = !i2p;
+  const tx = radio('xtx');
+  if (document.querySelector(`input[name="xtx"][value="${tx}"]`)?.disabled) setRadio('xtx', tor ? 'tor' : i2p ? 'i2p' : '');
+  $('syncHelp').textContent = t(SYNC_HELP[radio('xsync')] || '');
+  $('txHelp').textContent = (!tor && !i2p) ? t('Sin Tor ni I2P, tus transacciones de Monero salen directas por internet (se ve tu IP).') : t(TX_HELP[radio('xtx')] || '');
 }
-document.querySelectorAll('input[name="xsync"], input[name="xtx"]').forEach((r) => r.addEventListener('change', xnetHelp));
+document.querySelectorAll('[data-page="red"] input[type="radio"]').forEach((r) => r.addEventListener('change', netForm));
 
-$('xnetSave').addEventListener('click', () => {
-  const sync = radio('xsync'), tx = radio('xtx');
-  if (!sync || !tx) return;
-  let q = 'Se reiniciará monerod. ¿Seguir?';
-  if (sync === 'internet' && (settings.XMR_SYNC || 'tor') !== 'internet') q = 'Monero sincronizará directo por internet: tu proveedor y los nodos a los que se conecte verán tu IP y que usas Monero. Tus transacciones seguirán saliendo solo por ' + tx.replace('+', ' + ').toUpperCase().replace('TOR', 'Tor') + '. Se reiniciará monerod. ¿Seguir?';
+async function save(group, values, btn, out, secrets) {
+  btn.disabled = true; out.textContent = '';
+  try {
+    const r = await api('settings', { group, values, ...(secrets ? { secrets } : {}) });
+    if (r.unchanged) msg(out, t('No había nada que cambiar.'), true);
+    else {
+      const ch = Object.entries(r.changed || {}).map(([k, v]) => `${k}=${v}`).join(', ');
+      msg(out, `${t(r.job ? 'Guardado. Aplicando…' : 'Guardado.')}${ch ? ` (${ch})` : ''}`, true);
+      settings = { ...settings, ...r.changed };
+    }
+    load(false).catch(() => {});
+    return r;
+  } catch (err) { msg(out, err.message, false); return null; }
+  finally { btn.disabled = false; }
+}
+
+$('redSave').addEventListener('click', () => {
+  const vals = {
+    TOR_ACTIVO: radio('tor') || '1', I2P_ACTIVO: radio('i2p') || '0', BITCOIN_TOR_ONLY: radio('btcnet') || '0', BITCOIN_LISTEN: radio('btclisten') || '0',
+    BITCOIN_PRIVATEBROADCAST: radio('btcpb') || '0', BITCOIN_MAXCONN: $('maxconn').value.trim(), BITCOIN_MAXUPLOAD: $('maxup').value.trim(),
+    XMR_SYNC: radio('xsync') || 'internet', XMR_TX: radio('xtx') || 'tor', XMR_OUT_PEERS: $('xout').value.trim(), XMR_IN_PEERS: $('xin').value.trim(),
+    XMR_LIMIT_UP: $('xup').value.trim(), XMR_LIMIT_DOWN: $('xdown').value.trim(),
+  };
+  if (!ST.i2p) delete vals.I2P_ACTIVO;
+  let q = t('Se reiniciará lo que cambie (Tor, I2P, bitcoind, monerod). ¿Seguir?');
+  if (vals.TOR_ACTIVO === '0' && (settings.TOR_ACTIVO ?? '1') !== '0') q = t('Vas a desactivar Tor: las direcciones .onion dejarán de funcionar (carteras por Tor, mempool y explorador por Tor) y los nodos irán por internet, con tu IP visible. ¿Seguir?');
+  else if (vals.XMR_SYNC === 'internet' && (settings.XMR_SYNC || 'tor') !== 'internet') q = t('Monero sincronizará directo por internet: tu proveedor y los nodos a los que se conecte verán tu IP y que usas Monero. ¿Seguir?');
   if (!confirm(q)) return;
-  save('xmrnet', { XMR_SYNC: sync, XMR_TX: tx }, $('xnetSave'), $('xnetMsg'));
+  save('red', vals, $('redSave'), $('redMsg'));
 });
 
+// ---------- horario ----------
+$('horDias').innerHTML = DAYS.map(([v, l]) => `<label><input type="checkbox" value="${v}"> <span data-i18n>${l}</span></label>`).join('');
+function horForm() { const on = $('horOn').checked; ['horDesde', 'horHasta'].forEach((id) => { $(id).disabled = !on; }); document.querySelectorAll('#horDias input').forEach((c) => { c.disabled = !on; }); }
+$('horOn').addEventListener('change', horForm);
+$('horSave').addEventListener('click', () => {
+  if (!$('horForm').reportValidity()) return;
+  const dias = [...document.querySelectorAll('#horDias input:checked')].map((c) => c.value).join('');
+  if ($('horOn').checked && !dias) return msg($('horMsg'), t('Elige al menos un día.'), false);
+  save('horario', { HORARIO: $('horOn').checked ? '1' : '0', HORARIO_DESDE: $('horDesde').value, HORARIO_HASTA: $('horHasta').value, HORARIO_DIAS: dias || '1234567' }, $('horSave'), $('horMsg'));
+});
+
+// ---------- cadenas ----------
+async function loadChains() {
+  chainsLoaded = true;
+  $('chainRefresh').disabled = true;
+  try { chainsData = await api('chains'); renderChains(); }
+  catch (err) { $('chainCards').innerHTML = `<p class="msg err">${esc(err.message)}</p>`; }
+  finally { $('chainRefresh').disabled = false; }
+}
+function renderChains() {
+  const d = chainsData; if (!d) return;
+  $('chainCards').innerHTML = d.chains.map((c) => {
+    const f = c.fs; const used = f ? (f.total - f.free) / f.total * 100 : 0;
+    const tag = !c.exists ? `<span class="tag bad">${esc(t('no existe'))}</span>` : c.has ? `<span class="tag ok">${esc(t('con la cadena'))}</span>` : `<span class="tag warn">${esc(t('vacía'))}</span>`;
+    return `<div class="card"><b>${esc(CHAIN_NAME[c.id])}</b>${tag}
+      <div class="path">${esc(c.dir)}</div>
+      <div class="meta">${esc(t('Tamaño'))}: <b>${esc(gb(c.bytes))}</b>${f ? ` · ${esc(t('Disco'))} ${esc(f.mount)}: ${esc(gb(f.free))} ${esc(t('libres'))} ${esc(t('de'))} ${esc(gb(f.total))}` : ''}</div>
+      ${c.id === 'bitcoin' && d.blocksDir ? `<div class="meta">${esc(t('Bloques en {d}', { d: d.blocksDir }))}</div>` : ''}
+      ${f ? `<div class="bar"><i style="width:${used.toFixed(1)}%;${used > 90 ? 'background:var(--bad)' : used > 80 ? 'background:var(--warn)' : ''}"></i></div>` : ''}</div>`;
+  }).join('');
+  $('mounts').innerHTML = `<tr><th>${esc(t('Disco'))}</th><th>${esc(t('Tipo'))}</th><th class="num">${esc(t('Libre'))}</th><th class="num">${esc(t('Total'))}</th></tr>` + d.mounts.map((m) =>
+    `<tr><td><code>${esc(m.path)}</code>${m.system ? `<span class="tag">${esc(t('Disco del sistema'))}</span>` : ''}${m.writable ? '' : `<span class="tag warn">${esc(t('sin permiso de escritura'))}</span>`}</td><td>${esc(m.type)}</td><td class="num">${esc(gb(m.free))}</td><td class="num">${esc(gb(m.total))}</td></tr>`).join('');
+  $('mountsNote').innerHTML = t('En un contenedor LXC solo se ven los discos que le pasa el host. Para añadir uno, en el host Proxmox: <code>pct set ID -mp2 /ruta/en/el/host,mp=/mnt/disco2</code> (y reinicia el contenedor). En una VM, añade un disco en Proxmox y móntalo con el asistente (<code>./install.sh configurar</code>).')
+    + (ST && !ST.helper ? ` ${t('Para crear carpetas nuevas en discos de root el panel usa el ayudante <code>nodo-root</code>, que no está instalado: ejecuta <code>./install.sh sistema</code> en el nodo.')}` : '');
+  chainForm();
+}
+function chainForm() {
+  const c = $('chainSel').value, act = radio('chainAct');
+  $('chainActHelp').textContent = t({ mover: 'Copia la cadena a la carpeta nueva y el nodo pasa a usarla.', copiar: 'Hace una copia en otra carpeta (p. ej. para otro nodo o como copia de seguridad). El nodo sigue usando la actual.', usar: 'El nodo pasa a usar esa carpeta sin copiar nada: si ya tiene la cadena sincronizada, sigue desde ahí; si está vacía, sincroniza desde cero.' }[act]);
+  $('chainDelLbl').hidden = $('chainDelRow').hidden = act !== 'mover';
+  const mounts = (chainsData && chainsData.mounts) || [];
+  $('chainDestList').innerHTML = mounts.filter((m) => !m.system || mounts.length === 1).map((m) => `<option value="${esc(`${m.path === '/' ? '' : m.path}/${CHAIN_STD[c]}`)}"></option>`).join('');
+  const ex = mounts.find((m) => !m.system);
+  $('chainDestHelp').textContent = t('La carpeta de la cadena, no la del disco: p. ej. {e}.', { e: `${ex ? ex.path : '/mnt/disco2'}/${CHAIN_STD[c]}` });
+  $('chainDest').placeholder = `${ex ? ex.path : '/mnt/disco2'}/${CHAIN_STD[c]}`;
+}
+$('chainSel').addEventListener('change', chainForm);
+document.querySelectorAll('input[name="chainAct"]').forEach((r) => r.addEventListener('change', chainForm));
+$('chainRefresh').addEventListener('click', loadChains);
+$('chainGo').addEventListener('click', async () => {
+  const chain = $('chainSel').value, action = radio('chainAct'), dest = $('chainDest').value.trim();
+  if (!dest) return msg($('chainMsg'), t('Pon la carpeta de destino.'), false);
+  const accion = t({ mover: 'Mover', copiar: 'Copiar', usar: 'Usar otra carpeta' }[action]);
+  if (!confirm(t('{accion} {cadena} a {dest}. Los servicios de esa cadena se pararán un rato al final de la copia. ¿Seguir?', { accion, cadena: CHAIN_NAME[chain], dest }))) return;
+  const del = action === 'mover' && $('chainDel').checked;
+  if (del) { const o = chainsData?.chains.find((c) => c.id === chain)?.dir || ''; if (!confirm(t('Se borrará la carpeta antigua ({o}) cuando termine. ¿Seguro?', { o }))) return; }
+  $('chainGo').disabled = true; $('chainMsg').textContent = '';
+  try { await api('chain', { action, chain, dest, deleteSource: del }); msg($('chainMsg'), t('Empezada: mira «Última tarea».'), true); load(false).catch(() => {}); }
+  catch (err) { msg($('chainMsg'), err.message, false); }
+  finally { $('chainGo').disabled = false; }
+});
+
+// ---------- copias de seguridad ----------
+function bkForm() {
+  const d = radio('bkdest') || '';
+  const cont = ST && ST.container;
+  $('bdNfs').disabled = $('bdSmb').disabled = !!cont && !['nfs', 'smb'].includes(settings?.BACKUP_DESTINO);
+  document.querySelectorAll('.bk-dir').forEach((e) => { e.hidden = d !== 'carpeta'; });
+  document.querySelectorAll('.bk-nas').forEach((e) => { e.hidden = d !== 'nfs' && d !== 'smb'; });
+  document.querySelectorAll('.bk-smb').forEach((e) => { e.hidden = d !== 'smb'; });
+  document.querySelectorAll('.bk-enc').forEach((e) => { e.hidden = !$('bkEnc').checked; });
+  $('bkDestHelp').textContent = cont ? t('Dentro de un contenedor LXC no se puede montar un NAS: móntalo en el host Proxmox, pásalo al contenedor y elige «Carpeta».')
+    : (d === 'nfs' || d === 'smb') ? t('La NAS la monta el propio nodo solo mientras copia (en /mnt/nodo-backup) y guarda las copias en la carpeta nodo-cripto-{h} del recurso.', { h: (lastStatus && lastStatus.system && lastStatus.system.hostname) || 'nodo' }) : '';
+  $('bkRecHelp').textContent = t(d === 'smb' ? 'Nombre del recurso compartido, opcionalmente con subcarpeta: p. ej. backups o backups/nodo.' : 'Carpeta exportada por NFS, p. ej. /volume1/backups.');
+  $('bkRec').placeholder = d === 'smb' ? 'backups' : '/volume1/backups';
+  $('bkPass').placeholder = ST && ST.secrets && ST.secrets.BACKUP_SMB_PASS ? t('guardada (déjala vacía para no cambiarla)') : '';
+  $('bkKey').placeholder = ST && ST.secrets && ST.secrets.BACKUP_PASS ? t('guardada (déjala vacía para no cambiarla)') : '';
+  [$('bkFreq'), $('bkHora'), $('bkKeep'), $('bkEnc')].forEach((e) => { e.disabled = !d; });
+}
+document.querySelectorAll('input[name="bkdest"]').forEach((r) => r.addEventListener('change', bkForm));
+$('bkEnc').addEventListener('change', bkForm);
+
+function renderBackup() {
+  const b = ST && ST.backup;
+  if (!b) { $('bkLast').textContent = t('Aún no se ha hecho ninguna copia.'); $('bkList').innerHTML = ''; return; }
+  const fecha = new Date(b.fecha * 1000).toLocaleString(I18N.locale);
+  $('bkLast').innerHTML = `${esc(t('Última copia: {fecha} · {estado}', { fecha, estado: '' }))}<b style="color:var(--${b.ok ? 'ok' : 'bad'})">${esc(t(b.ok ? 'bien' : 'error'))}</b>${b.ok ? ` · <code>${esc(b.archivo)}</code> (${esc(gb(b.bytes))})` : ` · ${esc(b.mensaje)}`}${b.carpeta ? ` · <code>${esc(b.carpeta)}</code>` : ''}`;
+  const c = b.copias || [];
+  $('bkList').innerHTML = c.length ? `<tr><th>${esc(t('Copias en el destino ({n}):', { n: c.length }))}</th><th class="num">${esc(t('Tamaño'))}</th></tr>` + c.map((x) => `<tr><td><code>${esc(x.archivo)}</code></td><td class="num">${esc(gb(x.bytes))}</td></tr>`).join('') : '';
+}
+
+$('bkGen').addEventListener('click', () => {
+  const abc = 'abcdefghijkmnpqrstuvwxyz23456789';
+  const r = crypto.getRandomValues(new Uint8Array(25));
+  const p = [...r].map((x) => abc[x % abc.length]).join('').match(/.{5}/g).join('-');
+  $('bkKey').value = p; $('bkKey').type = 'text';
+  $('bkGenOut').hidden = false;
+  $('bkGenOut').innerHTML = `<div class="secret">${esc(p)}</div><p class="note warn" style="margin-top:6px">${esc(t('Guarda esta frase fuera del nodo ahora (gestor de contraseñas o papel). Se guarda al pulsar «Guardar».'))}</p>`;
+});
+$('bkSave').addEventListener('click', async () => {
+  if (!$('bkForm').reportValidity()) return;
+  const d = radio('bkdest') || '';
+  const vals = {
+    BACKUP_DESTINO: d, BACKUP_CARPETA: $('bkDir').value.trim().replace(/\/+$/, ''), BACKUP_NAS_SERVIDOR: $('bkSrv').value.trim(), BACKUP_NAS_RECURSO: $('bkRec').value.trim().replace(/\/+$/, ''),
+    BACKUP_NAS_USUARIO: $('bkUser').value.trim(), BACKUP_NAS_DOMINIO: $('bkDom').value.trim(),
+    BACKUP_FRECUENCIA: $('bkFreq').value, BACKUP_HORA: $('bkHora').value, BACKUP_GUARDAR: String($('bkKeep').value), BACKUP_CIFRAR: $('bkEnc').checked ? '1' : '0',
+  };
+  const secrets = {};
+  if ($('bkPass').value) secrets.BACKUP_SMB_PASS = $('bkPass').value;
+  if ($('bkKey').value && $('bkEnc').checked) secrets.BACKUP_PASS = $('bkKey').value;
+  const r = await save('backup', vals, $('bkSave'), $('bkSaveMsg'), secrets);
+  if (r) { $('bkPass').value = ''; $('bkKey').value = ''; $('bkKey').type = 'password'; $('bkGenOut').hidden = true; }
+});
+$('bkTest').addEventListener('click', async () => {
+  $('bkTest').disabled = true; msg($('bkMsg'), '…', true);
+  try { const r = await api('backup', { action: 'test' }); msg($('bkMsg'), r.output.replace(/^\S+ \S+ /, ''), true); }
+  catch (err) { msg($('bkMsg'), err.message, false); }
+  finally { $('bkTest').disabled = false; }
+});
+$('bkNow').addEventListener('click', async () => {
+  $('bkNow').disabled = true; $('bkMsg').textContent = '';
+  try { await api('backup', { action: 'now' }); msg($('bkMsg'), t('Copia empezada: mira «Última tarea».'), true); load(false).catch(() => {}); }
+  catch (err) { msg($('bkMsg'), err.message, false); }
+  finally { $('bkNow').disabled = false; }
+});
+
+// ---------- ajustes ----------
+$('btcSave').addEventListener('click', () => {
+  if (!$('btcForm').reportValidity()) return;
+  if (!confirm(t('Se reiniciará Bitcoin Core (puede tardar varios minutos en parar). ¿Seguir?'))) return;
+  save('bitcoin', { BITCOIN_DBCACHE: $('dbcache').value }, $('btcSave'), $('btcMsg'));
+});
 $('nameSave').addEventListener('click', () => {
   if (!$('nameForm').reportValidity()) return;
   const v = $('nodename').value.trim();
-  if (v === (settings.NODE_NAME || '')) return msg($('nameMsg'), 'No había nada que cambiar.', true);
-  if (!confirm(`El nodo pasará a llamarse ${v}. Se volverá a emitir el certificado SSL y se reiniciarán el panel y las webs con SSL. Acuérdate de apuntar ${v} a la IP del nodo en tu DNS. ¿Seguir?`)) return;
+  if (v === (settings.NODE_NAME || '')) return msg($('nameMsg'), t('No había nada que cambiar.'), true);
+  if (!confirm(t('El nodo pasará a llamarse {v}. Se volverá a emitir el certificado SSL y se reiniciarán el panel y las webs con SSL. Acuérdate de apuntar {v} a la IP del nodo en tu DNS. ¿Seguir?', { v }))) return;
   save('node', { NODE_NAME: v }, $('nameSave'), $('nameMsg'));
 });
+$('xmrSave').addEventListener('click', () => {
+  if (!confirm(t('Se reiniciarán el proxy RPC de Monero y el panel. ¿Seguir?'))) return;
+  save('monero', { ALLOW_IPS: $('allow').value }, $('xmrSave'), $('xmrMsg'));
+});
+$('xmrPass').addEventListener('click', async () => {
+  if (!confirm(t('Se creará una contraseña nueva para el RPC de Monero. Las carteras que entran con contraseña (desde fuera de las redes permitidas) dejarán de conectar hasta que pongas la nueva. ¿Seguir?'))) return;
+  $('xmrPass').disabled = true;
+  try {
+    const r = await api('monero-password', {});
+    msg($('passMsg'), t('Contraseña cambiada. Cópiala ahora: no se vuelve a mostrar aquí (está en ~/.monero-rpc-login).'), true);
+    $('newPass').hidden = false;
+    $('newPass').innerHTML = `<div class="secret">${esc(t('usuario'))}: ${esc(r.user)}<br>${esc(t('contraseña'))}: ${esc(r.password)}</div>`;
+  } catch (err) { msg($('passMsg'), err.message, false); }
+  finally { $('xmrPass').disabled = false; }
+});
 
+// ---------- contraseña de admin ----------
 $('apSave').addEventListener('click', async () => {
   if (!$('apForm').reportValidity()) return;
-  if ($('apNew').value !== $('apNew2').value) return msg($('apMsg'), 'Las dos contraseñas nuevas no coinciden.', false);
+  if ($('apNew').value !== $('apNew2').value) return msg($('apMsg'), t('Las dos contraseñas nuevas no coinciden.'), false);
   $('apSave').disabled = true;
   try {
     await api('admin-password', { current: $('apCur').value, password: $('apNew').value });
     $('apForm').reset();
-    msg($('apMsg'), 'Contraseña cambiada. Las demás sesiones se han cerrado.', true);
+    msg($('apMsg'), t('Contraseña cambiada. Las demás sesiones se han cerrado.'), true);
   } catch (err) { msg($('apMsg'), err.message, false); }
   finally { $('apSave').disabled = false; }
 });
 
-$('xmrSave').addEventListener('click', () => {
-  if (!confirm('Se reiniciarán el proxy RPC de Monero y el panel. ¿Seguir?')) return;
-  save('monero', { ALLOW_IPS: $('allow').value }, $('xmrSave'), $('xmrMsg'));
+// Al cambiar de idioma se vuelve a pintar lo dinámico
+window.addEventListener('langchange', () => {
+  document.title = `${t('Admin')} · nodo`;
+  renderServices(); renderNet(); renderBackup(); netForm(); bkForm(); dbHelp(); showJob(lastJob);
+  if (chainsData) renderChains();
 });
-
-$('xmrPass').addEventListener('click', async () => {
-  if (!confirm('Se creará una contraseña nueva para el RPC de Monero. Las carteras que entran con contraseña (desde fuera de las redes permitidas) dejarán de conectar hasta que pongas la nueva. ¿Seguir?')) return;
-  $('xmrPass').disabled = true;
-  try {
-    const r = await api('monero-password', {});
-    msg($('passMsg'), 'Contraseña cambiada. Cópiala ahora: no se vuelve a mostrar aquí (está en ~/.monero-rpc-login).', true);
-    $('newPass').hidden = false;
-    $('newPass').innerHTML = `<div class="secret">usuario: ${esc(r.user)}<br>contraseña: ${esc(r.password)}</div>`;
-  } catch (err) { msg($('passMsg'), err.message, false); }
-  finally { $('xmrPass').disabled = false; }
-});
+document.title = `${t('Admin')} · nodo`;
+I18N.apply();
 
 start().catch((e) => { document.body.insertAdjacentHTML('beforeend', `<p style="padding:24px;color:var(--bad)">${esc(e.message)}</p>`); });
 </script>
