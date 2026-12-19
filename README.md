@@ -38,7 +38,7 @@ Las descargas se comprueban antes de instalarlas:
 ### SSD o HDD
 Lo ideal es que todo esté en **SSD**. Si el disco grande es un **HDD** (por ejemplo USB):
 - Pon en él solo los bloques de Bitcoin, con `BITCOIN_BLOCKSDIR` en `nodo.conf`.
-- Deja `DATA_DIR` (chainstate, electrs y Monero) en un SSD.
+- Deja chainstate, electrs y Monero en un SSD (`DATA_DIR`, o un SSD distinto para cada uno con `BITCOIN_DIR`, `ELECTRS_DIR` y `MONERO_DIR`).
 
 Con el chainstate de Bitcoin o la base de Monero en un HDD, la primera sincronización puede tardar **semanas** en vez de días.
 
@@ -88,7 +88,10 @@ git clone https://github.com/<tu-usuario>/nodo-cripto.git ~/nodo-cripto && cd ~/
 
 La primera vez (sin `nodo.conf`), antes de instalar ni arrancar nada, abre un **asistente web de configuración**. En la terminal sale una dirección como `http://192.168.1.50:8099/?c=…`: ábrela en el navegador de un ordenador de tu red. El código solo vale para esa sesión. En el asistente eliges:
 
-1. **El disco de las cadenas** (`DATA_DIR`): un disco montado, una carpeta o un disco conectado sin montar (se monta y se añade a `/etc/fstab`; no se formatea). Al elegirlo dice si **ya tiene cadenas sincronizadas** (Bitcoin, electrs, Monero) y, si es así, **se aprovechan**: el nodo sigue desde donde estaban. También ajusta lo que tiene que coincidir con ellas (poda de Monero, txindex, carpeta de bloques).
+1. **Los discos de las cadenas**: todo en un disco (`DATA_DIR`) o **cada cadena en el suyo** (Bitcoin, electrs y Monero por separado: `BITCOIN_DIR`, `ELECTRS_DIR`, `MONERO_DIR`). Vale cualquier carpeta: un SSD externo, varios, el disco del sistema de la VM… Además:
+   - **Discos formateados sin montar**: se marcan y se montan al instalar (van a `/etc/fstab`; no se formatean).
+   - **Discos vacíos** (sin particiones ni formato, p. ej. uno nuevo añadido en Proxmox): se marcan para **formatearlos en ext4** y montarlos. Pide confirmación, y al instalar se vuelve a comprobar que siguen vacíos.
+   - De cada carpeta dice si **ya tiene la cadena sincronizada** y, si es así, **se aprovecha**: el nodo sigue desde donde estaba. Encuentra la cadena tanto en `carpeta/Bitcoin`, `carpeta/Monero`, `carpeta/electrs-db` como directamente en la carpeta. También ajusta lo que tiene que coincidir (poda de Monero, txindex, carpeta de bloques) y avisa si una cadena no cabe en su disco.
 2. **Dónde van los bloques de Bitcoin**: en el mismo disco, en otra carpeta o en un **NAS** (NFS o SMB). Ver [NAS](#nas-para-los-bloques-de-bitcoin).
 3. La red (nombre del nodo, redes sin contraseña), qué instalar, las opciones de Bitcoin y Monero y la contraseña de la página de admin.
 
@@ -139,6 +142,12 @@ En un NAS solo van los **bloques** de Bitcoin (~850 GB, `BITCOIN_BLOCKSDIR`). La
 
 `install.sh` instala `nfs-common` o `cifs-utils`, añade el montaje a `/etc/fstab` (con `nofail`, para que el nodo arranque aunque el NAS no esté) y comprueba que puede escribir. Si el NAS no está montado, bitcoind espera hasta que lo esté.
 
+### Proxmox: espacio para las cadenas en una VM
+
+- **Disco nuevo solo para las cadenas (recomendado):** en Proxmox, VM → *Hardware* → *Añadir* → *Disco duro*, del tamaño que quieras (o `qm set <VMID> -scsi1 local-lvm:1500,backup=0`). En el asistente aparece como **disco vacío**: márcalo para formatearlo y montarlo.
+- **Un SSD/HDD físico:** pásalo a la VM por su id (ver [Preparar el disco](#preparar-el-disco-de-las-cadenas)); si ya tiene formato, el asistente lo monta; si está vacío, lo formatea.
+- **El disco del sistema de la VM:** también vale (elige `/` o una carpeta como `/home/nodo/cadenas`). Si se queda corto, amplíalo en Proxmox (*Hardware* → disco → *Disk Action* → *Resize*) y luego la partición dentro de la VM (`growpart` + `resize2fs`).
+
 ### Proxmox: contenedor LXC
 
 `proxmox/crear-lxc.sh` crea, en el host de Proxmox, un contenedor Debian 13 sin privilegios listo para `./install.sh`:
@@ -148,6 +157,10 @@ En un NAS solo van los **bloques** de Bitcoin (~850 GB, `BITCOIN_BLOCKSDIR`). La
 ```
 
 - `--datos`: carpeta **del host** donde está montado el disco de las cadenas. Dentro queda en `/mnt/Blockchain`.
+- `--disco RUTA[:DENTRO]` (se puede repetir): más discos del host, p. ej. un SSD para Monero (`--disco /mnt/ssd2:/mnt/ssd-monero`).
+- `--volumen ALMACÉN:GB[:DENTRO]` (se puede repetir): volúmenes **nuevos** que crea Proxmox, p. ej. `--volumen local-lvm:1000:/mnt/cadenas`.
+- `--raiz GB`: tamaño del disco del sistema del contenedor (64). Sin `--datos`, `--disco` ni `--volumen`, las cadenas van ahí: ponle ~1500.
+- En el asistente de `./install.sh` eliges luego qué cadena va en cada una de esas carpetas.
 - `--bloques` (opcional): carpeta del host para los bloques (otro disco, o un NAS montado **en el host**). Dentro queda en `/mnt/bloques-bitcoin`; en el asistente elige «Otra carpeta». Dentro de un LXC sin privilegios no se puede montar un NAS.
 - El uid de tu usuario (1000) es el **mismo dentro y fuera** del contenedor (`lxc.idmap`): los archivos del disco valen igual aquí, en una VM o en otro PC. Si el disco trae cadenas de otro uid, `--chown` les cambia el dueño.
 - `--simular` enseña lo que haría sin tocar nada. `--ayuda` lista el resto de opciones (RAM, núcleos, almacenamiento, VLAN, MAC…).
@@ -208,10 +221,10 @@ Todo lo demás (RPC de Bitcoin, P2P, Tor, I2P, base de datos) escucha solo en `1
 |---|---|
 | Configuración del instalador | `~/nodo-cripto/nodo.conf` |
 | Contraseñas generadas | `~/.nodo-secretos` (RPC de Bitcoin, MariaDB) y `~/.monero-rpc-login` |
-| Bitcoin | `DATA_DIR/Bitcoin/` (`bitcoin.conf`, `debug.log`), binarios en `~/.local/bin/` |
-| electrs | `~/electrs/` (`electrs.toml`), base en `DATA_DIR/electrs-db/` |
+| Bitcoin | `DATA_DIR/Bitcoin/` o `BITCOIN_DIR` (`bitcoin.conf`, `debug.log`), binarios en `~/.local/bin/` |
+| electrs | `~/electrs/` (`electrs.toml`), base en `DATA_DIR/electrs-db/` o `ELECTRS_DIR` |
 | mempool | `~/mempool/` (`backend/mempool-config.json`, `serve-frontend.js`), base MariaDB `mempool` |
-| Monero | `DATA_DIR/Monero/` (`bitmonero.conf`, `lmdb/`, `bitmonero.log`), `~/.local/bin/monerod` |
+| Monero | `DATA_DIR/Monero/` o `MONERO_DIR` (`bitmonero.conf`, `lmdb/`, `bitmonero.log`), `~/.local/bin/monerod` |
 | Explorador de Monero | `~/onion-monero-blockchain-explorer/build/xmrblocks` (compilado con `~/monero-src`) |
 | Tor | `~/.tor-nodo/` (`torrc`, claves de las `.onion` en `hs-*`) |
 | I2P | `~/.i2pd/` (`i2pd.conf`, `tunnels.conf`, claves) |

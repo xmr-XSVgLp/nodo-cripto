@@ -4,7 +4,9 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DATA_DIR=/mnt/Blockchain
 # shellcheck source=nodo.conf.example
 [[ -f "$REPO/nodo.conf" ]] && source "$REPO/nodo.conf"
-BTC_DATADIR="${DATA_DIR%/}/Bitcoin"
+BTC_DATADIR="${BITCOIN_DIR:-${DATA_DIR%/}/Bitcoin}"
+ELECTRS_DIR="${ELECTRS_DIR:-${DATA_DIR%/}/electrs-db}"
+MONERO_DIR="${MONERO_DIR:-${DATA_DIR%/}/Monero}"
 
 echo "== Servicios"
 for u in tor-nodo i2pd-nodo bitcoind electrs electrs-ssl mempool-backend mempool-frontend monerod monero-rpc-auth xmr-explorer xmr-explorer-ssl panel; do
@@ -27,5 +29,7 @@ if [[ -x "$HOME/.local/bin/monerod" ]]; then
     || echo "  monerod no responde todavía"
 fi
 
-echo "== Disco"
-df -h --output=target,size,used,avail,pcent "${DATA_DIR%/}" / | sed 's/^/  /'
+echo "== Discos"
+dirs=(/)
+for d in "$BTC_DATADIR" "${BITCOIN_BLOCKSDIR:-}" "$ELECTRS_DIR" "$MONERO_DIR"; do [[ -n "$d" && -d "$d" ]] && dirs+=("$d"); done
+df -h --output=target,size,used,avail,pcent "${dirs[@]}" | awk 'NR == 1 || !seen[$1]++' | sed 's/^/  /'

@@ -247,10 +247,11 @@ function render(d) {
 
   // Sistema
   const s = d.system || {};
-  const dk = (s.disks || {}).blockchain, ds = (s.disks || {}).system;
+  const dks = ((s.disks || {}).data || []).filter((x) => !x.system && x.total), ds = (s.disks || {}).system;
   const memUsed = s.mem ? s.mem.total - s.mem.available : null;
-  const diskP = dk ? pct(dk.total - dk.free, dk.total) : 0;
-  if (diskP > 90) problems.push('disco');
+  const diskRow = (name, x) => { const p = pct(x.total - x.free, x.total); return row(name, `${bytes(x.total - x.free)} de ${bytes(x.total)} · libres ${bytes(x.free)}${bar(p, p > 90 ? 'var(--bad)' : p > 80 ? 'var(--warn)' : '')}`); };
+  if ([...dks, ...(ds ? [ds] : [])].some((x) => x.total && pct(x.total - x.free, x.total) > 90)) problems.push('disco');
+  const sysWhat = ((s.disks || {}).data || []).filter((x) => x.system).flatMap((x) => x.what);
   const loadP = s.cpus ? pct(s.load[0], s.cpus) : 0;
   $('c-sys').innerHTML = `
     <h2><span class="logo" style="background:#30363d">▣</span>Sistema <span class="tag">${esc(s.hostname || '')}</span></h2>
@@ -258,8 +259,8 @@ function render(d) {
       ${row('Encendido', dur(s.uptimeSec))}
       ${row('CPU', `carga ${s.load ? s.load.map((v) => v.toFixed(2)).join(' · ') : '—'} (${s.cpus || '—'} núcleos)${bar(loadP)}`)}
       ${row('Memoria', `${bytes(memUsed)} de ${bytes(s.mem && s.mem.total)}${bar(pct(memUsed, s.mem && s.mem.total))}`)}
-      ${row('Disco blockchain', dk ? `${bytes(dk.total - dk.free)} de ${bytes(dk.total)} · libres ${bytes(dk.free)}${bar(diskP, diskP > 90 ? 'var(--bad)' : diskP > 80 ? 'var(--warn)' : '')}` : '—')}
-      ${row('Disco sistema', ds ? `${bytes(ds.total - ds.free)} de ${bytes(ds.total)}${bar(pct(ds.total - ds.free, ds.total))}` : '—')}
+      ${dks.map((x) => diskRow(`Disco ${x.what.join(' + ')}`, x)).join('')}
+      ${ds ? diskRow(`Disco sistema${sysWhat.length ? ' + ' + sysWhat.join(' + ') : ''}`, ds) : row('Disco sistema', '—')}
       ${s.temp ? row('Temperatura', `${s.temp.toFixed(0)} °C`) : ''}
     </div>`;
 

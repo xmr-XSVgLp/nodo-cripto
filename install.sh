@@ -28,7 +28,12 @@ cargar_config() {
 
   export HOME_DIR="$HOME"
   export DATA_DIR="${DATA_DIR%/}"
-  export BTC_DATADIR="$DATA_DIR/Bitcoin"
+  # Cada cadena puede ir en su propio disco; vacío = dentro de DATA_DIR
+  : "${BITCOIN_DIR:=}" "${ELECTRS_DIR:=}" "${MONERO_DIR:=}" "${DISCOS:=}" "${FORMATEAR:=}"
+  BITCOIN_DIR="${BITCOIN_DIR%/}" ELECTRS_DIR="${ELECTRS_DIR%/}" MONERO_DIR="${MONERO_DIR%/}"
+  export BTC_DATADIR="${BITCOIN_DIR:-$DATA_DIR/Bitcoin}"
+  export ELECTRS_DIR="${ELECTRS_DIR:-$DATA_DIR/electrs-db}"
+  export MONERO_DIR="${MONERO_DIR:-$DATA_DIR/Monero}"
   export NODE_NAME ALLOW_IPS XMR_EXPLORER_PORT BITCOIN_DBCACHE BITCOIN_TXINDEX
   LAN_IP="${LAN_IP:-$(detectar_ip)}"
   [[ -n "$LAN_IP" ]] || fallo "No se pudo detectar la IP de red. Ponla en LAN_IP en nodo.conf."
@@ -43,6 +48,14 @@ cargar_config() {
     [[ -n "$NAS_SERVIDOR" && -n "$NAS_RECURSO" && -n "$NAS_PUNTO" ]] || fallo "Con NAS_TIPO hacen falta NAS_SERVIDOR, NAS_RECURSO y NAS_PUNTO en nodo.conf."
     [[ "$BITCOIN_BLOCKSDIR" == "$NAS_PUNTO"/* ]] || fallo "Con NAS, BITCOIN_BLOCKSDIR tiene que ser una carpeta dentro de NAS_PUNTO ($NAS_PUNTO)."
   fi
+  local a b
+  for a in "$BTC_DATADIR" "$ELECTRS_DIR" "$MONERO_DIR" ${BITCOIN_BLOCKSDIR:+"$BITCOIN_BLOCKSDIR"}; do
+    [[ "$a" == /* ]] || fallo "Las carpetas de las cadenas tienen que ser rutas absolutas («$a» no lo es)."
+    for b in "$BTC_DATADIR" "$ELECTRS_DIR" "$MONERO_DIR" ${BITCOIN_BLOCKSDIR:+"$BITCOIN_BLOCKSDIR"}; do
+      [[ "$a" == "$b" ]] && continue
+      [[ "$a" != "$b"/* ]] || fallo "La carpeta $a está dentro de $b: cada cadena necesita su propia carpeta."
+    done
+  done
   : "${XMR_EXPLORER_COMMIT:=29593b709edeb23daba035009ccd134a5862543a}" "${XMR_EXPLORER_MONERO_SRC:=0.18.4.0}"
   : "${XMR_SYNC:=tor}" "${XMR_TX:=tor+i2p}"
   [[ "$XMR_SYNC" == tor || "$XMR_SYNC" == internet ]] || fallo "XMR_SYNC debe ser tor o internet (en nodo.conf pone «$XMR_SYNC»)."
@@ -94,38 +107,101 @@ paso_sistema() {
   sudo loginctl enable-linger "$USER"
   ok "linger activado para $USER"
 
-  montar_disco_datos
-  if [[ ! -d "$DATA_DIR" ]]; then sudo mkdir -p "$DATA_DIR"; fi
-  if ! mountpoint -q "$DATA_DIR"; then
-    aviso "$DATA_DIR no es un punto de montaje: las cadenas irán al disco del sistema."
-    aviso "Si tienes un disco para ellas, móntalo ahí (y en /etc/fstab) antes de seguir."
-  fi
-  if [[ ! -w "$DATA_DIR" ]]; then sudo chown "$USER:" "$DATA_DIR"; fi
-  local libre; libre=$(df -BG --output=avail "$DATA_DIR" | tail -1 | tr -dc 0-9)
-  info "espacio libre en $DATA_DIR: ${libre} GB"
-  (( libre > 1400 )) || aviso "Bitcoin + electrs + Monero ocupan ~1,1 TB y crecen. Con menos de 1,4 TB libres se quedará corto."
+  montar_discos
   montar_nas
-  if [[ -n "$BITCOIN_BLOCKSDIR" ]]; then mkdir -p "$BITCOIN_BLOCKSDIR" 2>/dev/null || sudo install -d -o "$USER" -g "$(id -gn)" "$BITCOIN_BLOCKSDIR"; fi
+  carpetas_cadenas
   cadenas_existentes
   mkdir -p "$HOME/.local/bin" "$UNIT_DIR"
 }
 
-# Disco elegido en el asistente (DATA_DISCO_UUID): se monta en DATA_DIR y se añade a /etc/fstab. No se formatea.
-montar_disco_datos() {
-  [[ -n "$DATA_DISCO_UUID" ]] || return 0
-  mountpoint -q "$DATA_DIR" && return 0
-  local dev="/dev/disk/by-uuid/$DATA_DISCO_UUID" fs
-  [[ -e "$dev" ]] || fallo "No encuentro el disco con UUID $DATA_DISCO_UUID (DATA_DISCO_UUID en nodo.conf). ¿Está conectado?"
-  fs="$(lsblk -no FSTYPE "$dev" | head -n1)"
-  [[ "$fs" == ext4 || "$fs" == xfs || "$fs" == btrfs ]] || fallo "El disco $DATA_DISCO_UUID tiene formato «$fs»: solo se montan ext4, xfs o btrfs."
-  sudo mkdir -p "$DATA_DIR"
-  if ! grep -qE "^UUID=$DATA_DISCO_UUID[[:space:]]" /etc/fstab; then
+# Discos elegidos en el asistente (DISCOS="UUID:/punto,UUID:/punto"): se montan y se añaden a
+# /etc/fstab. No se formatean. DATA_DISCO_UUID (versión anterior) es un disco montado en DATA_DIR.
+montar_discos() {
+  formatear_discos
+  local lista=() e uuid punto dev fs
+  [[ -n "$DISCOS" ]] && IFS=, read -ra lista <<< "$DISCOS"
+  [[ -n "${DATA_DISCO_UUID:-}" ]] && lista+=("$DATA_DISCO_UUID:$DATA_DIR")
+  for e in "${lista[@]}"; do
+    uuid="${e%%:*}" punto="${e#*:}"
+    [[ "$uuid" =~ ^[A-Fa-f0-9-]{8,36}$ && "$punto" == /* ]] || fallo "Entrada de DISCOS no válida: «$e» (tiene que ser UUID:/ruta)."
+    mountpoint -q "$punto" && continue
+    dev="/dev/disk/by-uuid/$uuid"
+    [[ -e "$dev" ]] || fallo "No encuentro el disco con UUID $uuid (DISCOS en nodo.conf). ¿Está conectado?"
+    fs="$(lsblk -no FSTYPE "$dev" | head -n1)"
+    [[ "$fs" == ext4 || "$fs" == xfs || "$fs" == btrfs ]] || fallo "El disco $uuid tiene formato «$fs»: solo se montan ext4, xfs o btrfs."
+    sudo mkdir -p "$punto"
+    if ! grep -qE "^UUID=$uuid[[:space:]]" /etc/fstab; then
+      sudo cp -p /etc/fstab "/etc/fstab.bak-$(date +%Y%m%d-%H%M%S)"
+      echo "UUID=$uuid $punto $fs defaults,noatime,nofail 0 2" | sudo tee -a /etc/fstab >/dev/null
+    fi
+    sudo systemctl daemon-reload
+    sudo mount "$punto" || fallo "No se pudo montar el disco $uuid en $punto (mira su línea en /etc/fstab)."
+    [[ -w "$punto" ]] || sudo chown "$USER:$(id -gn)" "$punto"
+    ok "disco $uuid ($fs) montado en $punto y añadido a /etc/fstab"
+  done
+}
+
+# Discos VACÍOS que el asistente pidió formatear (FORMATEAR="/dev/disk/by-id/X:/punto,…"), p. ej. un
+# disco nuevo añadido en Proxmox para las cadenas. Solo si no tienen NADA (ni particiones ni formato):
+# si tienen algo, se para sin tocarlos. Se formatean en ext4, se montan y van a /etc/fstab por UUID.
+formatear_discos() {
+  [[ -n "$FORMATEAR" ]] || return 0
+  local lista=() e dev punto real uuid n=0
+  IFS=, read -ra lista <<< "$FORMATEAR"
+  for e in "${lista[@]}"; do
+    dev="${e%%:*}" punto="${e#*:}"
+    [[ "$dev" == /dev/disk/by-id/* && "$punto" == /* ]] || fallo "Entrada de FORMATEAR no válida: «$e» (tiene que ser /dev/disk/by-id/…:/ruta)."
+    if mountpoint -q "$punto"; then continue; fi
+    # Ya formateado en una instalación anterior (está en fstab): solo se monta
+    if awk -v p="$punto" '$2 == p' /etc/fstab | grep -q .; then
+      sudo mount "$punto" || fallo "No se pudo montar $punto (está en /etc/fstab): ¿está conectado el disco?"
+      continue
+    fi
+    [[ -e "$dev" ]] || fallo "No encuentro el disco $dev (FORMATEAR en nodo.conf)."
+    real="$(readlink -f "$dev")"
+    if [[ -n "$(lsblk -no FSTYPE,PARTTYPE "$real" | tr -d '[:space:]')" ]] || (( $(lsblk -no NAME "$real" | wc -l) > 1 )) \
+       || [[ -n "$(sudo wipefs -n "$real" 2>/dev/null | tail -n +2)" ]]; then
+      fallo "El disco $dev ($real) ya no está vacío (tiene particiones o formato): no se formatea. Quítalo de FORMATEAR en nodo.conf."
+    fi
+    n=$((n + 1))
+    info "formateando $real ($(lsblk -dno SIZE "$real" | tr -d ' ')) en ext4…"
+    sudo mkfs.ext4 -q -L "nodo-cadenas$n" -m 1 "$real"
+    uuid="$(sudo blkid -s UUID -o value "$real")"
+    [[ -n "$uuid" ]] || fallo "No se pudo leer el UUID de $real tras formatearlo."
+    sudo mkdir -p "$punto"
     sudo cp -p /etc/fstab "/etc/fstab.bak-$(date +%Y%m%d-%H%M%S)"
-    echo "UUID=$DATA_DISCO_UUID $DATA_DIR $fs defaults,noatime,nofail 0 2" | sudo tee -a /etc/fstab >/dev/null
-  fi
-  sudo systemctl daemon-reload
-  sudo mount "$DATA_DIR" || fallo "No se pudo montar el disco en $DATA_DIR (mira la línea UUID=$DATA_DISCO_UUID en /etc/fstab)."
-  ok "disco $DATA_DISCO_UUID ($fs) montado en $DATA_DIR y añadido a /etc/fstab"
+    echo "UUID=$uuid $punto ext4 defaults,noatime,nofail 0 2" | sudo tee -a /etc/fstab >/dev/null
+    sudo systemctl daemon-reload
+    sudo mount "$punto" || fallo "No se pudo montar $real en $punto."
+    sudo chown "$USER:$(id -gn)" "$punto"
+    ok "disco $real formateado (ext4), montado en $punto y añadido a /etc/fstab"
+  done
+}
+
+# Carpetas de cada cadena: se crean si faltan; avisa si caen en el disco del sistema y del espacio libre
+carpetas_cadenas() {
+  local d dirs=() necesita=() i fsys libre
+  declare -A gb=() quien=()
+  si "$INSTALL_BITCOIN" && { dirs+=("$BTC_DATADIR"); necesita+=($([[ -n "$BITCOIN_BLOCKSDIR" ]] && echo 60 || echo 920)); }
+  si "$INSTALL_BITCOIN" && [[ -n "$BITCOIN_BLOCKSDIR" ]] && { dirs+=("$BITCOIN_BLOCKSDIR"); necesita+=(860); }
+  si "$INSTALL_ELECTRS" && si "$INSTALL_BITCOIN" && { dirs+=("$ELECTRS_DIR"); necesita+=(80); }
+  si "$INSTALL_MONERO" && { dirs+=("$MONERO_DIR"); necesita+=($(si "$MONERO_PRUNE" && echo 130 || echo 280)); }
+  for i in "${!dirs[@]}"; do
+    d="${dirs[$i]}"
+    [[ -d "$d" ]] || mkdir -p "$d" 2>/dev/null || sudo install -d -o "$USER" -g "$(id -gn)" "$d"
+    [[ -w "$d" ]] || sudo chown "$USER:$(id -gn)" "$d"
+    fsys="$(findmnt -no TARGET -T "$d")"
+    [[ "$fsys" == / ]] && info "$d está en el disco del sistema (vale si le has dado espacio de sobra)"
+    # Lo que ya está sincronizado no hace falta que quepa
+    [[ -d "$d/chainstate" || -s "$d/lmdb/data.mdb" || -d "$d/blocks" || -n "$(ls -A "$d" 2>/dev/null)" ]] && continue
+    gb[$fsys]=$(( ${gb[$fsys]:-0} + ${necesita[$i]} )); quien[$fsys]+="${d##*/} "
+  done
+  for fsys in "${!gb[@]}"; do
+    libre=$(df -BG --output=avail "$fsys" | tail -1 | tr -dc 0-9)
+    if (( libre < gb[$fsys] )); then aviso "en $fsys hay ${libre} GB libres y ${quien[$fsys]}necesita(n) unos ${gb[$fsys]} GB (y crecen)"
+    else info "$fsys: ${libre} GB libres para ${quien[$fsys]}(~${gb[$fsys]} GB)"; fi
+  done
+  ok "carpetas de las cadenas: Bitcoin $BTC_DATADIR${BITCOIN_BLOCKSDIR:+ (bloques en $BITCOIN_BLOCKSDIR)}, electrs $ELECTRS_DIR, Monero $MONERO_DIR"
 }
 
 # NAS para los bloques de Bitcoin (NFS o SMB), en /etc/fstab. Las bases de datos no van nunca al NAS.
@@ -161,19 +237,20 @@ montar_nas() {
   mkdir -p "$BITCOIN_BLOCKSDIR" 2>/dev/null && touch "$prueba" 2>/dev/null && rm -f "$prueba" \
     || fallo "El NAS está montado pero tu usuario ($(id -un), uid $(id -u)) no puede escribir en $BITCOIN_BLOCKSDIR. Dale permiso en el NAS."
   ok "NAS ($NAS_TIPO) montado en $NAS_PUNTO; bloques de Bitcoin en $BITCOIN_BLOCKSDIR"
-  aviso "en el NAS solo van los bloques: las bases de datos (chainstate, electrs, Monero) siguen en $DATA_DIR"
+  aviso "en el NAS solo van los bloques: las bases de datos (chainstate, electrs, Monero) siguen en discos locales"
 }
 
 # Cadenas que ya hay en el disco (de otro nodo): se reutilizan. Tienen que ser de este usuario.
 cadenas_existentes() {
   local d hay=() ajenas=()
-  for d in "$DATA_DIR/Bitcoin" "$DATA_DIR/electrs-db" "$DATA_DIR/Monero" ${BITCOIN_BLOCKSDIR:+"$BITCOIN_BLOCKSDIR/blocks"}; do
+  for d in "$BTC_DATADIR" "$ELECTRS_DIR" "$MONERO_DIR" ${BITCOIN_BLOCKSDIR:+"$BITCOIN_BLOCKSDIR/blocks"}; do
     [[ -e "$d" ]] || continue
-    [[ "$(stat -c %u "$d")" == "$(id -u)" ]] || ajenas+=("$d")
+    # La carpeta o algo de dentro (p. ej. cadenas copiadas como root) de otro usuario
+    if [[ "$(stat -c %u "$d")" != "$(id -u)" ]] || [[ -n "$(find "$d" -maxdepth 2 ! -user "$(id -u)" -print -quit 2>/dev/null)" ]]; then ajenas+=("$d"); fi
   done
-  [[ -d "$DATA_DIR/Bitcoin/chainstate" ]] && hay+=(Bitcoin)
-  [[ -n "$(ls -A "$DATA_DIR/electrs-db" 2>/dev/null)" ]] && hay+=(electrs)
-  [[ -s "$DATA_DIR/Monero/lmdb/data.mdb" ]] && hay+=(Monero)
+  [[ -d "$BTC_DATADIR/chainstate" ]] && hay+=("Bitcoin ($BTC_DATADIR)")
+  [[ -n "$(ls -A "$ELECTRS_DIR" 2>/dev/null)" ]] && hay+=("electrs ($ELECTRS_DIR)")
+  [[ -s "$MONERO_DIR/lmdb/data.mdb" ]] && hay+=("Monero ($MONERO_DIR)")
   if (( ${#ajenas[@]} )); then
     if systemd-detect-virt -cq; then
       fallo "Estas carpetas son de otro usuario: ${ajenas[*]}. En un contenedor LXC hay que cambiarlo desde el host de Proxmox (crear-lxc.sh --chown)."
@@ -184,7 +261,7 @@ cadenas_existentes() {
     done
     ok "cadenas con dueño $USER"
   fi
-  (( ${#hay[@]} )) && ok "cadenas ya sincronizadas en $DATA_DIR, se aprovechan: ${hay[*]}"
+  if (( ${#hay[@]} )); then ok "cadenas ya sincronizadas, se aprovechan: ${hay[*]}"; fi
 
   # Direcciones nuevas (lo pide el asistente): fuera la clave .onion de Bitcoin y la lista de pares de Monero del nodo anterior
   local marca="$HOME/.cache/nodo-cripto/direcciones-nuevas"
@@ -192,7 +269,7 @@ cadenas_existentes() {
     if systemctl --user is-active --quiet bitcoind monerod 2>/dev/null; then
       aviso "bitcoind o monerod están en marcha: no se renuevan las direcciones (para ambos y vuelve a ejecutar ./install.sh sistema)"
     else
-      rm -f "$DATA_DIR/Bitcoin/onion_v3_private_key" "$DATA_DIR/Bitcoin/i2p_private_key" "$DATA_DIR/Monero/p2pstate.bin"
+      rm -f "$BTC_DATADIR/onion_v3_private_key" "$BTC_DATADIR/i2p_private_key" "$MONERO_DIR/p2pstate.bin"
       rm -f "$marca"
       ok "direcciones del nodo anterior borradas: este nodo tendrá direcciones .onion nuevas"
     fi
@@ -362,7 +439,7 @@ paso_electrs() {
     echo "$ELECTRS_VERSION" > "$d/.nodo-version"
   fi
   ok "electrs compilado"
-  mkdir -p "$DATA_DIR/electrs-db"
+  mkdir -p "$ELECTRS_DIR"
   BTC_RPC_PASS="$(secreto BTC_RPC_PASS)"; export BTC_RPC_PASS
   local c=0
   generar electrs.toml "$d/electrs.toml" 600 && c=1 || true
@@ -452,7 +529,7 @@ paso_monero() {
   [[ -s "$HOME/.tor-nodo/hs-monero/hostname" ]] || fallo "Falta la dirección onion de Monero: ejecuta antes el paso tor"
   if si "$INSTALL_I2P" && [[ ! -s "$HOME/.i2pd/monero-p2p.dat" ]]; then fallo "Faltan las claves I2P de Monero: ejecuta antes el paso i2p"; fi
   instalar_monerod
-  mkdir -p "$DATA_DIR/Monero"
+  mkdir -p "$MONERO_DIR"
   XMR_ONION="$(cat "$HOME/.tor-nodo/hs-monero/hostname")"; export XMR_ONION
   if si "$INSTALL_I2P"; then XMR_I2P="$(i2p_b32 "$HOME/.i2pd/monero-p2p.dat")"; else XMR_I2P=""; fi; export XMR_I2P
   if si "$MONERO_PRUNE"; then MONERO_PRUNE_LINES=$'# Cadena podada\nprune-blockchain=1\nsync-pruned-blocks=1'; else MONERO_PRUNE_LINES="# Cadena completa (sin podar)"; fi
@@ -468,12 +545,12 @@ paso_monero() {
   [[ "$tx" == tor || "$tx" == tor+i2p ]] && XMR_TX_LINES+=$'\ntx-proxy=tor,127.0.0.1:9050,16'
   [[ "$tx" == i2p || "$tx" == tor+i2p ]] && XMR_TX_LINES+=$'\ntx-proxy=i2p,127.0.0.1:4447,16'
   export XMR_P2P_LINES XMR_TX_LINES
-  local c=0 conf="$DATA_DIR/Monero/bitmonero.conf"
+  local c=0 conf="$MONERO_DIR/bitmonero.conf"
   generar bitmonero.conf "$conf" && c=1 || true
   if ! si "$INSTALL_I2P" && grep -q 'i2p' "$conf"; then sed -i '/i2p/d' "$conf"; c=1; fi
   servicio monerod && c=1 || true
   arrancar monerod "$c"
-  if [[ -s "$DATA_DIR/Monero/lmdb/data.mdb" ]]; then info "Monero sigue desde la cadena que ya hay en $DATA_DIR/Monero."
+  if [[ -s "$MONERO_DIR/lmdb/data.mdb" ]]; then info "Monero sigue desde la cadena que ya hay en $MONERO_DIR."
   else info "Monero empieza a sincronizar desde cero (1–3 días)."; fi
 }
 

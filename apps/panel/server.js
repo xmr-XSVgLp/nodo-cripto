@@ -17,6 +17,9 @@ const HOME = os.homedir();
 const BITCOIN_CLI = path.join(HOME, '.local/bin/bitcoin-cli');
 const DATA_DIR = process.env.DATA_DIR || '/mnt/Blockchain';
 const BTC_DATADIR = process.env.BTC_DATADIR || path.join(DATA_DIR, 'Bitcoin');
+const ELECTRS_DIR = process.env.ELECTRS_DIR || path.join(DATA_DIR, 'electrs-db');
+const MONERO_DIR = process.env.MONERO_DIR || path.join(DATA_DIR, 'Monero');
+const BLOCKS_DIR = process.env.BITCOIN_BLOCKSDIR || '';
 const NODE_NAME = process.env.NODE_NAME || '';
 const ALLOW_IPS = process.env.ALLOW_IPS || '';
 const XMR_EXPLORER_PORT = parseInt(process.env.XMR_EXPLORER_PORT || '8081', 10);
@@ -225,7 +228,7 @@ async function monero() {
     { method: 'POST', body: { jsonrpc: '2.0', id: '0', method: 'get_connections' }, timeout: 8000, auth: MONERO_AUTH })
     .then((r) => (r.result && r.result.connections) || []).catch(() => []);
   // Con XMR_SYNC=tor monerod lleva "proxy=" y los pares de internet van por Tor; con XMR_SYNC=internet, directos
-  const proxied = /^proxy=/m.test(readText(path.join(DATA_DIR, 'Monero', 'bitmonero.conf')) || '');
+  const proxied = /^proxy=/m.test(readText(path.join(MONERO_DIR, 'bitmonero.conf')) || '');
   const zone = { 1: proxied ? 'clearnet vía Tor' : 'clearnet', 2: 'IPv6', 3: 'I2P', 4: 'Tor' };
   return {
     version: info.version, height: info.height, target: info.target_height,
@@ -275,6 +278,19 @@ function tor() {
   };
 }
 
+// Discos de las cadenas: uno por sistema de archivos, con lo que guarda cada uno
+function dataDisks(disk) {
+  const sys = (() => { try { return fs.statSync('/').dev; } catch { return null; } })();
+  const out = new Map();
+  for (const [label, dir] of [['Bitcoin', BTC_DATADIR], ['bloques', BLOCKS_DIR], ['electrs', ELECTRS_DIR], ['Monero', MONERO_DIR]]) {
+    if (!dir) continue;
+    let dev; try { dev = fs.statSync(dir).dev; } catch { continue; }
+    if (!out.has(dev)) out.set(dev, { what: [], path: dir, system: dev === sys, ...(disk(dir) || {}) });
+    out.get(dev).what.push(label);
+  }
+  return [...out.values()];
+}
+
 function system() {
   const disk = (p) => { try { const s = fs.statfsSync(p); return { total: s.blocks * s.bsize, free: s.bavail * s.bsize }; } catch { return null; } };
   let temp = null;
@@ -290,7 +306,7 @@ function system() {
     hostname: os.hostname(), uptimeSec: Math.round(os.uptime()), load: os.loadavg(), cpus: os.cpus().length,
     mem: { total: kb('MemTotal'), available: kb('MemAvailable') },
     swap: { total: kb('SwapTotal'), free: kb('SwapFree') },
-    disks: { blockchain: disk(DATA_DIR), system: disk('/') },
+    disks: { system: disk('/'), data: dataDisks(disk) },
     nodeName: NODE_NAME, allowIps: ALLOW_IPS, xmrExplorerPort: SERVICES.some(([u]) => u === 'xmr-explorer') ? XMR_EXPLORER_PORT : null,
     temp,
     lanIp: (() => { for (const l of Object.values(os.networkInterfaces())) for (const a of l || []) if (a.family === 'IPv4' && !a.internal) return a.address; return null; })(),
@@ -310,7 +326,7 @@ function certInfo() {
 // Fuentes: el journal de cada servicio de usuario y dos archivos (Bitcoin Core escribe en debug.log, no en el journal).
 const LOG_FILES = {
   'bitcoind-debug': { label: 'Bitcoin Core (debug.log)', file: path.join(BTC_DATADIR, 'debug.log') },
-  'monerod-file': { label: 'Monero (bitmonero.log)', file: path.join(DATA_DIR, 'Monero/bitmonero.log') },
+  'monerod-file': { label: 'Monero (bitmonero.log)', file: path.join(MONERO_DIR, 'bitmonero.log') },
 };
 const LOG_SOURCES = [
   { id: 'all', label: 'Todos' },

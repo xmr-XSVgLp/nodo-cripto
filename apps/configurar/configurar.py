@@ -100,6 +100,8 @@ def escribir_conf(base, destino, cambios):
         txt = f.read()
     for k, v in cambios.items():
         patron = re.compile(r'^%s=.*$' % re.escape(k), re.M)
+        if v == '' and not patron.search(txt):
+            continue   # vacío y no estaba: no hace falta añadirlo
         if patron.search(txt):
             txt = patron.sub(lambda _m: '%s=%s' % (k, v), txt, count=1)
         else:
@@ -169,28 +171,45 @@ def libre_gb(ruta):
         return None
 
 
-def discos():
-    """Sistemas de archivos montados (para elegir carpeta) y particiones sin montar (para montarlas)."""
-    montados, sin_montar = [], []
+def ids_disco():
+    """/dev/sdX -> /dev/disk/by-id/… (nombre estable, el que va a nodo.conf)."""
+    ids = {}
     try:
-        datos = json.loads(comando(['lsblk', '-J', '-b', '-o', 'NAME,PATH,SIZE,FSTYPE,LABEL,UUID,MOUNTPOINTS,MODEL,TYPE']) or '{}')
+        for n in sorted(os.listdir('/dev/disk/by-id')):
+            if n.startswith(('wwn-', 'nvme-eui.')) or '-part' in n:
+                continue
+            ids.setdefault(os.path.realpath('/dev/disk/by-id/' + n), '/dev/disk/by-id/' + n)
+    except OSError:
+        pass
+    return ids
+
+
+def discos():
+    """Montados (para elegir carpeta), formateados sin montar (para montarlos) y vacíos (para formatearlos)."""
+    montados, sin_montar, vacios = [], [], []
+    try:
+        datos = json.loads(comando(['lsblk', '-J', '-b', '-o', 'NAME,PATH,SIZE,FSTYPE,LABEL,UUID,MOUNTPOINTS,MODEL,TYPE,PTTYPE']) or '{}')
     except ValueError:
         datos = {}
+    ids = ids_disco()
 
     def recorrer(dev, modelo):
         modelo = dev.get('model') or modelo
         mps = [m for m in (dev.get('mountpoints') or []) if m]
         fs = dev.get('fstype') or ''
+        info = {'dispositivo': dev.get('path'), 'tamano_gb': round(int(dev.get('size') or 0) / 1e9),
+                'fs': fs, 'etiqueta': dev.get('label') or '', 'uuid': dev.get('uuid') or '', 'modelo': (modelo or '').strip()}
         if fs and fs not in ('swap', 'LVM2_member', 'crypto_LUKS', 'linux_raid_member', 'zfs_member'):
-            info = {'dispositivo': dev.get('path'), 'tamano_gb': round(int(dev.get('size') or 0) / 1e9),
-                    'fs': fs, 'etiqueta': dev.get('label') or '', 'uuid': dev.get('uuid') or '', 'modelo': (modelo or '').strip()}
             if mps:
                 for m in mps:
                     if m.startswith(('/boot', '[SWAP]')):
                         continue
-                    montados.append(dict(info, punto=m, libre_gb=libre_gb(m)))
+                    montados.append(dict(info, punto=m, libre_gb=libre_gb(m), sistema=m == '/'))
             elif fs in ('ext4', 'xfs', 'btrfs') and info['uuid']:
                 sin_montar.append(info)
+        elif (dev.get('type') == 'disk' and not fs and not dev.get('pttype') and not dev.get('children') and not mps
+              and info['tamano_gb'] >= 20 and dev.get('path') in ids):
+            vacios.append(dict(info, id=ids[dev['path']]))
         for h in dev.get('children') or []:
             recorrer(h, modelo)
 
@@ -200,10 +219,11 @@ def discos():
     vistos = {m['punto'] for m in montados}
     for l in comando(['findmnt', '-rn', '-o', 'TARGET,SOURCE,FSTYPE', '--real']).splitlines():
         p = l.split(' ')
-        if len(p) >= 3 and p[0] not in vistos and p[0].startswith(('/mnt', '/media', '/srv', '/data', '/home')):
+        if len(p) >= 3 and p[0] not in vistos and (p[0] == '/' or p[0].startswith(('/mnt', '/media', '/srv', '/data', '/home'))):
             montados.append({'punto': p[0].replace('\\x20', ' '), 'dispositivo': p[1], 'fs': p[2], 'libre_gb': libre_gb(p[0]),
-                             'tamano_gb': None, 'etiqueta': '', 'uuid': '', 'modelo': ''})
-    return montados, sin_montar
+                             'tamano_gb': None, 'etiqueta': '', 'uuid': '', 'modelo': '', 'sistema': p[0] == '/'})
+    montados.sort(key=lambda m: (not m.get('sistema'), m['punto']))
+    return montados, sin_montar, vacios
 
 
 def tamano(ruta, limite=200000):
@@ -247,76 +267,93 @@ def leer_claves(ruta, claves):
     return vals
 
 
-def comprobar_ruta(ruta, bloques=''):
-    """Qué hay en la carpeta de datos (y en la de bloques, si es otra): cadenas, espacio, dueño, tipo de disco."""
+ESTANDAR = {'bitcoin': 'Bitcoin', 'electrs': 'electrs-db', 'monero': 'Monero'}
+
+
+def tiene_cadena(cadena, d):
+    if cadena == 'bitcoin':
+        return os.path.isdir(os.path.join(d, 'chainstate'))
+    if cadena == 'monero':
+        return os.path.isfile(os.path.join(d, 'lmdb', 'data.mdb'))
+    try:   # electrs crea db_dir/bitcoin/ (o mainnet/) con los .sst
+        return any(e.is_dir() and any(True for _ in os.scandir(e.path)) for e in os.scandir(d))
+    except OSError:
+        return False
+
+
+def carpeta_cadena(cadena, base):
+    """Dónde va (o está) la cadena: base/Bitcoin, base/electrs-db, base/Monero… o la propia base si la cadena está directamente ahí."""
+    std = os.path.join(base, ESTANDAR[cadena])
+    if tiene_cadena(cadena, std):
+        return std
+    if os.path.basename(base) != ESTANDAR[cadena] and tiene_cadena(cadena, base):
+        return base
+    return std
+
+
+def info_disco(ruta):
+    padre = ruta
+    while padre != '/' and not os.path.isdir(padre):
+        padre = os.path.dirname(padre)
+    punto = comando(['findmnt', '-no', 'TARGET', '-T', padre]).strip() or '/'
+    return {'punto': punto, 'fs': comando(['findmnt', '-no', 'FSTYPE', '-T', padre]).strip(), 'libre_gb': libre_gb(padre),
+            'sistema': punto == '/', 'existe': os.path.isdir(ruta), 'escribible': os.access(padre, os.W_OK)}
+
+
+def comprobar(bases, bloques=''):
+    """bases: {'bitcoin': ruta, 'electrs': ruta, 'monero': ruta} (carpeta del disco de cada cadena)."""
     uid = os.getuid()
-    r = {'ruta': ruta, 'existe': os.path.isdir(ruta), 'avisos': [], 'cadenas': {}}
-    if not r['existe']:
-        padre = ruta
-        while padre != '/' and not os.path.isdir(padre):
-            padre = os.path.dirname(padre)
-        r['libre_gb'] = libre_gb(padre)
-        r['montaje'] = False
-        r['avisos'].append('La carpeta no existe: se creará al instalar (en el disco de %s).' % padre)
-        return r
-    r['montaje'] = os.path.ismount(ruta)
-    r['fs'] = comando(['findmnt', '-no', 'FSTYPE', '-T', ruta]).strip()
-    r['libre_gb'] = libre_gb(ruta)
-    r['escribible'] = os.access(ruta, os.W_OK)
-    if r['fs'] in FS_RED:
-        r['avisos'].append('Esta carpeta está en un disco de red (%s): las bases de datos de Bitcoin, electrs y Monero '
-                           'pueden corromperse o ir muy lentas ahí. Usa un disco local y deja en el NAS solo los bloques.' % r['fs'])
-    if not r['montaje']:
-        r['avisos'].append('No es un punto de montaje: las cadenas irán al disco del sistema.')
-
-    ajenas = []
-
-    def dueno(p):
-        try:
-            if os.stat(p).st_uid != uid:
-                ajenas.append(os.path.relpath(p, ruta))
-        except OSError:
-            pass
-
-    c = r['cadenas']
-    btc = os.path.join(ruta, 'Bitcoin')
-    if os.path.isdir(os.path.join(btc, 'chainstate')):
-        conf = leer_claves(os.path.join(btc, 'bitcoin.conf'), ('blocksdir', 'txindex'))
-        dir_bloques = bloques or conf.get('blocksdir') or btc
-        blk = os.path.join(dir_bloques, 'blocks')
-        n = 0
-        try:
-            n = sum(1 for e in os.scandir(blk) if e.name.startswith('blk') and e.name.endswith('.dat'))
-        except OSError:
-            pass
-        c['bitcoin'] = {
-            'chainstate_gb': round(tamano(os.path.join(btc, 'chainstate')) / 1e9, 1),
-            'bloques_archivos': n, 'bloques_dir': dir_bloques if dir_bloques != btc else '',
-            'blocksdir_conf': conf.get('blocksdir', ''),
-            'txindex': os.path.isdir(os.path.join(btc, 'indexes', 'txindex')),
-            'actualizado': fecha(os.path.join(btc, 'chainstate')),
-            'onion': os.path.exists(os.path.join(btc, 'onion_v3_private_key')),
-        }
-        if n == 0:
-            r['avisos'].append('Hay chainstate de Bitcoin pero no encuentro sus bloques en %s. Sin ellos Bitcoin no arranca: '
-                               'elige abajo dónde están.' % blk)
-        dueno(btc)
-    edb = os.path.join(ruta, 'electrs-db')
-    if os.path.isdir(edb) and os.listdir(edb):
-        c['electrs'] = {'gb': round(tamano(edb) / 1e9, 1), 'actualizado': fecha(edb)}
-        dueno(edb)
-    mdb = os.path.join(ruta, 'Monero', 'lmdb', 'data.mdb')
-    if os.path.isfile(mdb):
-        conf = leer_claves(os.path.join(ruta, 'Monero', 'bitmonero.conf'), ('prune-blockchain',))
-        podada = conf.get('prune-blockchain')
-        c['monero'] = {'gb': round(os.path.getsize(mdb) / 1e9, 1), 'actualizado': fecha(mdb),
-                       'podada': None if podada is None else podada == '1',
-                       'pares': os.path.exists(os.path.join(ruta, 'Monero', 'p2pstate.bin'))}
-        dueno(os.path.join(ruta, 'Monero'))
-    if ajenas:
+    r = {'cadenas': {}, 'avisos': [], 'ajenas': [], 'discos': {}}
+    for cadena, base in bases.items():
+        d = carpeta_cadena(cadena, base)
+        disco = info_disco(d)
+        r['discos'].setdefault(disco['punto'], dict(disco, para=[]))['para'].append(cadena)
+        x = {'dir': d, 'base': base, 'disco': disco['punto'], 'hay': tiene_cadena(cadena, d)}
+        if disco['fs'] in FS_RED:
+            r['avisos'].append('%s irá en un disco de red (%s): su base de datos puede corromperse o ir muy lenta. '
+                               'Usa un disco local (en el NAS, solo los bloques de Bitcoin).' % (cadena.capitalize(), disco['fs']))
+        if not disco['existe'] and not os.path.isdir(base):
+            r['avisos'].append('%s no existe: se creará al instalar.' % base)
+        if x['hay']:
+            if os.stat(d).st_uid != uid:
+                r['ajenas'].append(d)
+            if cadena == 'bitcoin':
+                conf = leer_claves(os.path.join(d, 'bitcoin.conf'), ('blocksdir',))
+                dir_bloques = bloques or conf.get('blocksdir') or d
+                n = 0
+                try:
+                    n = sum(1 for e in os.scandir(os.path.join(dir_bloques, 'blocks')) if e.name.startswith('blk') and e.name.endswith('.dat'))
+                except OSError:
+                    pass
+                x.update(chainstate_gb=round(tamano(os.path.join(d, 'chainstate')) / 1e9, 1), bloques_archivos=n,
+                         bloques_dir=dir_bloques if dir_bloques != d else '', blocksdir_conf=conf.get('blocksdir', ''),
+                         txindex=os.path.isdir(os.path.join(d, 'indexes', 'txindex')),
+                         actualizado=fecha(os.path.join(d, 'chainstate')), onion=os.path.exists(os.path.join(d, 'onion_v3_private_key')))
+                if n == 0:
+                    r['avisos'].append('Hay chainstate de Bitcoin en %s pero no encuentro sus bloques en %s/blocks. Sin ellos Bitcoin '
+                                       'no arranca: elige dónde están en «Bloques de Bitcoin».' % (d, dir_bloques))
+            elif cadena == 'electrs':
+                x.update(gb=round(tamano(d) / 1e9, 1), actualizado=fecha(d))
+            else:
+                mdb = os.path.join(d, 'lmdb', 'data.mdb')
+                podada = leer_claves(os.path.join(d, 'bitmonero.conf'), ('prune-blockchain',)).get('prune-blockchain')
+                x.update(gb=round(os.path.getsize(mdb) / 1e9, 1), actualizado=fecha(mdb),
+                         podada=None if podada is None else podada == '1', pares=os.path.exists(os.path.join(d, 'p2pstate.bin')))
+        r['cadenas'][cadena] = x
+    if bloques:
+        disco = info_disco(bloques)
+        r['discos'].setdefault(disco['punto'], dict(disco, para=[]))['para'].append('bloques')
+    if r['ajenas']:
         r['avisos'].append('Estas carpetas son de otro usuario: %s. Al instalar se cambiará su dueño a %s '
-                           '(en un contenedor LXC, cámbialo desde el host).' % (', '.join(ajenas), os.environ.get('USER', 'tu usuario')))
-    r['ajenas'] = ajenas
+                           '(en un contenedor LXC, cámbialo desde el host).' % (', '.join(r['ajenas']), os.environ.get('USER', 'tu usuario')))
+    dirs = [x['dir'] for x in r['cadenas'].values()] + ([bloques] if bloques else [])
+    for a in dirs:
+        for b in dirs:
+            if a != b and a.startswith(b + '/'):
+                r['avisos'].append('%s está dentro de %s: cada cadena necesita su propia carpeta.' % (a, b))
+            elif a == b and dirs.count(a) > 1:
+                r['avisos'].append('Dos cadenas usarían la misma carpeta %s.' % a)
+                break
     return r
 
 
@@ -346,16 +383,47 @@ def validar(d, contenedor):
     c = {}
     data = str(d.get('DATA_DIR', '')).strip().rstrip('/')
     if not ruta_ok(data):
-        raise Error('La carpeta de datos tiene que ser una ruta absoluta sin espacios (p. ej. /mnt/Blockchain).')
-    c['DATA_DIR'] = data
+        raise Error('La carpeta del disco de las cadenas tiene que ser una ruta absoluta sin espacios (p. ej. /mnt/Blockchain).')
+    bases = {k: data for k in ESTANDAR}
+    if d.get('discos_modo') == 'varios':
+        for k in ESTANDAR:
+            v = str((d.get('bases') or {}).get(k, '')).strip().rstrip('/') or data
+            if not ruta_ok(v):
+                raise Error('La carpeta de %s tiene que ser una ruta absoluta sin espacios.' % k)
+            bases[k] = v
+    c['DATA_DIR'] = bases['bitcoin'] if d.get('discos_modo') == 'varios' else data
 
-    uuid = str(d.get('DATA_DISCO_UUID', '')).strip()
-    if uuid:
-        if contenedor:
-            raise Error('En un contenedor LXC el disco se monta desde el host de Proxmox.')
-        if not re.match(r'^[A-Fa-f0-9-]{8,36}$', uuid) or uuid not in {x['uuid'] for x in discos()[1]}:
-            raise Error('El disco elegido para montar ya no está o ya está montado. Recarga la página.')
-    c['DATA_DISCO_UUID'] = uuid
+    # Discos a montar (ya formateados) y discos vacíos a formatear
+    montar, formatear, puntos = [], [], set()
+    _, sin_montar, vacios = discos()
+    for x in d.get('montar') or []:
+        uuid, punto = str(x.get('uuid', '')), str(x.get('punto', '')).strip().rstrip('/')
+        if uuid not in {y['uuid'] for y in sin_montar}:
+            raise Error('Un disco elegido para montar ya no está o ya está montado. Recarga la página.')
+        montar.append('%s:%s' % (uuid, punto)); puntos.add(punto)
+    for x in d.get('formatear') or []:
+        ide, punto = str(x.get('id', '')), str(x.get('punto', '')).strip().rstrip('/')
+        if ide not in {y['id'] for y in vacios}:
+            raise Error('Un disco elegido para formatear ya no está vacío o no está. Recarga la página.')
+        formatear.append('%s:%s' % (ide, punto)); puntos.add(punto)
+    if (montar or formatear) and contenedor:
+        raise Error('En un contenedor LXC los discos se montan desde el host de Proxmox.')
+    if len(puntos) != len(montar) + len(formatear):
+        raise Error('Cada disco tiene que montarse en una carpeta distinta.')
+    for pt in puntos:
+        if not ruta_ok(pt) or pt in ('/mnt', '/media', '/home', '/srv') or os.path.ismount(pt):
+            raise Error('No se puede montar un disco en %s: elige una carpeta nueva, p. ej. /mnt/ssd-monero.' % pt)
+        if any(o != pt and (o.startswith(pt + '/') or pt.startswith(o + '/')) for o in puntos):
+            raise Error('Los puntos de montaje no pueden ir uno dentro de otro.')
+    c['DISCOS'], c['FORMATEAR'], c['DATA_DISCO_UUID'] = ','.join(montar), ','.join(formatear), ''
+
+    r = comprobar(bases, '')
+    for k, nombre in (('bitcoin', 'BITCOIN_DIR'), ('electrs', 'ELECTRS_DIR'), ('monero', 'MONERO_DIR')):
+        dk = r['cadenas'][k]['dir']
+        c[nombre] = '' if dk == os.path.join(c['DATA_DIR'], ESTANDAR[k]) else dk
+    dirs = [x['dir'] for x in r['cadenas'].values()]
+    if len(set(dirs)) != len(dirs) or any(a != b and a.startswith(b + '/') for a in dirs for b in dirs):
+        raise Error('Bitcoin, electrs y Monero necesitan cada uno su propia carpeta (una no puede ir dentro de otra).')
 
     modo = d.get('bloques_modo', 'datos')
     c['BITCOIN_BLOCKSDIR'] = ''
@@ -366,8 +434,8 @@ def validar(d, contenedor):
         b = str(d.get('BITCOIN_BLOCKSDIR', '')).strip().rstrip('/')
         if not ruta_ok(b):
             raise Error('La carpeta de los bloques tiene que ser una ruta absoluta sin espacios.')
-        if b == data or b.startswith(data + '/Bitcoin'):
-            raise Error('Si los bloques van en la carpeta de datos, elige «En la carpeta de datos».')
+        if any(b == x or b.startswith(x + '/') or x.startswith(b + '/') for x in dirs):
+            raise Error('La carpeta de los bloques tiene que ser otra, fuera de las carpetas de las cadenas.')
         c['BITCOIN_BLOCKSDIR'] = b
     elif modo == 'nas':
         if contenedor:
@@ -384,8 +452,8 @@ def validar(d, contenedor):
         if tipo == 'smb' and not re.match(r'^[A-Za-z0-9._$-]+(/[A-Za-z0-9._-]+)*$', rec):
             raise Error('La carpeta compartida SMB tiene que ser un nombre sin espacios (p. ej. bitcoin o datos/bitcoin).')
         punto = str(d.get('NAS_PUNTO', '')).strip().rstrip('/') or '/mnt/nas-nodo'
-        if not ruta_ok(punto) or punto == data or punto.startswith(data + '/') or data.startswith(punto + '/'):
-            raise Error('El punto de montaje del NAS tiene que ser una ruta propia, fuera de la carpeta de datos.')
+        if not ruta_ok(punto) or punto in puntos or any(punto == x or x.startswith(punto + '/') or punto.startswith(x + '/') for x in dirs):
+            raise Error('El punto de montaje del NAS tiene que ser una ruta propia, fuera de las carpetas de las cadenas.')
         sub = str(d.get('NAS_CARPETA', '')).strip().strip('/') or 'bitcoin-bloques'
         if not re.match(r'^[A-Za-z0-9._-]+$', sub):
             raise Error('La subcarpeta de los bloques en el NAS tiene que ser un nombre sin espacios ni barras.')
@@ -623,11 +691,12 @@ def crear_manejador(cfg):
                 if not isinstance(d, dict):
                     raise Error('petición no válida')
                 if self.path == '/api/comprobar':
-                    ruta = str(d.get('ruta', '')).strip().rstrip('/')
+                    bases = d.get('bases') or {}
+                    bases = {k: str(bases.get(k, '')).strip().rstrip('/') for k in ESTANDAR}
                     bloques = str(d.get('bloques', '')).strip().rstrip('/')
-                    if not ruta_ok(ruta) or (bloques and not ruta_ok(bloques)):
-                        raise Error('Pon una ruta absoluta sin espacios.')
-                    return self.enviar(200, comprobar_ruta(ruta, bloques))
+                    if not all(ruta_ok(v) for v in bases.values()) or (bloques and not ruta_ok(bloques)):
+                        raise Error('Pon rutas absolutas sin espacios.')
+                    return self.enviar(200, comprobar(bases, bloques))
                 if self.path == '/api/nas':
                     serv = str(d.get('servidor', '')).strip()
                     if d.get('tipo') not in ('nfs', 'smb') or not host_ok(serv):
@@ -682,7 +751,7 @@ def crear_manejador(cfg):
 
 def estado(cfg):
     vals = leer_conf(cfg['ejemplo'], cfg['conf'])
-    montados, sin_montar = discos()
+    montados, sin_montar, vacios = discos()
     unidades = os.path.join(HOME, '.config', 'systemd', 'user')
     return {
         'valores': {k: v for k, v in vals.items() if not k.endswith(('_SHA256', '_COMMIT', '_VERSION', '_SRC'))},
@@ -696,6 +765,7 @@ def estado(cfg):
         'nucleos': os.cpu_count(),
         'montados': montados,
         'sin_montar': [] if cfg['contenedor'] else sin_montar,
+        'vacios': [] if cfg['contenedor'] else vacios,
         'admin': os.path.exists(ADMIN_HASH),
         'nas_clave': bool(leer_conf(SECRETOS).get('NAS_SMB_PASS')),
         'seguir': bool(cfg['seguir']),

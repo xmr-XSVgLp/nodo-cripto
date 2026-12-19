@@ -1,34 +1,48 @@
 #!/usr/bin/env bash
-# nodo-cripto: crea en Proxmox un contenedor LXC (Debian 13, sin privilegios) listo para ./install.sh,
-# con el disco de las cadenas montado en /mnt/Blockchain.
+# nodo-cripto: crea en Proxmox un contenedor LXC (Debian 13, sin privilegios) listo para ./install.sh.
 #
-# Se ejecuta como root EN EL HOST de Proxmox. El disco de las cadenas tiene que estar ya montado
-# en el host (p. ej. en /mnt/nodo-datos, en /etc/fstab). Si trae cadenas de otro nodo, se reutilizan.
-# Opcional: --bloques con una carpeta del host (otro disco o un NAS montado en el host por NFS/SMB)
-# para los bloques de Bitcoin; dentro queda en /mnt/bloques-bitcoin.
+# Se ejecuta como root EN EL HOST de Proxmox. Las cadenas pueden ir:
+#   --datos RUTA            en un disco ya montado en el host (dentro: /mnt/Blockchain)
+#   --disco RUTA[:DENTRO]   en más discos del host, uno por cadena si quieres (se puede repetir)
+#   --volumen ALM:GB[:DENTRO]  en volúmenes NUEVOS que crea Proxmox en un almacenamiento (se puede repetir)
+#   --raiz GB               o en el propio disco del contenedor, si le das espacio de sobra
+#   --bloques RUTA          los bloques de Bitcoin en otro disco o un NAS montado en el host
+# Si un disco trae cadenas de otro nodo, se reutilizan. Luego, en el asistente de ./install.sh,
+# se elige qué cadena va en cada carpeta.
 #
 # Uso:
 #   ./crear-lxc.sh --datos /mnt/nodo-datos [opciones]
+#   ./crear-lxc.sh --disco /mnt/ssd1 --disco /mnt/ssd2:/mnt/ssd-monero
+#   ./crear-lxc.sh --volumen local-lvm:1000:/mnt/cadenas
 #   ./crear-lxc.sh --ayuda
 #
 # El usuario del nodo (uid 1000 por defecto) es el MISMO uid dentro y fuera del contenedor
 # (lxc.idmap), así los archivos del disco valen igual en este LXC, en una VM o en otro PC.
 set -Eeuo pipefail
 
-ID="" NOMBRE=nodo-cripto DATOS="" BLOQUES="" ALMACEN=local-lvm PLANTILLAS=local DISCO=64 RAM=16384 SWAP=2048
+ID="" NOMBRE=nodo-cripto DATOS="" BLOQUES="" ALMACEN=local-lvm PLANTILLAS=local RAIZ=64 RAM=16384 SWAP=2048
+DISCOS_H=() VOLUMENES=() VOL_DENTRO=()
 NUCLEOS=4 PUENTE=vmbr0 IP=dhcp GW="" MAC="" VLAN="" USUARIO=nodo UIDN=1000 REPO_URL="" CHOWN=0 SIMULAR=0
 
 ayuda() {
   cat <<'EOF'
-Uso: ./crear-lxc.sh --datos RUTA [opciones]
+Uso: ./crear-lxc.sh [--datos RUTA] [--disco RUTA[:DENTRO]]… [--volumen ALM:GB[:DENTRO]]… [opciones]
 
-  --datos RUTA       carpeta del HOST donde está montado el disco de las cadenas (obligatorio)
+Dónde van las cadenas (se pueden combinar; luego el asistente de ./install.sh elige cuál va en cada sitio):
+  --datos RUTA       carpeta del HOST con el disco de las cadenas montado; dentro: /mnt/Blockchain
+  --disco RUTA[:DENTRO]  otra carpeta/disco del HOST (p. ej. un SSD para Monero); dentro: DENTRO o
+                     /mnt/<nombre>. Se puede repetir.
+  --volumen ALM:GB[:DENTRO]  volumen NUEVO de GB gigas en el almacenamiento ALM (p. ej. local-lvm:1000);
+                     dentro: DENTRO o /mnt/cadenasN. Se puede repetir.
+  --raiz GB          tamaño del disco del sistema del contenedor (64). Sin ninguna de las anteriores,
+                     las cadenas van aquí: ponle ~1500.
   --bloques RUTA     carpeta del HOST para los bloques de Bitcoin (otro disco o un NAS montado en el
-                     host); dentro del contenedor queda en /mnt/bloques-bitcoin
+                     host); dentro: /mnt/bloques-bitcoin
+
+Contenedor:
   --id N             número del contenedor (por defecto, el siguiente libre)
   --nombre NOMBRE    nombre del contenedor (nodo-cripto)
   --almacen ALM      almacenamiento del disco del sistema (local-lvm)
-  --disco GB         tamaño del disco del sistema (64)
   --ram MB           memoria (16384)       --swap MB   swap (2048)
   --nucleos N        núcleos (4)
   --puente vmbrX     puente de red (vmbr0) --vlan N    etiqueta VLAN (ninguna)
@@ -64,7 +78,9 @@ while (( $# )); do
     --nombre) NOMBRE="$2"; shift ;;
     --almacen) ALMACEN="$2"; shift ;;
     --plantillas) PLANTILLAS="$2"; shift ;;
-    --disco) DISCO="$2"; shift ;;
+    --disco) DISCOS_H+=("${2%/}"); shift ;;
+    --volumen) VOLUMENES+=("$2"); shift ;;
+    --raiz) RAIZ="$2"; shift ;;
     --ram) RAM="$2"; shift ;;
     --swap) SWAP="$2"; shift ;;
     --nucleos) NUCLEOS="$2"; shift ;;
@@ -86,12 +102,11 @@ done
 
 # --- Comprobaciones ----------------------------------------------------------------------------
 titulo "Comprobaciones"
-[[ -n "$DATOS" ]] || { ayuda >&2; fallo "Falta --datos (la carpeta del host donde está montado el disco de las cadenas)."; }
 if (( ! SIMULAR )); then
   [[ $EUID -eq 0 ]] || fallo "Ejecútalo como root en el host de Proxmox."
   command -v pct >/dev/null || fallo "No encuentro 'pct': esto se ejecuta en el host de Proxmox, no dentro de una VM."
 fi
-for v in DISCO RAM SWAP NUCLEOS UIDN; do [[ "${!v}" =~ ^[0-9]+$ ]] || fallo "--${v,,} tiene que ser un número (es «${!v}»)."; done
+for v in RAIZ RAM SWAP NUCLEOS UIDN; do [[ "${!v}" =~ ^[0-9]+$ ]] || fallo "--${v,,} tiene que ser un número (es «${!v}»)."; done
 (( UIDN >= 1000 && UIDN < 65536 )) || fallo "--uid tiene que estar entre 1000 y 65535."
 [[ "$USUARIO" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || fallo "--usuario «$USUARIO» no es un nombre de usuario válido."
 [[ "$NOMBRE" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,62})$ ]] || fallo "--nombre «$NOMBRE» no vale como nombre de máquina."
@@ -100,21 +115,47 @@ if [[ "$IP" != dhcp ]]; then
   [[ -n "$GW" ]] || fallo "Con IP fija hace falta --gw (la puerta de enlace)."
 fi
 
-[[ -d "$DATOS" ]] || fallo "$DATOS no existe. Monta antes el disco de las cadenas en el host."
-if mountpoint -q "$DATOS"; then ok "$DATOS es un punto de montaje ($(findmnt -no SOURCE,FSTYPE "$DATOS" | tr -s ' '))"
-else aviso "$DATOS no es un punto de montaje: las cadenas irían al disco del host. ¿Seguro que el disco está montado?"; fi
+# Montajes: carpetas del host (mp) y volúmenes nuevos de Proxmox
+MP=()        # argumentos --mpN para pct create
+HOST_DIRS=() # carpetas del host que se montan (para revisar dueños)
+DENTRO_USADO=()
+anadir_host() { # ruta_host ruta_dentro
+  local h="$1" d="$2"
+  [[ "$h" == /* && "$d" == /* && "$h$d" != *[[:space:],]* ]] || fallo "Rutas no válidas: «$h» → «$d» (absolutas, sin espacios ni comas)."
+  [[ -d "$h" ]] || fallo "$h no existe en el host. Monta antes ahí el disco."
+  if mountpoint -q "$h"; then ok "$h ($(findmnt -no SOURCE,FSTYPE "$h" | tr -s ' ')) → $d"
+  else aviso "$h no es un punto de montaje: lo que vaya ahí estará en el disco del host. ¿Está montado el disco?"; fi
+  for u in "${DENTRO_USADO[@]}"; do [[ "$u" != "$d" ]] || fallo "Dos discos irían a la misma carpeta $d del contenedor."; done
+  DENTRO_USADO+=("$d"); HOST_DIRS+=("$h")
+  MP+=("--mp${#DENTRO_USADO[@]}" "$h,mp=$d")
+}
+[[ -n "$DATOS" ]] && anadir_host "$DATOS" /mnt/Blockchain
+for e in "${DISCOS_H[@]}"; do
+  if [[ "$e" == *:* ]]; then anadir_host "${e%%:*}" "${e#*:}"; else anadir_host "$e" "/mnt/$(basename "$e")"; fi
+done
+[[ -n "$BLOQUES" ]] && anadir_host "$BLOQUES" /mnt/bloques-bitcoin
+nv=0
+for e in "${VOLUMENES[@]}"; do
+  IFS=: read -r alm gb den <<< "$e"
+  nv=$((nv + 1)); den="${den:-/mnt/cadenas$nv}"
+  [[ -n "$alm" && "$gb" =~ ^[0-9]+$ && "$den" == /* ]] || fallo "--volumen tiene que ser ALMACÉN:GB[:/ruta] (p. ej. local-lvm:1000:/mnt/monero), no «$e»."
+  for u in "${DENTRO_USADO[@]}"; do [[ "$u" != "$den" ]] || fallo "Dos discos irían a la misma carpeta $den del contenedor."; done
+  DENTRO_USADO+=("$den"); VOL_DENTRO+=("$den")
+  MP+=("--mp${#DENTRO_USADO[@]}" "$alm:$gb,mp=$den,backup=0")
+  ok "volumen nuevo de $gb GB en $alm → $den (las copias de seguridad de Proxmox no lo incluyen)"
+done
+# mp0 es el primero: renumerar desde 0
+for ((i = 0; i < ${#MP[@]}; i += 2)); do MP[i]="--mp$((i / 2))"; done
+if (( ${#DENTRO_USADO[@]} == 0 )); then
+  aviso "sin --datos, --disco ni --volumen: las cadenas irán en el disco del sistema del contenedor (${RAIZ} GB)"
+  (( RAIZ >= 1200 )) || aviso "con --raiz $RAIZ no caben (Bitcoin + electrs + Monero ocupan ~1,1 TB): usa --raiz 1500 o un disco aparte"
+fi
 
 if [[ -n "$BLOQUES" ]]; then
-  [[ -d "$BLOQUES" ]] || fallo "$BLOQUES no existe. Monta antes en el host el disco o el NAS de los bloques."
-  [[ "$BLOQUES" != "$DATOS" && "$BLOQUES" != "$DATOS"/* ]] || fallo "--bloques tiene que ser otra carpeta, no una dentro de --datos."
-  if mountpoint -q "$BLOQUES" || mountpoint -q "$(dirname "$BLOQUES")"; then
-    fs="$(findmnt -no FSTYPE -T "$BLOQUES")"
-    ok "$BLOQUES montado ($fs)"
-    case "$fs" in nfs*) info "NFS: el NAS tiene que dejar escribir al uid $UIDN (o mapear a él con all_squash/anonuid)" ;;
-                  cifs|smb*) info "SMB: monta el recurso en el host con uid=$UIDN,gid=$UIDN para que el contenedor pueda escribir" ;; esac
-  else
-    aviso "$BLOQUES no es un punto de montaje: ¿está montado el disco o el NAS?"
-  fi
+  case "$(findmnt -no FSTYPE -T "$BLOQUES")" in
+    nfs*) info "NFS: el NAS tiene que dejar escribir al uid $UIDN (o mapear a él con all_squash/anonuid)" ;;
+    cifs|smb*) info "SMB: monta el recurso en el host con uid=$UIDN,gid=$UIDN para que el contenedor pueda escribir" ;;
+  esac
 fi
 
 if [[ -z "$ID" ]]; then
@@ -124,34 +165,36 @@ fi
 if (( ! SIMULAR )) && { pct status "$ID" >/dev/null 2>&1 || qm status "$ID" >/dev/null 2>&1 || [[ -e "/etc/pve/nodes/"*"/lxc/$ID.conf" ]]; }; then
   fallo "Ya existe una VM o contenedor con el número $ID. Usa --id con otro."
 fi
-ok "contenedor $ID «$NOMBRE»: ${NUCLEOS} núcleos, ${RAM} MB de RAM, disco de ${DISCO} GB en $ALMACEN"
+ok "contenedor $ID «$NOMBRE»: ${NUCLEOS} núcleos, ${RAM} MB de RAM, disco del sistema de ${RAIZ} GB en $ALMACEN"
 
-# Cadenas que ya hay en el disco: tienen que ser del uid del usuario
+# Cadenas que ya hay en los discos del host: tienen que ser del uid del usuario
 hay=() ajenas=()
-rutas=("$DATOS/Bitcoin" "$DATOS/electrs-db" "$DATOS/Monero")
-[[ -n "$BLOQUES" ]] && rutas+=("$BLOQUES")
-for d in "${rutas[@]}"; do
-  [[ -e "$d" ]] || continue
-  [[ "$d" == "$BLOQUES" ]] && [[ ! -e "$d/blocks" ]] && continue
-  hay+=("${d##*/}")
-  u="$(stat -c %u "$d")"
-  [[ "$u" == "$UIDN" ]] || ajenas+=("$d (uid $u)")
+for h in "${HOST_DIRS[@]}"; do
+  for d in "$h" "$h"/*; do
+    [[ -d "$d/chainstate" ]] && hay+=("Bitcoin en $d")
+    [[ -s "$d/lmdb/data.mdb" ]] && hay+=("Monero en $d")
+    [[ -d "$d/blocks" && ! -d "$d/chainstate" ]] && hay+=("bloques en $d")
+    [[ "${d##*/}" == electrs-db && -n "$(ls -A "$d" 2>/dev/null)" ]] && hay+=("electrs en $d")
+  done
+  a="$(find "$h" -mindepth 1 -maxdepth 2 ! -user "$UIDN" ! -path "$h/lost+found*" -print -quit 2>/dev/null || true)"
+  [[ -n "$a" ]] && ajenas+=("$h")
 done
-if (( ${#hay[@]} )); then ok "cadenas encontradas en el disco, se reutilizan: ${hay[*]}"
-else info "el disco no tiene cadenas: se sincronizarán desde cero"; fi
+if (( ${#hay[@]} )); then ok "cadenas encontradas, se reutilizan: ${hay[*]}"
+elif (( ${#HOST_DIRS[@]} )); then info "los discos no tienen cadenas: se sincronizarán desde cero"; fi
 if (( ${#ajenas[@]} )); then
   if (( CHOWN )); then
-    info "cambiando el dueño de las cadenas a $UIDN:$UIDN (con muchos archivos tarda unos minutos)…"
-    for d in "${rutas[@]}"; do [[ -e "$d" ]] && x chown -R "$UIDN:$UIDN" "$d"; done
+    for h in "${ajenas[@]}"; do
+      info "cambiando el dueño de $h a $UIDN:$UIDN (con muchos archivos tarda unos minutos)…"
+      x chown -R "$UIDN:$UIDN" "$h" || aviso "no se pudo cambiar todo en $h (en un NAS, dale permiso al uid $UIDN desde el NAS)"
+    done
     ok "cadenas con dueño $UIDN"
   else
-    fallo "Estas carpetas no son del uid $UIDN: ${ajenas[*]}. Vuelve a ejecutar con --chown para cambiarlas (o usa --uid con el suyo)."
+    fallo "Hay archivos que no son del uid $UIDN en: ${ajenas[*]}. Vuelve a ejecutar con --chown para cambiarlos (o usa --uid con el suyo)."
   fi
 fi
-[[ "$(stat -c %u "$DATOS")" == "$UIDN" ]] || x chown "$UIDN:$UIDN" "$DATOS"
-if [[ -n "$BLOQUES" && "$(stat -c %u "$BLOQUES")" != "$UIDN" ]]; then
-  x chown "$UIDN:$UIDN" "$BLOQUES" || aviso "no se pudo cambiar el dueño de $BLOQUES (en un NAS, dale permiso al uid $UIDN desde el NAS)"
-fi
+for h in "${HOST_DIRS[@]}"; do
+  [[ "$(stat -c %u "$h")" == "$UIDN" ]] || x chown "$UIDN:$UIDN" "$h" || aviso "no se pudo cambiar el dueño de $h"
+done
 
 if [[ -z "$REPO_URL" ]]; then
   r="$(git -C "$(dirname "$(readlink -f "$0")")" remote get-url origin 2>/dev/null || true)"
@@ -179,10 +222,9 @@ red="name=eth0,bridge=$PUENTE,ip=$IP"
 [[ -n "$VLAN" ]] && red+=",tag=$VLAN"
 x pct create "$ID" "$PLANTILLAS:vztmpl/$PLANTILLA" \
   --hostname "$NOMBRE" --ostype debian --unprivileged 1 --features nesting=1 \
-  --cores "$NUCLEOS" --memory "$RAM" --swap "$SWAP" --rootfs "$ALMACEN:$DISCO" \
-  --net0 "$red" --onboot 1 --timezone host \
-  --mp0 "$DATOS,mp=/mnt/Blockchain" ${BLOQUES:+--mp1 "$BLOQUES,mp=/mnt/bloques-bitcoin"}
-ok "contenedor creado, con $DATOS montado en /mnt/Blockchain${BLOQUES:+ y $BLOQUES en /mnt/bloques-bitcoin}"
+  --cores "$NUCLEOS" --memory "$RAM" --swap "$SWAP" --rootfs "$ALMACEN:$RAIZ" \
+  --net0 "$red" --onboot 1 --timezone host "${MP[@]}"
+ok "contenedor creado${DENTRO_USADO[*]:+, con los discos en: ${DENTRO_USADO[*]}}"
 
 # El uid del usuario se mapea tal cual: dentro y fuera es el mismo dueño de los archivos
 for f in /etc/subuid /etc/subgid; do
@@ -215,6 +257,8 @@ dentro bash -c 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get -y 
 ok "sistema actualizado; sudo y git instalados"
 dentro bash -c "getent passwd $UIDN >/dev/null && { echo 'el uid $UIDN ya existe en el contenedor' >&2; exit 1; }; groupadd -g $UIDN $USUARIO && useradd -m -u $UIDN -g $UIDN -G sudo -s /bin/bash $USUARIO"
 ok "usuario $USUARIO (uid $UIDN) creado, con sudo"
+for d in "${VOL_DENTRO[@]}"; do dentro chown "$UIDN:$UIDN" "$d"; done
+(( ${#VOL_DENTRO[@]} )) && ok "volúmenes nuevos listos para $USUARIO: ${VOL_DENTRO[*]}"
 if [[ -n "$REPO_URL" ]]; then
   dentro su - "$USUARIO" -c "git clone -q '$REPO_URL' ~/nodo-cripto"
   ok "repositorio clonado en /home/$USUARIO/nodo-cripto"
@@ -239,8 +283,8 @@ cat <<EOF
   Y ejecuta el instalador:
     cd ~/nodo-cripto && ./install.sh
 
-  Primero abre un asistente web (te da la dirección en la terminal) donde eliges /mnt/Blockchain
-  como disco de las cadenas${BLOQUES:+ y /mnt/bloques-bitcoin («Otra carpeta») para los bloques}.
-  Si el disco trae cadenas sincronizadas, se aprovechan.
+  Primero abre un asistente web (te da la dirección en la terminal) donde eliges en qué carpeta
+  va cada cadena (discos del contenedor: ${DENTRO_USADO[*]:-ninguno, todo en su disco del sistema}).
+  ${BLOQUES:+Para los bloques de Bitcoin: «Otra carpeta» → /mnt/bloques-bitcoin. }Si un disco trae cadenas sincronizadas, se aprovechan.
 
 EOF

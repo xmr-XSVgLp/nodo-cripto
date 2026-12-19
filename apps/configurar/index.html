@@ -62,6 +62,11 @@
   .disk .p { font: 13px var(--mono); font-weight: 600; }
   .disk .d { color: var(--muted); font-size: 12px; flex: 1; }
   .disk .f { font: 12px var(--mono); color: var(--muted); white-space: nowrap; }
+  .disk.plan { cursor: default; flex-wrap: wrap; }
+  .disk.plan input[type=text] { max-width: 220px; padding: 4px 8px; }
+  .disk.plan.fmt.on { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, var(--panel2)); }
+  .chain .dir { font: 12px var(--mono); color: var(--muted); }
+  .chain.off { opacity: .45; }
   .tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); }
   .tag.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, transparent); }
   .found { margin-top: 12px; display: grid; gap: 8px; }
@@ -115,20 +120,41 @@
 <main id="form" hidden>
   <p class="note" style="margin:0">Nada se instala ni arranca hasta que pulses <b>Guardar e instalar</b>. Todo esto se guarda en <code>nodo.conf</code> y se puede cambiar después (página de admin del panel o <code>./install.sh configurar</code>).</p>
 
-  <!-- 1. Disco de las cadenas -->
+  <!-- 1. Discos de las cadenas -->
   <section>
-    <h2><span class="n">1</span>Disco de las cadenas</h2>
-    <p class="note">Dónde van Bitcoin (chainstate e índices), electrs y Monero. Mejor un <b>SSD local</b>. Si eliges un disco que ya tiene cadenas sincronizadas de otro nodo, se aprovechan y siguen desde donde estaban.</p>
-    <div class="disks" id="mounted"></div>
-    <div class="grid">
-      <label for="dataDir">Carpeta</label>
-      <div class="row"><input type="text" id="dataDir" placeholder="/mnt/Blockchain" spellcheck="false" style="max-width:320px"><button id="check">Comprobar</button></div>
+    <h2><span class="n">1</span>Discos de las cadenas</h2>
+    <p class="note">Dónde van Bitcoin (chainstate e índices), electrs y Monero: todo en un disco, o cada uno en el suyo (varios SSD externos, el disco del sistema, un disco nuevo…). Mejor <b>SSD locales</b>. Si una carpeta ya tiene una cadena sincronizada de otro nodo, se aprovecha y sigue desde donde estaba.</p>
+    <div class="seg" id="dmode">
+      <input type="radio" name="dmode" id="dmUno" value="uno"><label for="dmUno">Todo en un disco</label>
+      <input type="radio" name="dmode" id="dmVarios" value="varios"><label for="dmVarios">Un disco para cada cadena</label>
     </div>
+    <p class="note" style="margin:14px 0 6px" id="mountedNote">Discos montados: haz clic en uno para usarlo.</p>
+    <div class="disks" id="mounted"></div>
+    <div class="grid" id="gUno">
+      <label for="dataDir">Carpeta</label>
+      <input type="text" id="dataDir" placeholder="/mnt/Blockchain" spellcheck="false" list="puntos">
+      <div class="help">Dentro se crean <code>Bitcoin/</code>, <code>electrs-db/</code> y <code>Monero/</code> (o se usan las que ya haya).</div>
+    </div>
+    <div class="grid" id="gVarios" hidden>
+      <label for="bBitcoin"><span class="tag" style="color:var(--btc)">₿</span> Bitcoin</label>
+      <input type="text" id="bBitcoin" data-c="bitcoin" placeholder="/mnt/ssd-bitcoin" spellcheck="false" list="puntos">
+      <label for="bElectrs"><span class="tag" style="color:var(--info)">e</span> electrs</label>
+      <input type="text" id="bElectrs" data-c="electrs" placeholder="/mnt/ssd-bitcoin" spellcheck="false" list="puntos">
+      <label for="bMonero"><span class="tag" style="color:var(--xmr)">ɱ</span> Monero</label>
+      <input type="text" id="bMonero" data-c="monero" placeholder="/mnt/ssd-monero" spellcheck="false" list="puntos">
+      <div class="help">La carpeta (o el disco) de cada una. Haz clic en un campo y luego en un disco de la lista. Los bloques de Bitcoin se eligen en el punto 2.</div>
+    </div>
+    <datalist id="puntos"></datalist>
+    <div class="row" style="margin-top:10px"><button id="check">Comprobar</button></div>
     <div id="unmountedBox" hidden>
-      <p class="note" style="margin:14px 0 6px">Discos conectados <b>sin montar</b>: elige uno para montarlo en esa carpeta al instalar (se añade a <code>/etc/fstab</code>; no se formatea).</p>
+      <p class="note" style="margin:16px 0 6px">Discos <b>formateados sin montar</b>: márcalos para montarlos al instalar (van a <code>/etc/fstab</code>; no se formatean, si tienen cadenas se aprovechan).</p>
       <div class="disks" id="unmounted"></div>
     </div>
-    <div id="lxcNote" class="note" hidden style="margin-top:12px">Esto es un contenedor LXC: los discos se montan desde el host de Proxmox (<code>proxmox/crear-lxc.sh</code> lo deja en <code>/mnt/Blockchain</code>).</div>
+    <div id="emptyBox" hidden>
+      <p class="note" style="margin:16px 0 6px">Discos <b>vacíos</b> (sin particiones ni formato, p. ej. uno nuevo añadido en Proxmox): márcalos para <b>formatearlos en ext4</b> y montarlos al instalar.</p>
+      <div class="disks" id="empty"></div>
+    </div>
+    <div id="lxcNote" class="note" hidden style="margin-top:12px">Esto es un contenedor LXC: los discos se montan desde el host de Proxmox (<code>proxmox/crear-lxc.sh --datos</code>, <code>--disco</code> o <code>--volumen</code>).</div>
     <div id="checkOut"></div>
   </section>
 
@@ -299,7 +325,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const radio = (name) => document.querySelector(`input[name="${name}"]:checked`)?.value;
 const setRadio = (name, v) => { const el = document.querySelector(`input[name="${name}"][value="${CSS.escape(String(v))}"]`); if (el) el.checked = true; };
-let ST = null, chosenUuid = '', lastCheck = null;
+let ST = null, lastCheck = null;
 
 async function api(path, body) {
   const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Nodo-Config': '1' }, body: JSON.stringify(body) });
@@ -338,80 +364,128 @@ function syncComps() {
   $('secBlocks').hidden = !$('INSTALL_BITCOIN').checked;
 }
 
+const CHAINS = [['bitcoin', 'Bitcoin', 'var(--btc)', '₿', 'INSTALL_BITCOIN'], ['electrs', 'electrs', 'var(--info)', 'e', 'INSTALL_ELECTRS'], ['monero', 'Monero', 'var(--xmr)', 'ɱ', 'INSTALL_MONERO']];
+const BASE_ID = { bitcoin: 'bBitcoin', electrs: 'bElectrs', monero: 'bMonero' };
+const plan = { montar: {}, formatear: {} };   // uuid -> punto, id -> punto
+let focusField = 'bBitcoin';
+
 function diskRow(d, on, extra) {
   const size = d.tamano_gb ? `${d.tamano_gb} GB` : '';
   const free = d.libre_gb != null ? `${d.libre_gb} GB libres` : '';
-  const desc = [d.modelo, d.etiqueta && `«${d.etiqueta}»`, d.dispositivo, d.fs, size].filter(Boolean).join(' · ');
+  const desc = [d.sistema ? 'disco del sistema' : '', d.modelo, d.etiqueta && `«${d.etiqueta}»`, d.dispositivo, d.fs, size].filter(Boolean).join(' · ');
   return `<div class="disk ${on ? 'on' : ''}" ${extra}><span class="p">${esc(d.punto || 'sin montar')}</span><span class="d">${esc(desc)}</span><span class="f">${esc(free)}</span></div>`;
 }
 
-function renderDisks() {
-  const cur = $('dataDir').value.trim().replace(/\/+$/, '');
-  const m = ST.montados.filter((d) => d.punto !== '/' || true);
-  $('mounted').innerHTML = m.map((d) => diskRow(d, !chosenUuid && d.punto === cur, `data-p="${esc(d.punto)}"`)).join('')
-    || '<p class="note">No veo discos montados aparte del sistema.</p>';
-  $('unmountedBox').hidden = !ST.sin_montar.length;
-  $('unmounted').innerHTML = ST.sin_montar.map((d) => diskRow(d, chosenUuid === d.uuid, `data-u="${esc(d.uuid)}"`)).join('');
+function planRow(d, kind, key, punto) {
+  const on = punto !== undefined;
+  const size = d.tamano_gb ? `${d.tamano_gb} GB` : '';
+  const desc = [d.modelo, d.etiqueta && `«${d.etiqueta}»`, d.dispositivo, d.fs, size].filter(Boolean).join(' · ');
+  const what = kind === 'formatear' ? 'Formatear (ext4) y montar en' : 'Montar en';
+  return `<div class="disk plan ${kind === 'formatear' ? 'fmt' : ''} ${on ? 'on' : ''}">
+    <label class="row" style="gap:8px;flex:1;min-width:260px"><input type="checkbox" data-k="${kind}" data-key="${esc(key)}" ${on ? 'checked' : ''}><span class="d" style="color:var(--text)">${esc(desc)}</span></label>
+    <span class="row" style="gap:6px"><span class="d">${what}</span><input type="text" data-p="${kind}" data-key="${esc(key)}" value="${esc(on ? punto : '')}" ${on ? '' : 'disabled'} spellcheck="false"></span>
+  </div>`;
 }
 
+const bases = () => radio('dmode') === 'varios'
+  ? Object.fromEntries(CHAINS.map(([k]) => [k, $(BASE_ID[k]).value.trim().replace(/\/+$/, '') || $('dataDir').value.trim().replace(/\/+$/, '')]))
+  : Object.fromEntries(CHAINS.map(([k]) => [k, $('dataDir').value.trim().replace(/\/+$/, '')]));
+const planned = () => [...Object.values(plan.montar), ...Object.values(plan.formatear)].filter(Boolean);
+
+function renderDisks() {
+  const used = new Set(Object.values(bases()));
+  $('mounted').innerHTML = ST.montados.map((d) => diskRow(d, used.has(d.punto), `data-p="${esc(d.punto)}"`)).join('')
+    || '<p class="note">No veo discos montados.</p>';
+  $('unmountedBox').hidden = !ST.sin_montar.length;
+  $('unmounted').innerHTML = ST.sin_montar.map((d) => planRow(d, 'montar', d.uuid, plan.montar[d.uuid])).join('');
+  $('emptyBox').hidden = !ST.vacios.length;
+  $('empty').innerHTML = ST.vacios.map((d) => planRow(d, 'formatear', d.id, plan.formatear[d.id])).join('');
+  $('puntos').innerHTML = [...ST.montados.map((d) => d.punto), ...planned()].map((x) => `<option value="${esc(x)}">`).join('');
+}
+
+function syncDmode() {
+  const v = radio('dmode') === 'varios';
+  $('gUno').hidden = v; $('gVarios').hidden = !v;
+  if (v) for (const [k] of CHAINS) if (!$(BASE_ID[k]).value) $(BASE_ID[k]).value = $('dataDir').value;
+  $('mountedNote').textContent = v ? 'Discos montados: haz clic en un campo (Bitcoin, electrs o Monero) y luego en un disco.' : 'Discos montados: haz clic en uno para usarlo.';
+}
+$('dmode').addEventListener('change', () => { syncDmode(); renderDisks(); check(); });
+for (const id of Object.values(BASE_ID)) {
+  $(id).addEventListener('focus', () => { focusField = id; });
+  $(id).addEventListener('change', () => { renderDisks(); check(); });
+}
 $('mounted').addEventListener('click', (e) => {
   const el = e.target.closest('[data-p]'); if (!el) return;
-  chosenUuid = ''; $('dataDir').value = el.dataset.p; renderDisks(); check();
+  if (radio('dmode') === 'varios') $(focusField).value = el.dataset.p; else $('dataDir').value = el.dataset.p;
+  renderDisks(); check();
 });
-$('unmounted').addEventListener('click', (e) => {
-  const el = e.target.closest('[data-u]'); if (!el) return;
-  chosenUuid = chosenUuid === el.dataset.u ? '' : el.dataset.u;
-  if (chosenUuid && (!$('dataDir').value.trim() || ST.montados.some((d) => d.punto === $('dataDir').value.trim()))) $('dataDir').value = '/mnt/Blockchain';
-  renderDisks();
-  $('checkOut').innerHTML = chosenUuid
-    ? `<p class="msg warn">Se montará al instalar en <code>${esc($('dataDir').value)}</code>. Si ese disco ya tiene cadenas, se aprovechan (se comprueba al montarlo).</p>` : '';
-  lastCheck = null; syncNewId();
-});
-$('dataDir').addEventListener('change', () => { chosenUuid = ''; renderDisks(); check(); });
-$('check').onclick = () => { chosenUuid = ''; renderDisks(); check(); };
+let nPlan = 0;
+for (const box of ['unmounted', 'empty']) {
+  $(box).addEventListener('change', (e) => {
+    const t = e.target, kind = t.dataset.k || t.dataset.p, key = t.dataset.key;
+    if (!kind) return;
+    if (t.type === 'checkbox') {
+      if (t.checked) {
+        const d = (kind === 'montar' ? ST.sin_montar.find((x) => x.uuid === key) : ST.vacios.find((x) => x.id === key)) || {};
+        const label = (d.etiqueta || '').toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
+        let def = `/mnt/${label || 'cadenas' + (++nPlan)}`;
+        while (planned().includes(def) || ST.montados.some((m) => m.punto === def)) def = `/mnt/cadenas${++nPlan}`;
+        plan[kind][key] = def;
+      } else delete plan[kind][key];
+    } else plan[kind][key] = t.value.trim().replace(/\/+$/, '');
+    renderDisks();
+  });
+}
+$('dataDir').addEventListener('change', () => { renderDisks(); check(); });
+$('check').onclick = () => { renderDisks(); check(); };
 
-function chainRows(r) {
-  const c = r.cadenas, out = [];
-  if (c.bitcoin) {
-    const b = c.bitcoin;
-    const blk = b.bloques_archivos ? `${b.bloques_archivos} archivos de bloques (~${Math.round(b.bloques_archivos * 0.134)} GB)${b.bloques_dir ? ' en ' + b.bloques_dir : ''}` : 'bloques no encontrados';
-    out.push(`<div class="chain"><span class="logo" style="background:var(--btc)">₿</span><div><b>Bitcoin</b> <span class="tag ok">se aprovecha</span>
-      <div class="d">chainstate ${b.chainstate_gb} GB · ${esc(blk)}${b.txindex ? ' · con txindex' : ''} · última escritura ${esc(b.actualizado)}</div></div></div>`);
-  }
-  if (c.electrs) out.push(`<div class="chain"><span class="logo" style="background:var(--info)">e</span><div><b>electrs</b> <span class="tag ok">se aprovecha</span><div class="d">${c.electrs.gb} GB · ${esc(c.electrs.actualizado)}</div></div></div>`);
-  if (c.monero) {
-    const p = c.monero.podada === null ? 'poda desconocida' : c.monero.podada ? 'podada' : 'completa';
-    out.push(`<div class="chain"><span class="logo" style="background:var(--xmr)">ɱ</span><div><b>Monero</b> <span class="tag ok">se aprovecha</span><div class="d">${c.monero.gb} GB · ${p} · ${esc(c.monero.actualizado)}</div></div></div>`);
-  }
-  return out.join('');
+function chainCard([k, name, color, sym, comp], x) {
+  const off = !$(comp).checked || $(comp).disabled;
+  let det = '';
+  if (x.hay && k === 'bitcoin') {
+    const blk = x.bloques_archivos ? `${x.bloques_archivos} archivos de bloques (~${Math.round(x.bloques_archivos * 0.134)} GB)${x.bloques_dir ? ' en ' + x.bloques_dir : ''}` : 'bloques no encontrados';
+    det = `chainstate ${x.chainstate_gb} GB · ${blk}${x.txindex ? ' · con txindex' : ''} · última escritura ${x.actualizado}`;
+  } else if (x.hay && k === 'electrs') det = `${x.gb} GB · ${x.actualizado}`;
+  else if (x.hay) det = `${x.gb} GB · ${x.podada === null ? 'poda desconocida' : x.podada ? 'podada' : 'completa'} · ${x.actualizado}`;
+  else det = planned().some((pt) => x.dir.startsWith(pt + '/') || x.dir === pt) ? 'en un disco que se monta al instalar: si tiene la cadena, se aprovecha' : 'empieza desde cero';
+  const tag = off ? '<span class="tag">no se instala</span>' : x.hay ? '<span class="tag ok">se aprovecha</span>' : '<span class="tag">nueva</span>';
+  return `<div class="chain ${off ? 'off' : ''}"><span class="logo" style="background:${color}">${sym}</span><div><b>${name}</b> ${tag}
+    <div class="dir">${esc(x.dir)}</div><div class="d">${esc(det)}</div></div></div>`;
 }
 
 let checkSeq = 0;
 async function check() {
-  const ruta = $('dataDir').value.trim();
-  if (!ruta) return;
+  const b = bases();
+  if (Object.values(b).some((x) => !x)) return;
   const seq = ++checkSeq;
   $('checkOut').innerHTML = '<p class="msg">Comprobando…</p>';
   try {
-    const r = await api('/api/comprobar', { ruta, bloques: radio('bmode') === 'carpeta' ? $('blocksDir').value.trim() : '' });
+    const r = await api('/api/comprobar', { bases: b, bloques: radio('bmode') === 'carpeta' ? $('blocksDir').value.trim() : '' });
     if (seq !== checkSeq) return;   // ya hay otra comprobación más nueva
     lastCheck = r;
-    const info = r.existe ? `${r.montaje ? 'Punto de montaje' : 'Carpeta'}${r.fs ? ' (' + esc(r.fs) + ')' : ''} · ${r.libre_gb ?? '?'} GB libres` : `${r.libre_gb ?? '?'} GB libres`;
-    const chains = chainRows(r);
-    $('checkOut').innerHTML = `<p class="msg ${r.libre_gb > 1400 || chains ? 'ok' : 'warn'}">${info}${!chains && r.existe ? ' · sin cadenas: se sincronizarán desde cero' : ''}</p>`
-      + (chains ? `<div class="found">${chains}</div>` : '')
-      + (r.libre_gb != null && r.libre_gb < 1400 && !chains ? '<ul class="warns"><li>Bitcoin + electrs + Monero ocupan ~1,1 TB y crecen: con menos de 1,4 TB libres se quedará corto (salvo que los bloques vayan aparte).</li></ul>' : '')
+    const c = r.cadenas;
+    // Espacio: lo que falta por sincronizar en cada disco
+    const need = { bitcoin: radio('bmode') === 'datos' ? 920 : 60, electrs: 80, monero: radio('prune') === '0' ? 280 : 130 };
+    const disks = Object.entries(r.discos).map(([pt, d]) => {
+      const falta = d.para.filter((k) => k !== 'bloques' && c[k] && !c[k].hay && $(CHAINS.find((x) => x[0] === k)[4]).checked).reduce((a, k) => a + need[k], 0);
+      const poco = d.libre_gb != null && falta > d.libre_gb;
+      return `<li style="color:${poco ? 'var(--warn)' : 'var(--muted)'}"><code>${esc(pt)}</code>${d.sistema ? ' (disco del sistema)' : ''}${d.fs ? ' · ' + esc(d.fs) : ''} · ${d.libre_gb ?? '?'} GB libres · ${esc(d.para.join(', '))}${falta ? ` · necesita ~${falta} GB${poco ? ': no cabe' : ''}` : ''}</li>`;
+    }).join('');
+    const sys = Object.values(r.discos).some((d) => d.sistema);
+    $('checkOut').innerHTML = `<div class="found">${CHAINS.map((ch) => chainCard(ch, c[ch[0]])).join('')}</div>`
+      + `<ul class="warns" style="list-style:none;padding:0">${disks}</ul>`
+      + (sys && !ST.contenedor ? '<p class="note" style="margin-top:8px">Alguna cadena va en el <b>disco del sistema</b>. En una VM de Proxmox puedes darle más espacio (Hardware → Disco → <i>Resize</i>) y ampliar luego la partición, o mejor añadir un <b>disco nuevo</b> solo para las cadenas: aparecerá aquí abajo como disco vacío.</p>' : '')
       + (r.avisos.length ? `<ul class="warns">${r.avisos.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : '');
     // Lo que ya existe manda: misma poda, mismo txindex, misma carpeta de bloques
-    const b = r.cadenas.bitcoin, m = r.cadenas.monero;
+    const bt = c.bitcoin.hay ? c.bitcoin : null, m = c.monero.hay ? c.monero : null;
     if (m && m.podada !== null) {
       setRadio('prune', m.podada ? '1' : '0');
       $('pruneH').textContent = `La cadena del disco está ${m.podada ? 'podada' : 'completa'}: hay que mantenerla así (cambiarlo obliga a sincronizar de cero).`;
     }
     $('prY').disabled = $('prN').disabled = !!(m && m.podada !== null);
-    if (b) {
-      $('txi').checked = b.txindex;
-      if (b.blocksdir_conf && radio('bmode') === 'datos') { setRadio('bmode', 'carpeta'); $('blocksDir').value = b.blocksdir_conf; syncBlocks(); }
+    if (bt) {
+      $('txi').checked = bt.txindex;
+      if (bt.blocksdir_conf && radio('bmode') === 'datos') { setRadio('bmode', 'carpeta'); $('blocksDir').value = bt.blocksdir_conf; syncBlocks(); }
     }
     syncNewId();
   } catch (e) {
@@ -423,7 +497,7 @@ async function check() {
 
 function syncNewId() {
   const c = lastCheck?.cadenas || {};
-  $('newIdBox').hidden = !(c.bitcoin?.onion || c.monero?.pares) || ST.instalado;
+  $('newIdBox').hidden = !((c.bitcoin?.hay && c.bitcoin.onion) || (c.monero?.hay && c.monero.pares)) || ST.instalado;
 }
 
 function syncBlocks() {
@@ -453,7 +527,9 @@ $('btNet').addEventListener('change', () => { $('pbc').disabled = true; $('pbc')
 
 function collect() {
   const v = {
-    DATA_DIR: $('dataDir').value.trim(), DATA_DISCO_UUID: chosenUuid,
+    DATA_DIR: $('dataDir').value.trim(), discos_modo: radio('dmode'), bases: bases(),
+    montar: Object.entries(plan.montar).map(([uuid, punto]) => ({ uuid, punto })),
+    formatear: Object.entries(plan.formatear).map(([id, punto]) => ({ id, punto })),
     bloques_modo: $('INSTALL_BITCOIN').checked ? radio('bmode') : 'datos', BITCOIN_BLOCKSDIR: $('blocksDir').value.trim(),
     NAS_TIPO: radio('nastipo'), NAS_SERVIDOR: $('nasHost').value.trim(), NAS_RECURSO: $('nasShare').value.trim(),
     NAS_USUARIO: $('nasUser').value.trim(), NAS_CLAVE: $('nasPass').value, NAS_DOMINIO: $('nasDom').value.trim(),
@@ -474,6 +550,10 @@ $('save').onclick = async () => {
   if ($('ap1').value !== $('ap2').value) { msg.className = 'msg err'; msg.textContent = 'Las dos contraseñas de admin no coinciden.'; return; }
   const v = collect();
   if (!v.DATA_DIR) { msg.className = 'msg err'; msg.textContent = 'Elige la carpeta del disco de las cadenas.'; return; }
+  if (v.formatear.length) {
+    const lst = v.formatear.map((f) => { const d = ST.vacios.find((x) => x.id === f.id) || {}; return `· ${d.dispositivo} (${d.tamano_gb} GB ${d.modelo || ''}) → ${f.punto}`; }).join('\n');
+    if (!confirm(`Se van a FORMATEAR estos discos (ahora están vacíos; se borra lo que tengan):\n\n${lst}\n\n¿Seguro?`)) return;
+  }
   if (v.XMR_SYNC === 'internet' && !confirm('Monero sincronizará por internet: tu proveedor y los nodos verán tu IP y que usas Monero. ¿Seguir?')) return;
   $('save').disabled = true; msg.textContent = 'Guardando…';
   try {
@@ -607,6 +687,15 @@ $('term').addEventListener('scroll', () => {
   const v = ST.valores;
   $('host').textContent = `${ST.usuario}@${ST.maquina} · ${ST.lan_ip || ''} · ${Math.round(ST.ram_mb / 1024)} GB RAM · ${ST.nucleos} núcleos`;
   $('dataDir').value = v.DATA_DIR || '/mnt/Blockchain';
+  const std = { bitcoin: 'Bitcoin', electrs: 'electrs-db', monero: 'Monero' };
+  const own = { bitcoin: v.BITCOIN_DIR, electrs: v.ELECTRS_DIR, monero: v.MONERO_DIR };
+  for (const [k] of CHAINS) {
+    const d = own[k] || '';
+    $(BASE_ID[k]).value = d ? (d.endsWith('/' + std[k]) ? d.slice(0, -std[k].length - 1) : d) : '';
+  }
+  setRadio('dmode', Object.values(own).some(Boolean) ? 'varios' : 'uno'); syncDmode();
+  for (const e of (v.DISCOS || '').split(',').filter(Boolean)) { const [u, ...pt] = e.split(':'); if (ST.sin_montar.some((x) => x.uuid === u)) plan.montar[u] = pt.join(':'); }
+  for (const e of (v.FORMATEAR || '').split(',').filter(Boolean)) { const i = e.lastIndexOf(':/'); const id = e.slice(0, i); if (ST.vacios.some((x) => x.id === id)) plan.formatear[id] = e.slice(i + 1); }
   $('lxcNote').hidden = !ST.contenedor;
   $('bmNas').disabled = ST.contenedor; $('lxcNasNote').hidden = !ST.contenedor;
   renderDisks();

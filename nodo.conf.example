@@ -10,9 +10,19 @@ DATA_DIR=/mnt/Blockchain
 # Opcional: los bloques de Bitcoin (~850 GB) en otra carpeta, p. ej. un HDD,
 # dejando chainstate e índices (más rápidos en SSD) en DATA_DIR/Bitcoin. Vacío = todo en DATA_DIR.
 BITCOIN_BLOCKSDIR=
-# Opcional: UUID de un disco (ext4/xfs/btrfs, sin montar) que install.sh monta en DATA_DIR y añade a /etc/fstab.
-# No se formatea: si ya tiene cadenas sincronizadas (Bitcoin/, electrs-db/, Monero/), se aprovechan.
-DATA_DISCO_UUID=
+# Opcional: cada cadena en su propia carpeta o disco (varios SSD, el disco del sistema…).
+# Vacío = dentro de DATA_DIR (DATA_DIR/Bitcoin, DATA_DIR/electrs-db, DATA_DIR/Monero).
+# Si la carpeta ya tiene la cadena sincronizada (de otro nodo), se aprovecha.
+BITCOIN_DIR=
+ELECTRS_DIR=
+MONERO_DIR=
+# Opcional: discos formateados (ext4/xfs/btrfs) que install.sh monta y añade a /etc/fstab, sin formatear.
+# Formato: UUID:/punto,UUID:/punto   (UUID: lsblk -o NAME,UUID,FSTYPE,SIZE)
+DISCOS=
+# Opcional: discos VACÍOS (p. ej. uno nuevo añadido en Proxmox) que install.sh formatea en ext4 y monta.
+# Solo si no tienen nada (ni particiones ni formato); si tienen algo, se para sin tocarlos.
+# Formato: /dev/disk/by-id/ID:/punto,…   (ls -l /dev/disk/by-id/)
+FORMATEAR=
 
 # --- NAS para los bloques de Bitcoin (opcional) -------------------------------
 # Solo los bloques (~850 GB) van al NAS; las bases de datos se quedan en DATA_DIR (en un disco de
