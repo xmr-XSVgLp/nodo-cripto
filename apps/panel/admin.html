@@ -162,6 +162,25 @@
   .psw svg { position: absolute; top: 50%; left: 50%; width: 1.25em; height: 1.25em; transform: translate(-50%, -50%); fill: none; stroke: var(--mark); stroke-width: 2.4; stroke-linecap: round;
     filter: drop-shadow(0 .04em 0 rgb(0 0 0 / .35)); transition: filter .5s; }
   .psw[aria-checked="true"] svg { filter: drop-shadow(0 0 .12em rgb(255 255 255 / .9)); }
+  [data-page], [data-sub-page] { display: grid; gap: 18px; align-content: start; }
+  .subtabs { display: flex; gap: 6px; flex-wrap: wrap; }
+  .subtabs a { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
+    color: var(--muted); text-decoration: none; font-size: 13.5px; }
+  .subtabs a:hover { color: var(--text); }
+  .subtabs a.on { color: var(--text); border-color: var(--info); font-weight: 600; }
+  .subtabs img { width: 16px; height: 16px; display: block; }
+  .cmdbox { display: flex; gap: 8px; align-items: stretch; margin-top: 10px; }
+  .cmdbox pre { flex: 1; margin: 0; user-select: all; }
+  .cmdbox button { align-self: flex-start; }
+  ol.how { margin: 6px 0 0; padding-left: 20px; color: var(--muted); font-size: 13px; }
+  ol.how li { margin: 3px 0; }
+  .steps { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 5px; }
+  .steps li { display: flex; gap: 9px; align-items: baseline; font-size: 13px; }
+  .steps li i { font-style: normal; width: 16px; text-align: center; flex: none; }
+  .steps li.ok i { color: var(--ok); } .steps li.run i { color: var(--warn); } .steps li.err { color: var(--bad); } .steps li.wait { color: var(--dim); }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font-size: 13px; margin-top: 8px; }
+  .kv span:nth-child(odd) { color: var(--muted); }
+  .kv span:nth-child(even) { font-variant-numeric: tabular-nums; word-break: break-all; }
   [hidden] { display: none !important; }
   @media (max-width: 700px) { .grid { grid-template-columns: 1fr; } .grid .help { grid-column: 1; } header { padding: 14px 16px; } main { padding: 16px 12px 50px; } }
   .nav a.exp { display: inline-flex; align-items: center; padding: 3px 6px; } .nav a.exp[hidden] { display: none; } .nav a.exp img { display: block; width: 18px; height: 18px; }
@@ -346,6 +365,11 @@
 
   <!-- ============ Cadenas ============ -->
   <div data-page="cadenas">
+    <nav class="subtabs" id="chainSub">
+      <a href="#cadenas" data-sub="btcxmr"><img src="btc.svg" alt=""><span data-i18n>Bitcoin y Monero</span></a>
+      <a href="#cadenas/ethereum" data-sub="ethereum"><img src="eth.svg" alt=""><span data-i18n>Blockchain Ethereum</span></a>
+    </nav>
+  <div data-sub-page="btcxmr">
     <section>
       <h2 data-i18n>Dónde están las cadenas</h2>
       <p class="note" data-i18n>Tamaño de cada cadena y espacio libre en su disco. El tamaño se calcula al abrir esta pestaña (puede tardar un poco).</p>
@@ -381,6 +405,101 @@
       <p class="note" id="mountsNote"></p>
       <table id="mounts"></table>
     </section>
+  </div>
+
+  <!-- ----- Ethereum, en su propio LXC ----- -->
+  <div data-sub-page="ethereum">
+    <section>
+      <h2 data-i18n>Blockchain Ethereum</h2>
+      <p class="note" data-i18n>Un nodo completo de Ethereum en su propio contenedor LXC de Proxmox: Reth (la cadena y las transacciones) y Nimbus (el consenso). El panel lo crea con un solo comando en el host de Proxmox y después lo administra por SSH como si fuera parte de este nodo: estado, arrancar y parar, logs y actualizaciones.</p>
+      <div class="kv" id="ethSum"></div>
+      <p class="note warn" id="ethNoRepo" hidden data-i18n>Falta la carpeta <code>ethereum/</code> del repositorio: actualiza nodo-cripto (Admin → Actualizaciones).</p>
+    </section>
+
+    <!-- 1. Formulario -->
+    <section id="ethForm" hidden>
+      <h2 data-i18n>Crear el LXC de Ethereum</h2>
+      <p class="note" data-i18n>Ethereum no va por Tor: Reth y Nimbus se conectan a la red directamente (no hay forma práctica de hacerlo por Tor). Necesita SSD: en un disco duro no llega a ponerse al día.</p>
+      <form class="grid" id="ethFormGrid" onsubmit="return false">
+        <span class="lbl" data-i18n>Dónde va la cadena</span>
+        <div class="seg">
+          <input type="radio" name="ethModo" id="ethModoNvme" value="nvme"><label for="ethModoNvme" data-i18n>Todo en el NVMe</label>
+          <input type="radio" name="ethModo" id="ethModoMix" value="mixto"><label for="ethModoMix" data-i18n>Mixto: NVMe + disco duro</label>
+        </div>
+        <div class="help" id="ethModoHelp"></div>
+        <label for="ethVol" data-i18n>Volumen en el NVMe (GB)</label>
+        <input type="number" id="ethVol" min="300" max="16000" step="50">
+        <div class="help" id="ethVolHelp"></div>
+        <label for="ethHdd" id="ethHddLbl" data-i18n>Disco duro del historial (en el host)</label>
+        <input type="text" id="ethHdd" class="wide" spellcheck="false" placeholder="/mnt/hdd4t">
+        <div class="help" id="ethHddHelp" data-i18n>Carpeta del host de Proxmox donde está montado el disco duro. Dentro se crea <code>ethereum/</code>.</div>
+        <label for="ethAlm" data-i18n>Almacenamiento de Proxmox</label>
+        <input type="text" id="ethAlm" spellcheck="false" placeholder="local-lvm">
+        <div class="help" data-i18n>Donde Proxmox crea el disco del contenedor y el volumen de la cadena (el NVMe suele ser local-lvm). Es un volumen «thin»: solo ocupa lo que se usa.</div>
+        <label for="ethRam" data-i18n>RAM (MB)</label>
+        <input type="number" id="ethRam" min="4096" max="131072" step="1024">
+        <div class="help" data-i18n>Reth + Nimbus usan unos 10–12 GB. Es un máximo, no se reserva.</div>
+        <label for="ethCpu" data-i18n>Núcleos</label>
+        <input type="number" id="ethCpu" min="1" max="64">
+        <label for="ethIp" data-i18n>IP del LXC</label>
+        <input type="text" id="ethIp" spellcheck="false" placeholder="192.168.1.12/24">
+        <div class="help" data-i18n>IP fija con su máscara, libre en tu red (el script comprueba que nadie la usa). El panel entra por SSH a esta IP.</div>
+        <label for="ethGw" data-i18n>Puerta de enlace</label>
+        <input type="text" id="ethGw" spellcheck="false" placeholder="192.168.1.1">
+        <label for="ethCtid" data-i18n>Número del contenedor</label>
+        <input type="number" id="ethCtid" min="100" placeholder="auto">
+        <div class="help" data-i18n>Vacío: el siguiente libre en Proxmox. El puente de red y la VLAN son los mismos que los de este nodo.</div>
+        <label for="ethCp1" data-i18n>Checkpoint de Nimbus</label>
+        <div class="row" style="margin:0"><select id="ethCp1"></select><select id="ethCp2"></select></div>
+        <div class="help" data-i18n>Nimbus arranca desde el último bloque final que den estos dos servidores públicos (tienen que coincidir) y lo comprueba con su cliente ligero. Así se sincroniza en minutos en vez de días.</div>
+      </form>
+      <div class="row"><button class="primary" id="ethPrep" data-i18n>Preparar la instalación</button><span class="msg" id="ethPrepMsg"></span></div>
+    </section>
+
+    <!-- 2. Comando y progreso -->
+    <section id="ethRun" hidden>
+      <h2 data-i18n>Instalar en Proxmox</h2>
+      <ol class="how">
+        <li data-i18n>Abre la consola del host de Proxmox (en la web de Proxmox: el nodo → Shell) o entra por SSH como root.</li>
+        <li data-i18n>Pega este comando. Descarga el script de este panel, comprueba su SHA-256 y lo ejecuta.</li>
+        <li data-i18n>Aquí abajo ves cómo avanza. Si algo falla, arréglalo y vuelve a ejecutar el mismo comando: sigue donde se quedó.</li>
+      </ol>
+      <div class="cmdbox"><pre id="ethCmd"></pre><button id="ethCopy" data-i18n>Copiar</button></div>
+      <p class="note" id="ethCmdInfo" style="margin-top:8px"></p>
+      <ul class="steps" id="ethSteps"></ul>
+      <div class="row"><button id="ethCancel" class="danger" data-i18n>Cancelar</button><button id="ethRedo" hidden data-i18n>Preparar otra vez</button><span class="msg" id="ethRunMsg"></span></div>
+    </section>
+
+    <!-- 3. Instalado -->
+    <div id="ethOk" hidden style="display:contents">
+    <section>
+      <h2 data-i18n>Estado de Ethereum</h2>
+      <p class="note" id="ethWhen"></p>
+      <div class="cards" id="ethCards"></div>
+    </section>
+    <section>
+      <h2 data-i18n>Servicios de Ethereum</h2>
+      <table id="ethSvc"></table>
+      <p class="note" style="margin-top:10px" id="ethRpc"></p>
+    </section>
+    <section>
+      <h2 data-i18n>Versiones</h2>
+      <p class="note" data-i18n>Las versiones salen del repositorio de nodo-cripto (comprobadas con la firma PGP de Reth y el SHA-512 de Nimbus). Al actualizar nodo-cripto, si hay una versión nueva, aparece aquí el botón para instalarla.</p>
+      <table id="ethVer"></table>
+      <pre id="ethTask" hidden></pre>
+    </section>
+    <section>
+      <h2 data-i18n>Logs de Ethereum</h2>
+      <div class="row" style="margin-top:0"><select id="ethLogSrc"><option value="reth">Reth</option><option value="nimbus">Nimbus</option></select><button id="ethLogGo" data-i18n>Ver las últimas 200 líneas</button><a href="logs" class="st" data-i18n>Todos los logs</a></div>
+      <pre id="ethLog" hidden></pre>
+    </section>
+    <section>
+      <h2 data-i18n>Quitar del panel</h2>
+      <p class="note" data-i18n>«Olvidar» solo hace que el panel deje de administrarlo: el contenedor sigue en Proxmox con su cadena. Para borrarlo del todo, después ejecuta en el host <code>pct destroy NÚMERO</code>.</p>
+      <div class="row" style="margin-top:0"><button class="danger" id="ethForget" data-i18n>Olvidar este LXC</button><span class="msg" id="ethForgetMsg"></span></div>
+    </section>
+    </div>
+  </div>
   </div>
 
   <!-- ============ Copias de seguridad ============ -->
@@ -525,6 +644,128 @@
 
 <script>
 I18N.add({
+  // Ethereum
+  "Bitcoin y Monero": "Bitcoin and Monero",
+  "Blockchain Ethereum": "Ethereum blockchain",
+  "Un nodo completo de Ethereum en su propio contenedor LXC de Proxmox: Reth (la cadena y las transacciones) y Nimbus (el consenso). El panel lo crea con un solo comando en el host de Proxmox y después lo administra por SSH como si fuera parte de este nodo: estado, arrancar y parar, logs y actualizaciones.": "A full Ethereum node in its own Proxmox LXC container: Reth (the chain and transactions) and Nimbus (consensus). The panel creates it with a single command on the Proxmox host and then manages it over SSH as if it were part of this node: status, start and stop, logs and updates.",
+  "Falta la carpeta <code>ethereum/</code> del repositorio: actualiza nodo-cripto (Admin → Actualizaciones).": "The repository's <code>ethereum/</code> folder is missing: update nodo-cripto (Admin → Updates).",
+  "Crear el LXC de Ethereum": "Create the Ethereum LXC",
+  "Ethereum no va por Tor: Reth y Nimbus se conectan a la red directamente (no hay forma práctica de hacerlo por Tor). Necesita SSD: en un disco duro no llega a ponerse al día.": "Ethereum does not go through Tor: Reth and Nimbus connect to the network directly (there is no practical way to do it over Tor). It needs an SSD: on a hard disk it never catches up.",
+  "Dónde va la cadena": "Where the chain goes",
+  "Todo en el NVMe": "All on the NVMe",
+  "Mixto: NVMe + disco duro": "Mixed: NVMe + hard disk",
+  "Volumen en el NVMe (GB)": "NVMe volume (GB)",
+  "Disco duro del historial (en el host)": "History hard disk (on the host)",
+  "Carpeta del host de Proxmox donde está montado el disco duro. Dentro se crea <code>ethereum/</code>.": "Folder on the Proxmox host where the hard disk is mounted. <code>ethereum/</code> is created inside.",
+  "Almacenamiento de Proxmox": "Proxmox storage",
+  "Donde Proxmox crea el disco del contenedor y el volumen de la cadena (el NVMe suele ser local-lvm). Es un volumen «thin»: solo ocupa lo que se usa.": "Where Proxmox creates the container disk and the chain volume (the NVMe is usually local-lvm). It is a thin volume: it only takes up what is used.",
+  "RAM (MB)": "RAM (MB)",
+  "Reth + Nimbus usan unos 10–12 GB. Es un máximo, no se reserva.": "Reth + Nimbus use about 10–12 GB. It is a limit, not a reservation.",
+  "Núcleos": "Cores",
+  "IP del LXC": "LXC IP",
+  "IP fija con su máscara, libre en tu red (el script comprueba que nadie la usa). El panel entra por SSH a esta IP.": "Static IP with its mask, free on your network (the script checks nobody uses it). The panel connects to this IP over SSH.",
+  "Puerta de enlace": "Gateway",
+  "Número del contenedor": "Container number",
+  "Vacío: el siguiente libre en Proxmox. El puente de red y la VLAN son los mismos que los de este nodo.": "Empty: the next free one in Proxmox. The network bridge and VLAN are the same as this node's.",
+  "Checkpoint de Nimbus": "Nimbus checkpoint",
+  "Nimbus arranca desde el último bloque final que den estos dos servidores públicos (tienen que coincidir) y lo comprueba con su cliente ligero. Así se sincroniza en minutos en vez de días.": "Nimbus starts from the latest finalized block given by these two public servers (they must match) and checks it with its light client. That way it syncs in minutes instead of days.",
+  "Preparar la instalación": "Prepare the installation",
+  "Instalar en Proxmox": "Install on Proxmox",
+  "Abre la consola del host de Proxmox (en la web de Proxmox: el nodo → Shell) o entra por SSH como root.": "Open the Proxmox host console (in the Proxmox web UI: the node → Shell) or log in over SSH as root.",
+  "Pega este comando. Descarga el script de este panel, comprueba su SHA-256 y lo ejecuta.": "Paste this command. It downloads the script from this panel, checks its SHA-256 and runs it.",
+  "Aquí abajo ves cómo avanza. Si algo falla, arréglalo y vuelve a ejecutar el mismo comando: sigue donde se quedó.": "You can follow its progress below. If something fails, fix it and run the same command again: it picks up where it left off.",
+  "Copiar": "Copy",
+  "Cancelar": "Cancel",
+  "Preparar otra vez": "Prepare again",
+  "Estado de Ethereum": "Ethereum status",
+  "Servicios de Ethereum": "Ethereum services",
+  "Versiones": "Versions",
+  "Las versiones salen del repositorio de nodo-cripto (comprobadas con la firma PGP de Reth y el SHA-512 de Nimbus). Al actualizar nodo-cripto, si hay una versión nueva, aparece aquí el botón para instalarla.": "Versions come from the nodo-cripto repository (checked with Reth's PGP signature and Nimbus's SHA-512). When nodo-cripto is updated and there is a new version, a button to install it appears here.",
+  "Logs de Ethereum": "Ethereum logs",
+  "Ver las últimas 200 líneas": "Show the last 200 lines",
+  "Todos los logs": "All logs",
+  "Quitar del panel": "Remove from the panel",
+  "«Olvidar» solo hace que el panel deje de administrarlo: el contenedor sigue en Proxmox con su cadena. Para borrarlo del todo, después ejecuta en el host <code>pct destroy NÚMERO</code>.": "\"Forget\" only makes the panel stop managing it: the container stays in Proxmox with its chain. To delete it completely, then run <code>pct destroy NUMBER</code> on the host.",
+  "Olvidar este LXC": "Forget this LXC",
+  "Comprobaciones": "Checks",
+  "Plantilla Debian 13": "Debian 13 template",
+  "Crear el contenedor": "Create the container",
+  "Arrancar y comprobar la red": "Start it and check the network",
+  "Preparar Debian (paquetes, usuario eth, SSH)": "Prepare Debian (packages, eth user, SSH)",
+  "Descargar y comprobar Reth y Nimbus": "Download and verify Reth and Nimbus",
+  "Configurar servicios y acceso del panel": "Set up services and panel access",
+  "Punto de partida de la cadena de consenso (checkpoint)": "Consensus chain starting point (checkpoint)",
+  "Arrancar Reth y Nimbus y avisar al panel": "Start Reth and Nimbus and notify the panel",
+  "sin instalar": "not installed",
+  "preparado: falta ejecutar el comando en Proxmox": "prepared: the command still has to be run on Proxmox",
+  "instalándose en Proxmox…": "installing on Proxmox…",
+  "la instalación se ha parado con un error": "the installation stopped with an error",
+  "instalado": "installed",
+  "hace {n} s": "{n} s ago",
+  "hace {n} min": "{n} min ago",
+  "hace {n} h": "{n} h ago",
+  "El estado de la cadena (lo que necesita velocidad) va en el NVMe y el historial de bloques y transacciones en el disco duro, que se escribe en orden y lo aguanta. Gasta mucho menos NVMe.": "The chain state (what needs speed) goes on the NVMe and the block and transaction history on the hard disk, which is written sequentially so the disk can cope. Uses much less NVMe.",
+  "Todo en un volumen nuevo del NVMe: lo más rápido y sencillo. Reth en modo completo ocupa más de 1 TB y crece cada año: deja margen.": "Everything on a new NVMe volume: the fastest and simplest. Reth in full mode takes more than 1 TB and grows every year: leave headroom.",
+  "Recomendado: 800 GB para el estado.": "Recommended: 800 GB for the state.",
+  "Recomendado: 2000 GB.": "Recommended: 2000 GB.",
+  "sin respuesta": "no response",
+  "sincronizando": "syncing",
+  "al día": "up to date",
+  "sin Reth": "no Reth",
+  "esperando a Reth": "waiting for Reth",
+  "Bloque": "Block",
+  "Etapa": "Stage",
+  "Pares": "Peers",
+  "Slot": "Slot",
+  "faltan {n}": "{n} behind",
+  "Contenedor": "Container",
+  "Carga": "Load",
+  "Esperando la primera respuesta del LXC…": "Waiting for the first response from the LXC…",
+  "Estado": "Status",
+  "Cargando…": "Loading…",
+  "Programas": "Programs",
+  "NVMe + disco duro": "NVMe + hard disk",
+  "todo en el NVMe": "all on the NVMe",
+  "El comando ha caducado: prepara la instalación otra vez.": "The command has expired: prepare the installation again.",
+  "SHA-256 del script: {sha} · el comando vale hasta las {h}": "Script SHA-256: {sha} · the command is valid until {h}",
+  "Esperando a que ejecutes el comando en Proxmox…": "Waiting for you to run the command on Proxmox…",
+  "Actualizado {t}": "Updated {t}",
+  "RPC de Ethereum para las carteras de tu red local (red principal, chain ID 1): <code>http://{ip}:8545</code>. El nodo no guarda claves: solo consulta la cadena y reenvía las transacciones que firme tu cartera.": "Ethereum RPC for wallets on your local network (mainnet, chain ID 1): <code>http://{ip}:8545</code>. The node holds no keys: it only reads the chain and relays the transactions your wallet signs.",
+  "Programa": "Program",
+  "Instalada": "Installed",
+  "En el repositorio": "In the repository",
+  "Actualizar": "Update",
+  "actualizando… (descarga, comprobación y reinicio)": "updating… (download, verification and restart)",
+  "hecho": "done",
+  "error": "error",
+  "Copiado.": "Copied.",
+  "Selecciónalo y cópialo a mano.": "Select it and copy it by hand.",
+  "¿Cancelar la instalación preparada? El comando dejará de valer. Si el script ya ha creado el contenedor, sigue en Proxmox.": "Cancel the prepared installation? The command will stop working. If the script already created the container, it stays in Proxmox.",
+  "¿Actualizar {p}? Se descarga la versión nueva, se comprueba y se reinicia el servicio.": "Update {p}? The new version is downloaded, verified and the service restarted.",
+  "¿Olvidar el LXC {id}? El panel dejará de administrarlo, pero el contenedor y su cadena siguen en Proxmox.": "Forget LXC {id}? The panel will stop managing it, but the container and its chain stay in Proxmox.",
+  "Olvidado. Para borrar el contenedor del todo, en el host de Proxmox: pct destroy {id}": "Forgotten. To delete the container completely, on the Proxmox host: pct destroy {id}",
+  "sin conexión": "no connection",
+  "LXC {ip}": "LXC {ip}",
+  "Reth (Ethereum)": "Reth (Ethereum)",
+  "Nimbus (Ethereum)": "Nimbus (Ethereum)",
+  "Elige dónde va la cadena.": "Choose where the chain goes.",
+  "El volumen del NVMe tiene que ser de 300 GB o más.": "The NVMe volume must be 300 GB or more.",
+  "El volumen del NVMe tiene que ser de 1000 GB o más (la cadena ocupa más de 1 TB).": "The NVMe volume must be 1000 GB or more (the chain takes more than 1 TB).",
+  "Pon la carpeta del disco duro en el host (p. ej. /mnt/hdd4t).": "Enter the hard disk folder on the host (e.g. /mnt/hdd4t).",
+  "La RAM tiene que estar entre 4096 y 131072 MB.": "RAM must be between 4096 and 131072 MB.",
+  "Los núcleos tienen que estar entre 1 y 64.": "Cores must be between 1 and 64.",
+  "Pon una IP privada fija con su máscara, p. ej. 192.168.1.12/24.": "Enter a private static IP with its mask, e.g. 192.168.1.12/24.",
+  "Esa es la IP de este nodo: elige otra.": "That is this node's IP: choose another.",
+  "Pon la puerta de enlace (la IP del router).": "Enter the gateway (the router's IP).",
+  "El número del contenedor tiene que ser 100 o más (o déjalo vacío).": "The container number must be 100 or more (or leave it empty).",
+  "Almacenamiento de Proxmox no válido (p. ej. local-lvm).": "Invalid Proxmox storage (e.g. local-lvm).",
+  "Elige dos servidores de checkpoint distintos.": "Choose two different checkpoint servers.",
+  "Ethereum ya está instalado.": "Ethereum is already installed.",
+  "Falta la carpeta ethereum/ del repositorio: actualiza nodo-cripto.": "The repository's ethereum/ folder is missing: update nodo-cripto.",
+  "Ya está instalado: usa «Olvidar» si quieres quitarlo del panel.": "It is already installed: use \"Forget\" to remove it from the panel.",
+  "No hay ningún LXC de Ethereum registrado.": "No Ethereum LXC is registered.",
+  "Ya hay una actualización en marcha.": "An update is already running.",
+  "Ethereum no está instalado.": "Ethereum is not installed.",
   'Bitcoin Knots': 'Bitcoin Knots', 'electrs (Knots)': 'electrs (Knots)', 'electrs SSL (Knots)': 'electrs SSL (Knots)', 'mempool backend (Knots)': 'mempool backend (Knots)',
   'Explorador de Bitcoin Knots (mempool)': 'Bitcoin Knots explorer (mempool)',
   'Salir': 'Log out', 'Servicios': 'Services', 'Red': 'Network', 'Horario': 'Schedule', 'Cadenas': 'Blockchains',
@@ -743,17 +984,21 @@ function showLogin() {
 
 // ---------- pestañas ----------
 const TABS = ['servicios', 'red', 'horario', 'cadenas', 'copias', 'actualizar', 'ajustes', 'seguridad'];
-let tab = 'servicios';
+let tab = 'servicios', sub = 'btcxmr';
 function showTab() {
-  const h = location.hash.slice(1);
+  const [h, s2] = location.hash.slice(1).split('/');
   tab = TABS.includes(h) ? h : 'servicios';
+  sub = tab === 'cadenas' && s2 === 'ethereum' ? 'ethereum' : 'btcxmr';
   document.querySelectorAll('[data-page]').forEach((d) => { d.hidden = d.dataset.page !== tab; });
+  document.querySelectorAll('[data-sub-page]').forEach((d) => { d.hidden = d.dataset.subPage !== sub; });
   document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
-  if (tab === 'cadenas' && !chainsLoaded) loadChains();
+  document.querySelectorAll('#chainSub a').forEach((a) => a.classList.toggle('on', a.dataset.sub === sub));
+  if (tab === 'cadenas' && sub === 'btcxmr' && !chainsLoaded) loadChains();
+  if (tab === 'cadenas' && sub === 'ethereum') { ethFilled = false; renderEth(); }
 }
 window.addEventListener('hashchange', showTab);
 
-let timer = null, settings = null, ST = null, lastStatus = null, chainsLoaded = false, chainsData = null;
+let timer = null, settings = null, ST = null, lastStatus = null, chainsLoaded = false, chainsData = null, ETH = null, ethFilled = false;
 
 async function start() {
   const s = await api('session');
@@ -766,12 +1011,13 @@ async function start() {
 }
 
 async function load(fillForms) {
-  const [st, status] = await Promise.all([api('state'), fetch('api/status', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({}))]);
-  ST = st; lastStatus = status;
+  const [st, status, eth] = await Promise.all([api('state'), fetch('api/status', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})), api('eth').catch(() => null)]);
+  ST = st; lastStatus = status; ETH = eth;
   { const s = (status && status.system) || {}; const ip = s.lanIp || location.hostname; const ex = s.explorers || {};
     for (const a of document.querySelectorAll('a[data-exp]')) if (ex[a.dataset.exp]) { a.href = `http://${ip}/${a.dataset.exp}/`; a.hidden = false; } }
   renderServices();
   renderPower();
+  if (tab === 'cadenas' && sub === 'ethereum') renderEth();
   renderNet();
   renderBackup();
   renderUpdates();
@@ -795,6 +1041,17 @@ function renderServices() {
         ${btn('restart', 'rs')}
         ${a === 'active' || a === 'activating' ? (s.canStop ? btn('stop', 'danger') : '') : btn('start', 'go')}
       </td></tr>`;
+  }).join('') + ethSvcRows(true);
+}
+// Reth y Nimbus (en el LXC de Ethereum, por SSH): en Servicios y en la página de Ethereum
+function ethSvcRows(inServices) {
+  if (!ETH || ETH.fase !== 'instalado') return '';
+  const sv = (ETH.estado && ETH.estado.services) || {};
+  return Object.entries({ reth: 'Reth (Ethereum)', nimbus: 'Nimbus (Ethereum)' }).map(([id, name]) => {
+    const a = ETH.error && !ETH.estado ? 'unknown' : ((sv[id] || {}).active || 'unknown');
+    const btn = (act, cls) => `<button class="ico-btn ${cls}" data-eth="${id}" data-a="${act}" title="${esc(t(VERB[act]))}" aria-label="${esc(`${t(VERB[act])} ${t(name)}`)}">${ICON[act]}</button>`;
+    return `<tr><td><span class="dot ${esc(a)}"></span><span class="sname">${esc(t(name))}</span> <span class="st">· ${esc(a === 'unknown' ? t('sin conexión') : t(STATE_TXT[a] || a))}${inServices ? ` · ${esc(t('LXC {ip}', { ip: ETH.lxc ? ETH.lxc.ip : '' }))}` : ''}</span></td>
+      <td class="acts">${btn('restart', 'rs')}${a === 'active' || a === 'activating' ? btn('stop', 'danger') : btn('start', 'go')}</td></tr>`;
   }).join('');
 }
 
@@ -852,7 +1109,17 @@ $('loginForm').addEventListener('submit', async (e) => {
 $('logout').addEventListener('click', async () => { try { await api('logout', {}); } catch {} showLogin(); });
 
 // ---------- servicios ----------
+async function ethSvcClick(e) {
+  const b = e.target.closest('button[data-eth]'); if (!b) return false;
+  const name = b.closest('tr').querySelector('.sname').textContent.trim();
+  if (b.dataset.a !== 'start' && !confirm(t('¿{verb} {name}?', { verb: t(VERB[b.dataset.a]), name }))) return true;
+  b.disabled = true;
+  try { await api('eth/servicio', { svc: b.dataset.eth, accion: b.dataset.a }); setTimeout(() => load(false).catch(() => {}), 2500); }
+  catch (err) { alert(err.message); b.disabled = false; }
+  return true;
+}
 $('svc').addEventListener('click', async (e) => {
+  if (await ethSvcClick(e)) return;
   const b = e.target.closest('button[data-u]'); if (!b) return;
   const name = b.closest('tr').querySelector('.sname').textContent.trim();
   const verb = t(VERB[b.dataset.a]);
@@ -880,6 +1147,8 @@ let powerTarget = null, powerSince = 0;   // tras pulsar: a qué estado va (hast
 function powerState() {
   const sv = (lastStatus || {}).services;
   const list = (Array.isArray(sv) ? sv : []).filter((x) => ALL_UNITS.includes(x.id));
+  const es = ETH && ETH.fase === 'instalado' && ETH.estado && ETH.estado.services;
+  if (es) for (const id of ['reth', 'nimbus']) if (es[id]) list.push({ id, active: es[id].active });
   const up = list.filter((x) => ['active', 'activating', 'reloading', 'deactivating'].includes(x.active));
   return { known: list.length > 0, on: list.some((x) => ['active', 'activating', 'reloading'].includes(x.active)), all: up.length, total: list.length, stopping: list.some((x) => x.active === 'deactivating') };
 }
@@ -924,6 +1193,169 @@ function powerClick(on) {
     catch (err) { powerTarget = null; renderPower(); alert(err.message); }
   });
 }
+
+// ---------- Ethereum (su LXC, por SSH) ----------
+const ETH_STEPS = ['Comprobaciones', 'Plantilla Debian 13', 'Crear el contenedor', 'Arrancar y comprobar la red', 'Preparar Debian (paquetes, usuario eth, SSH)',
+  'Descargar y comprobar Reth y Nimbus', 'Configurar servicios y acceso del panel', 'Punto de partida de la cadena de consenso (checkpoint)', 'Arrancar Reth y Nimbus y avisar al panel'];
+const ETH_FASE = { sin: 'sin instalar', preparado: 'preparado: falta ejecutar el comando en Proxmox', instalando: 'instalándose en Proxmox…', error: 'la instalación se ha parado con un error', instalado: 'instalado' };
+let ethEditing = false;
+const num = (n) => n == null ? '—' : Number(n).toLocaleString(I18N.locale);
+const ago = (ms) => { const s = Math.max(0, Math.round((Date.now() - ms) / 1000)); return s < 90 ? t('hace {n} s', { n: s }) : s < 5400 ? t('hace {n} min', { n: Math.round(s / 60) }) : t('hace {n} h', { n: Math.round(s / 3600) }); };
+const hhmm = (ms) => new Date(ms).toLocaleTimeString(I18N.locale, { hour: '2-digit', minute: '2-digit' });
+
+function ethFill(p) {
+  setRadio('ethModo', p.modo); $('ethVol').value = p.volGb; $('ethHdd').value = p.hddDir || ETH.porDefecto.hddDir;
+  $('ethAlm').value = p.almacen; $('ethRam').value = p.ram; $('ethCpu').value = p.nucleos; $('ethIp').value = p.ip; $('ethGw').value = p.gw; $('ethCtid').value = p.ctid || '';
+  for (const [sel, v] of [['ethCp1', p.checkpoint1], ['ethCp2', p.checkpoint2]]) {
+    $(sel).innerHTML = Object.entries(ETH.checkpoints).map(([k, u]) => `<option value="${esc(k)}">${esc(u.replace(/^https:\/\//, ''))}</option>`).join('');
+    $(sel).value = v;
+  }
+  ethFormHelp();
+}
+function ethFormHelp() {
+  const mix = radio('ethModo') === 'mixto';
+  $('ethModoHelp').textContent = t(mix
+    ? 'El estado de la cadena (lo que necesita velocidad) va en el NVMe y el historial de bloques y transacciones en el disco duro, que se escribe en orden y lo aguanta. Gasta mucho menos NVMe.'
+    : 'Todo en un volumen nuevo del NVMe: lo más rápido y sencillo. Reth en modo completo ocupa más de 1 TB y crece cada año: deja margen.');
+  $('ethVolHelp').textContent = t(mix ? 'Recomendado: 800 GB para el estado.' : 'Recomendado: 2000 GB.');
+  $('ethHdd').hidden = $('ethHddLbl').hidden = $('ethHddHelp').hidden = !mix;
+}
+document.querySelectorAll('input[name="ethModo"]').forEach((r) => r.addEventListener('change', () => {
+  ethFormHelp();
+  const v = +$('ethVol').value;
+  if (radio('ethModo') === 'mixto' && v === 2000) $('ethVol').value = 800;
+  if (radio('ethModo') === 'nvme' && v === 800) $('ethVol').value = 2000;
+}));
+
+function ethStepsHtml(E) {
+  const pr = E.progreso || {}; const total = pr.total || ETH_STEPS.length; const cur = pr.paso || 0;
+  const out = [];
+  for (let i = 1; i <= total; i++) {
+    let cls = 'wait', ic = '○', txt = t(ETH_STEPS[i - 1] || `Paso ${i}`);
+    if (E.fase === 'instalado' || i < cur) { cls = 'ok'; ic = '✔'; }
+    else if (i === cur && pr.estado === 'error') { cls = 'err'; ic = '✖'; txt = `${txt}: ${pr.texto || ''}`; }
+    else if (i === cur) { cls = 'run'; ic = '●'; }
+    out.push(`<li class="${cls}"><i>${ic}</i><span>${esc(txt)}</span></li>`);
+  }
+  return out.join('');
+}
+
+function ethCards(E) {
+  const st = E.estado; if (!st) return `<p class="st">${esc(E.error || t('Esperando la primera respuesta del LXC…'))}</p>`;
+  const r = st.reth || {}, n = st.nimbus || {};
+  let rTxt;
+  if (r.error) rTxt = `<span class="tag bad">${esc(t('sin respuesta'))}</span><div class="meta">${esc(r.error)}</div>`;
+  else if (r.syncing) {
+    const sy = r.syncing; const pend = (sy.stages || []).find((x) => sy.highest && x.block < sy.highest);
+    const pct = sy.highest ? Math.min(100, sy.current / sy.highest * 100) : null;
+    rTxt = `<span class="tag warn">${esc(t('sincronizando'))}</span>
+      <div class="kv"><span>${esc(t('Bloque'))}</span><span>${num(sy.current)} ${esc(t('de'))} ${sy.highest ? num(sy.highest) : '?'}${pct != null ? ` (${pct.toFixed(1)} %)` : ''}</span>
+      ${pend ? `<span>${esc(t('Etapa'))}</span><span>${esc(pend.name)} · ${num(pend.block)}</span>` : ''}
+      <span>${esc(t('Pares'))}</span><span>${num(r.peers)}</span></div>
+      ${pct != null ? `<div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div>` : ''}`;
+  } else {
+    rTxt = `<span class="tag ok">${esc(t('al día'))}</span>
+      <div class="kv"><span>${esc(t('Bloque'))}</span><span>${num(r.block)}${r.blockTime ? ` · ${esc(ago(r.blockTime * 1000))}` : ''}</span>
+      <span>${esc(t('Pares'))}</span><span>${num(r.peers)}</span></div>`;
+  }
+  let nTxt;
+  if (n.error) nTxt = `<span class="tag bad">${esc(t('sin respuesta'))}</span><div class="meta">${esc(n.error)}</div>`;
+  else {
+    const tag = n.elOffline ? `<span class="tag bad">${esc(t('sin Reth'))}</span>` : n.isSyncing ? `<span class="tag warn">${esc(t('sincronizando'))}</span>` : n.isOptimistic ? `<span class="tag warn">${esc(t('esperando a Reth'))}</span>` : `<span class="tag ok">${esc(t('al día'))}</span>`;
+    nTxt = `${tag}<div class="kv"><span>${esc(t('Slot'))}</span><span>${num(n.headSlot)}${n.syncDistance ? ` · ${esc(t('faltan {n}', { n: num(n.syncDistance) }))}` : ''}</span>
+      <span>${esc(t('Pares'))}</span><span>${num(n.peers)}</span></div>`;
+  }
+  const m = st.mem || {}; const used = m.total ? m.total - m.available : null;
+  const disks = (st.disks || []).map((d) => { const u = d.total ? (d.total - d.free) / d.total * 100 : 0;
+    return `<div class="meta"><code>${esc(d.path)}</code>: ${esc(gb(d.total - d.free))} ${esc(t('de'))} ${esc(gb(d.total))}</div><div class="bar"><i style="width:${u.toFixed(1)}%;${u > 90 ? 'background:var(--bad)' : u > 80 ? 'background:var(--warn)' : ''}"></i></div>`; }).join('');
+  return `<div class="card"><b>Reth</b> ${rTxt}<div class="meta">${esc(r.client || '')}</div></div>
+    <div class="card"><b>Nimbus</b> ${nTxt}<div class="meta">${esc(n.version || '')}</div></div>
+    <div class="card"><b>${esc(t('Contenedor'))}</b><div class="kv"><span>LXC</span><span>${esc(E.lxc.ctid)} · ${esc(E.lxc.ip)}</span>
+      <span>RAM</span><span>${esc(gb(used))} ${esc(t('de'))} ${esc(gb(m.total))}</span><span>${esc(t('Carga'))}</span><span>${(st.load || []).map((x) => x.toFixed(2)).join(' · ')} (${st.cpus} CPU)</span></div>${disks}</div>`;
+}
+
+function renderEth() {
+  const E = ETH;
+  if (!E) { $('ethSum').innerHTML = `<span>${esc(t('Estado'))}</span><span>${esc(t('Cargando…'))}</span>`; return; }
+  $('ethNoRepo').hidden = E.repoOk;
+  const f = E.fase;
+  const expirado = E.preparado && Date.now() > E.preparado.expira;
+  const inst = (E.estado && E.estado.versions) || {};
+  $('ethSum').innerHTML = `<span>${esc(t('Estado'))}</span><span>${esc(t(ETH_FASE[f] || f))}</span>`
+    + `<span>${esc(t('Programas'))}</span><span>Reth ${esc(inst.reth || E.repo.reth || '?')} · Nimbus ${esc(inst.nimbus || E.repo.nimbus || '?')}</span>`
+    + (E.lxc ? `<span>LXC</span><span>${esc(E.lxc.ctid)} · ${esc(E.lxc.ip)} · ${esc(t(E.lxc.modo === 'mixto' ? 'NVMe + disco duro' : 'todo en el NVMe'))}</span>` : '');
+  const showForm = f === 'sin' || ethEditing || (expirado && f === 'preparado');
+  $('ethForm').hidden = !showForm;
+  $('ethRun').hidden = showForm || !['preparado', 'instalando', 'error'].includes(f);
+  $('ethOk').hidden = f !== 'instalado';
+  if (showForm && !ethFilled) { ethFill(E.params || E.porDefecto); ethFilled = true; }
+  if (!$('ethRun').hidden) {
+    $('ethCmd').textContent = E.preparado ? E.preparado.comando : '';
+    $('ethCmdInfo').innerHTML = E.preparado ? (expirado ? `<span class="msg err">${esc(t('El comando ha caducado: prepara la instalación otra vez.'))}</span>`
+      : esc(t('SHA-256 del script: {sha} · el comando vale hasta las {h}', { sha: E.preparado.sha256.slice(0, 16) + '…', h: hhmm(E.preparado.expira) }))) : '';
+    $('ethSteps').innerHTML = E.progreso ? ethStepsHtml(E) : `<li class="wait"><i>○</i><span>${esc(t('Esperando a que ejecutes el comando en Proxmox…'))}</span></li>`;
+    $('ethRedo').hidden = !(f === 'error' || expirado);
+    $('ethCancel').hidden = f === 'instalando' && !expirado;
+  }
+  if (f === 'instalado') {
+    $('ethWhen').textContent = E.estadoTs ? `${t('Actualizado {t}', { t: ago(E.estadoTs) })}${E.error ? ` · ${E.error}` : ''}` : (E.error || '');
+    $('ethCards').innerHTML = ethCards(E);
+    $('ethSvc').innerHTML = ethSvcRows(false);
+    $('ethRpc').innerHTML = t('RPC de Ethereum para las carteras de tu red local (red principal, chain ID 1): <code>http://{ip}:8545</code>. El nodo no guarda claves: solo consulta la cadena y reenvía las transacciones que firme tu cartera.', { ip: esc(E.lxc.ip) });
+    $('ethVer').innerHTML = `<tr><th>${esc(t('Programa'))}</th><th>${esc(t('Instalada'))}</th><th>${esc(t('En el repositorio'))}</th><th></th></tr>` + ['reth', 'nimbus'].map((p) =>
+      `<tr><td>${p === 'reth' ? 'Reth' : 'Nimbus'}</td><td><code>${esc(inst[p] || '—')}</code></td><td><code>${esc(E.repo[p] || '—')}</code></td><td class="acts">${E.actualizable[p]
+        ? `<button class="primary" data-ethupd="${p}" ${E.tarea && E.tarea.running ? 'disabled' : ''}>${esc(t('Actualizar'))}</button>` : `<span class="st">${esc(t(inst[p] ? 'al día' : ''))}</span>`}</td></tr>`).join('');
+    const tk = E.tarea;
+    $('ethTask').hidden = !tk;
+    if (tk) $('ethTask').textContent = `${tk.prog} ${tk.version}: ${tk.running ? t('actualizando… (descarga, comprobación y reinicio)') : tk.ok ? t('hecho') : t('error')}\n${tk.output || ''}`;
+  }
+}
+
+$('ethPrep').addEventListener('click', async () => {
+  const b = $('ethPrep'); b.disabled = true; $('ethPrepMsg').textContent = '';
+  try {
+    const body = { modo: radio('ethModo'), volGb: +$('ethVol').value, hddDir: $('ethHdd').value.trim(), almacen: $('ethAlm').value.trim(), ram: +$('ethRam').value,
+      nucleos: +$('ethCpu').value, ip: $('ethIp').value.trim(), gw: $('ethGw').value.trim(), ctid: $('ethCtid').value.trim(), checkpoint1: $('ethCp1').value, checkpoint2: $('ethCp2').value };
+    ETH = await api('eth/preparar', body); ethEditing = false; ethFilled = false; renderEth();
+    $('ethCmd').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  } catch (err) { msg($('ethPrepMsg'), err.message, false); }
+  finally { b.disabled = false; }
+});
+$('ethCopy').addEventListener('click', async () => {
+  const txt = $('ethCmd').textContent;
+  let ok = false;
+  try { await navigator.clipboard.writeText(txt); ok = true; } catch { /* en http:// no hay portapapeles: se selecciona y se copia */ }
+  if (!ok) { const r = document.createRange(); r.selectNodeContents($('ethCmd')); const s2 = getSelection(); s2.removeAllRanges(); s2.addRange(r); try { ok = document.execCommand('copy'); } catch { ok = false; } }
+  msg($('ethRunMsg'), t(ok ? 'Copiado.' : 'Selecciónalo y cópialo a mano.'), ok);
+});
+$('ethCancel').addEventListener('click', async () => {
+  if (!confirm(t('¿Cancelar la instalación preparada? El comando dejará de valer. Si el script ya ha creado el contenedor, sigue en Proxmox.'))) return;
+  try { ETH = await api('eth/cancelar', {}); ethFilled = false; renderEth(); } catch (err) { msg($('ethRunMsg'), err.message, false); }
+});
+$('ethRedo').addEventListener('click', () => { ethEditing = true; ethFilled = false; renderEth(); });
+$('ethSvc').addEventListener('click', ethSvcClick);
+$('ethVer').addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-ethupd]'); if (!b) return;
+  if (!confirm(t('¿Actualizar {p}? Se descarga la versión nueva, se comprueba y se reinicia el servicio.', { p: b.dataset.ethupd === 'reth' ? 'Reth' : 'Nimbus' }))) return;
+  b.disabled = true;
+  try { await api('eth/actualizar', { prog: b.dataset.ethupd }); await load(false); } catch (err) { alert(err.message); b.disabled = false; }
+});
+$('ethLogGo').addEventListener('click', async () => {
+  const b = $('ethLogGo'); b.disabled = true; const pre = $('ethLog'); pre.hidden = false; pre.textContent = t('Cargando…');
+  try {
+    const r = await fetch(`api/logs?src=eth-${encodeURIComponent($('ethLogSrc').value)}&lines=200`, { cache: 'no-store' });
+    const j = await r.json(); if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
+    pre.textContent = j.entries.map((x) => `${new Date(x.ts).toLocaleTimeString(I18N.locale)}  ${x.msg}`).join('\n') || t('(sin salida todavía)');
+    pre.scrollTop = pre.scrollHeight;
+  } catch (err) { pre.textContent = err.message; }
+  finally { b.disabled = false; }
+});
+$('ethForget').addEventListener('click', async () => {
+  if (!ETH || !ETH.lxc) return;
+  if (!confirm(t('¿Olvidar el LXC {id}? El panel dejará de administrarlo, pero el contenedor y su cadena siguen en Proxmox.', { id: ETH.lxc.ctid }))) return;
+  try { const r = await api('eth/olvidar', {}); ETH = r; ethFilled = false; renderEth(); alert(t('Olvidado. Para borrar el contenedor del todo, en el host de Proxmox: pct destroy {id}', { id: r.ctid })); }
+  catch (err) { msg($('ethForgetMsg'), err.message, false); }
+});
 
 // ---------- red ----------
 function renderNet() {

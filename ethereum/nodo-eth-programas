@@ -1,0 +1,67 @@
+#!/bin/bash
+# nodo-eth-programas — instala o actualiza Reth o Nimbus en el LXC de Ethereum (como root).
+#   nodo-eth-programas reth   VERSIÓN SHA256                  p. ej. v2.12.1 21eb…
+#   nodo-eth-programas nimbus VERSIÓN ARCHIVO.tar.gz SHA256   p. ej. v26.12.0 nimbus-eth2_Linux_amd64_….tar.gz c1d2…
+# Solo descarga de las releases oficiales en GitHub (paradigmxyz/reth y status-im/nimbus-eth2) y solo
+# instala si el SHA-256 coincide con el que se le da (el del repositorio nodo-cripto, comprobado con la
+# firma PGP de Reth y el SHA-512 de Nimbus). Si el servicio estaba en marcha, lo reinicia con la versión nueva.
+# El usuario eth lo puede ejecutar con sudo (lo usa el panel por SSH para «Actualizar»).
+set -Eeuo pipefail
+umask 022
+
+fallo() { echo "ERROR: $*" >&2; exit 1; }
+[[ $EUID -eq 0 ]] || fallo "hay que ejecutarlo como root"
+[[ "$(dpkg --print-architecture)" == amd64 ]] || fallo "solo hay binarios preparados para amd64"
+
+prog="${1:-}"
+case "$prog" in
+  reth)
+    (( $# == 3 )) || fallo "uso: nodo-eth-programas reth VERSIÓN SHA256"
+    ver="$2" sha="$3"
+    [[ "$ver" =~ ^v[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]] || fallo "versión de Reth no válida: $ver"
+    archivo="reth-${ver}-x86_64-unknown-linux-gnu.tar.gz"
+    url="https://github.com/paradigmxyz/reth/releases/download/${ver}/${archivo}"
+    unidad=reth ;;
+  nimbus)
+    (( $# == 4 )) || fallo "uso: nodo-eth-programas nimbus VERSIÓN ARCHIVO SHA256"
+    ver="$2" archivo="$3" sha="$4"
+    [[ "$ver" =~ ^v[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]] || fallo "versión de Nimbus no válida: $ver"
+    [[ "$archivo" =~ ^nimbus-eth2_Linux_amd64_${ver#v}_[0-9a-f]{7,12}\.tar\.gz$ ]] || fallo "archivo de Nimbus no válido: $archivo"
+    url="https://github.com/status-im/nimbus-eth2/releases/download/${ver}/${archivo}"
+    unidad=nimbus ;;
+  *) fallo "uso: nodo-eth-programas reth|nimbus …" ;;
+esac
+[[ "$sha" =~ ^[0-9a-f]{64}$ ]] || fallo "SHA-256 no válido"
+
+t="$(mktemp -d)"; trap 'rm -rf "$t"' EXIT
+echo "descargando $archivo…"
+curl -fsSL --retry 3 --proto '=https' -o "$t/$archivo" "$url" || fallo "no se pudo descargar $url"
+echo "$sha  $t/$archivo" | sha256sum -c --quiet - || fallo "el SHA-256 de $archivo no coincide: no se instala"
+mkdir "$t/x"; tar -xzf "$t/$archivo" -C "$t/x"
+
+if [[ "$prog" == reth ]]; then
+  bin="$(find "$t/x" -maxdepth 2 -type f -name reth | head -n1)"
+  [[ -n "$bin" ]] || fallo "no encuentro reth dentro de $archivo"
+  install -m 755 "$bin" /usr/local/bin/reth.nuevo && mv -f /usr/local/bin/reth.nuevo /usr/local/bin/reth
+else
+  bin="$(find "$t/x" -maxdepth 3 -type f -path '*/build/nimbus_beacon_node' | head -n1)"
+  [[ -n "$bin" ]] || fallo "no encuentro nimbus_beacon_node dentro de $archivo"
+  # La release trae el SHA-512 del binario: otra comprobación más
+  if [[ -f "$bin.sha512sum" ]]; then
+    want="$(awk '{print $1}' "$bin.sha512sum")"
+    [[ "$(sha512sum "$bin" | awk '{print $1}')" == "$want" ]] || fallo "el SHA-512 de nimbus_beacon_node no coincide"
+  fi
+  install -m 755 "$bin" /usr/local/bin/nimbus_beacon_node.nuevo && mv -f /usr/local/bin/nimbus_beacon_node.nuevo /usr/local/bin/nimbus_beacon_node
+fi
+
+mkdir -p /etc/ethereum
+f=/etc/ethereum/versiones
+touch "$f"
+sed -i "/^${prog}=/d" "$f"
+echo "${prog}=${ver}" >> "$f"
+echo "instalado $prog $ver"
+
+if systemctl is-active --quiet "$unidad.service"; then
+  echo "reiniciando $unidad…"
+  systemctl restart --no-block "$unidad.service"
+fi

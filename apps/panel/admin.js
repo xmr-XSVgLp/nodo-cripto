@@ -11,6 +11,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
+const eth = require('./eth');
 
 const HOME = os.homedir();
 const HASH_FILE = path.join(HOME, '.nodo-admin');
@@ -556,6 +557,8 @@ async function handle(req, res, url, services) {
       return send(res, 200, { ok: true });
     }
 
+    if (route === 'eth' || route.startsWith('eth/')) return eth.admin(req, res, route, send, readBody);
+
     if (req.method === 'GET' && route === 'job') return send(res, 200, { job: await jobState() });
 
     if (req.method === 'GET' && route === 'chains') return send(res, 200, await chainsState());
@@ -569,6 +572,7 @@ async function handle(req, res, url, services) {
       const stop = action.startsWith('stop');
       const list = stop ? units : await enabledOnly([...units].reverse());
       if (list.length) await run('systemctl', ['--user', '--no-block', stop ? 'stop' : 'start', ...list.map((u) => `${u}.service`)]);
+      await eth.todos(stop);   // y Ethereum, en su LXC
       return send(res, 200, { ok: true });
     }
 

@@ -1,0 +1,208 @@
+#!/usr/bin/python3 -I
+# nodo-eth-agente — lo único que el panel del nodo puede hacer por SSH en el LXC de Ethereum.
+# Es el «command=» forzado de la clave del panel en ~eth/.ssh/authorized_keys: da igual qué comando pida
+# el otro lado, SSH ejecuta este programa y aquí solo se aceptan estas órdenes (en SSH_ORIGINAL_COMMAND):
+#   ping
+#   estado                                   JSON con servicios, sincronización, pares, disco y memoria
+#   servicio reth|nimbus start|stop|restart
+#   logs reth|nimbus N                       últimas N líneas del journal (JSON)
+#   actualizar reth VERSIÓN SHA256           (sudo nodo-eth-programas: descarga oficial + SHA-256)
+#   actualizar nimbus VERSIÓN ARCHIVO SHA256
+# Nada de esto pasa por una shell: cada argumento se valida y se ejecuta un programa fijo.
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.request
+
+SERVICIOS = ('reth', 'nimbus')
+VERSIONES = '/etc/ethereum/versiones'
+DISCOS = ('/mnt/eth', '/mnt/eth-historial', '/')
+
+
+def salir(obj=None, error=None, codigo=0):
+    if error is not None:
+        sys.stdout.write(json.dumps({'error': error}) + '\n')
+        sys.exit(codigo or 1)
+    sys.stdout.write(json.dumps(obj) + '\n')
+    sys.exit(codigo)
+
+
+def ejecutar(args, timeout=30):
+    return subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+
+
+def rpc(metodo, params=None):
+    datos = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': metodo, 'params': params or []}).encode()
+    req = urllib.request.Request('http://127.0.0.1:8545', data=datos, headers={'Content-Type': 'application/json'})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        j = json.load(r)
+    if 'error' in j:
+        raise RuntimeError(j['error'].get('message', 'error'))
+    return j.get('result')
+
+
+def beacon(ruta):
+    with urllib.request.urlopen(f'http://127.0.0.1:5052{ruta}', timeout=5) as r:
+        return json.load(r).get('data')
+
+
+def hexint(v):
+    try:
+        return int(v, 16) if isinstance(v, str) else v
+    except ValueError:
+        return None
+
+
+def seguro(f):
+    try:
+        return f()
+    except Exception as e:  # el servicio puede estar parado o arrancando
+        return {'error': str(e)[:200]}
+
+
+def servicios():
+    out = {}
+    r = ejecutar(['systemctl', 'show', *[f'{s}.service' for s in SERVICIOS],
+                  '-p', 'Id,ActiveState,SubState,ActiveEnterTimestampMonotonic,NRestarts,UnitFileState'])
+    arranque = time.clock_gettime(time.CLOCK_MONOTONIC) * 1e6
+    for bloque in r.stdout.strip().split('\n\n'):
+        p = dict(l.split('=', 1) for l in bloque.split('\n') if '=' in l)
+        sid = p.get('Id', '').removesuffix('.service')
+        desde = int(p.get('ActiveEnterTimestampMonotonic') or 0)
+        out[sid] = {
+            'active': p.get('ActiveState'), 'sub': p.get('SubState'), 'enabled': p.get('UnitFileState'),
+            'restarts': int(p.get('NRestarts') or 0),
+            'uptimeSec': round((arranque - desde) / 1e6) if p.get('ActiveState') == 'active' and desde else None,
+        }
+    return out
+
+
+def reth():
+    sync = rpc('eth_syncing')
+    r = {'client': rpc('web3_clientVersion'), 'block': hexint(rpc('eth_blockNumber')), 'peers': hexint(rpc('net_peerCount')),
+         'chainId': hexint(rpc('eth_chainId')), 'syncing': False}
+    if sync:
+        r['syncing'] = {
+            'current': hexint(sync.get('currentBlock')), 'highest': hexint(sync.get('highestBlock')),
+            'starting': hexint(sync.get('startingBlock')),
+            'stages': [{'name': s.get('name'), 'block': hexint(s.get('block'))} for s in (sync.get('stages') or [])],
+        }
+    try:
+        b = rpc('eth_getBlockByNumber', ['latest', False])
+        r['blockTime'] = hexint(b.get('timestamp')) if b else None
+    except Exception:
+        r['blockTime'] = None
+    return r
+
+
+def nimbus():
+    s = beacon('/eth/v1/node/syncing') or {}
+    p = seguro(lambda: beacon('/eth/v1/node/peer_count') or {})
+    v = seguro(lambda: beacon('/eth/v1/node/version') or {})
+    return {
+        'version': v.get('version') if isinstance(v, dict) else None,
+        'headSlot': int(s.get('head_slot', 0)), 'syncDistance': int(s.get('sync_distance', 0)),
+        'isSyncing': bool(s.get('is_syncing')), 'isOptimistic': bool(s.get('is_optimistic')), 'elOffline': bool(s.get('el_offline')),
+        'peers': int(p.get('connected', 0)) if isinstance(p, dict) and 'connected' in p else None,
+    }
+
+
+def memoria():
+    m = {}
+    with open('/proc/meminfo') as f:
+        for l in f:
+            k, v = l.split(':', 1)
+            m[k] = int(v.split()[0]) * 1024
+    return {'total': m.get('MemTotal'), 'available': m.get('MemAvailable')}
+
+
+def discos():
+    out = []
+    for d in DISCOS:
+        if d != '/' and not os.path.ismount(d):
+            continue
+        s = os.statvfs(d)
+        out.append({'path': d, 'total': s.f_blocks * s.f_frsize, 'free': s.f_bavail * s.f_frsize})
+    return out
+
+
+def versiones():
+    v = {}
+    try:
+        with open(VERSIONES) as f:
+            for l in f:
+                if '=' in l:
+                    k, x = l.strip().split('=', 1)
+                    v[k] = x
+    except OSError:
+        pass
+    return v
+
+
+def estado():
+    with open('/proc/uptime') as f:
+        up = float(f.read().split()[0])
+    salir({
+        'ts': int(time.time() * 1000), 'hostname': os.uname().nodename, 'uptimeSec': round(up),
+        'load': list(os.getloadavg()), 'cpus': os.cpu_count(), 'mem': memoria(), 'disks': discos(),
+        'versions': versiones(), 'services': seguro(servicios), 'reth': seguro(reth), 'nimbus': seguro(nimbus),
+        'rpcPort': 8545,
+    })
+
+
+def logs(svc, n):
+    r = ejecutar(['journalctl', '-u', f'{svc}.service', '-n', str(n), '-o', 'json', '--no-pager',
+                  '--output-fields=MESSAGE,PRIORITY'], timeout=30)
+    out = []
+    for l in r.stdout.splitlines():
+        try:
+            j = json.loads(l)
+        except ValueError:
+            continue
+        msg = j.get('MESSAGE')
+        if isinstance(msg, list):
+            msg = bytes(msg).decode('utf-8', 'replace')
+        if msg is None:
+            continue
+        prio = j.get('PRIORITY')
+        out.append({'ts': int(j.get('__REALTIME_TIMESTAMP', '0')) // 1000, 'prio': int(prio) if prio is not None else None, 'msg': msg[:4000]})
+    salir({'svc': svc, 'entries': out})
+
+
+def main():
+    orden = os.environ.get('SSH_ORIGINAL_COMMAND', '').split()
+    if not orden:
+        salir(error='sin orden')
+    o, a = orden[0], orden[1:]
+    if o == 'ping' and not a:
+        salir({'ok': True, 'versions': versiones()})
+    if o == 'estado' and not a:
+        estado()
+    if o == 'servicio' and len(a) == 2 and a[0] in SERVICIOS and a[1] in ('start', 'stop', 'restart'):
+        r = ejecutar(['sudo', '-n', '/usr/bin/systemctl', '--no-block', a[1], f'{a[0]}.service'])
+        if r.returncode:
+            salir(error=(r.stderr.strip() or 'systemctl ha fallado')[:300])
+        salir({'ok': True})
+    if o == 'logs' and len(a) == 2 and a[0] in SERVICIOS and re.fullmatch(r'\d{1,4}', a[1]):
+        logs(a[0], max(10, min(int(a[1]), 5000)))
+    if o == 'actualizar' and a and a[0] in SERVICIOS:
+        if a[0] == 'reth' and len(a) == 3 and re.fullmatch(r'v\d{1,3}\.\d{1,3}\.\d{1,3}', a[1]) and re.fullmatch(r'[0-9a-f]{64}', a[2]):
+            pass
+        elif a[0] == 'nimbus' and len(a) == 4 and re.fullmatch(r'v\d{1,3}\.\d{1,3}\.\d{1,3}', a[1]) \
+                and re.fullmatch(r'nimbus-eth2_Linux_amd64_[0-9.]+_[0-9a-f]{7,12}\.tar\.gz', a[2]) and re.fullmatch(r'[0-9a-f]{64}', a[3]):
+            pass
+        else:
+            salir(error='argumentos no válidos')
+        r = ejecutar(['sudo', '-n', '/usr/local/sbin/nodo-eth-programas', *a], timeout=900)
+        salida = (r.stdout + r.stderr).strip()[-3000:]
+        if r.returncode:
+            salir(error=salida or 'la actualización ha fallado')
+        salir({'ok': True, 'output': salida, 'versions': versiones()})
+    salir(error='orden no permitida')
+
+
+if __name__ == '__main__':
+    main()

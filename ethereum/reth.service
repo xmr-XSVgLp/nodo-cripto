@@ -1,0 +1,29 @@
+[Unit]
+Description=Reth: nodo de Ethereum (capa de ejecución)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=eth
+Group=eth
+# RETH_EXTRA: opciones de este LXC (p. ej. el historial en otro disco con --datadir.static-files)
+EnvironmentFile=-/etc/ethereum/reth.env
+ExecStart=/usr/local/bin/reth node --chain mainnet --full \
+  --datadir /mnt/eth/reth $RETH_EXTRA \
+  --authrpc.addr 127.0.0.1 --authrpc.port 8551 --authrpc.jwtsecret /etc/ethereum/jwt.hex \
+  --http --http.addr 0.0.0.0 --http.port 8545 --http.api eth,net,web3 \
+  --metrics 127.0.0.1:9001 \
+  --port 30303 \
+  --log.file.max-files 0 --color never
+Restart=on-failure
+RestartSec=10
+# Al parar, Reth guarda lo que tiene en memoria: dale tiempo
+TimeoutStopSec=600
+KillSignal=SIGINT
+LimitNOFILE=1048576
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -139,6 +139,7 @@ paso_sistema() {
   si "$INSTALL_ELECTRS" && p+=(cargo rustc clang libclang-dev)
   si "$INSTALL_MEMPOOL" && p+=(nodejs npm mariadb-server rsync cargo rustc)
   if si "$INSTALL_PANEL" || si "$INSTALL_MONERO_RPC_PROXY"; then p+=(nodejs); fi
+  si "$INSTALL_PANEL" && p+=(openssh-client)   # el panel administra el LXC de Ethereum por SSH
   [[ "$NAS_TIPO" == nfs ]] && p+=(nfs-common)
   [[ "$NAS_TIPO" == smb ]] && p+=(cifs-utils)
   si "$INSTALL_XMR_EXPLORER" && p+=(libboost-all-dev libasio-dev libunbound-dev libunwind-dev libssl-dev libcurl4-openssl-dev
@@ -854,7 +855,7 @@ paso_panel() {
   titulo "Panel de estado"
   mkdir -p "$HOME/panel"
   local c=0 f
-  for f in server.js admin.js i18n.js index.html logs.html precios.html admin.html btc.svg knots.svg xmr.svg favicon.svg; do
+  for f in server.js admin.js eth.js i18n.js index.html logs.html precios.html admin.html btc.svg knots.svg xmr.svg eth.svg favicon.svg; do
     if ! cmp -s "$REPO/apps/panel/$f" "$HOME/panel/$f"; then install -m 644 "$REPO/apps/panel/$f" "$HOME/panel/$f"; c=1; fi
   done
   servicio panel && c=1 || true

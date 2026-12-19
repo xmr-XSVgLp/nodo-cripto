@@ -1,0 +1,25 @@
+[Unit]
+Description=Nimbus: nodo de Ethereum (capa de consenso)
+Wants=network-online.target reth.service
+After=network-online.target reth.service
+
+[Service]
+User=eth
+Group=eth
+ExecStart=/usr/local/bin/nimbus_beacon_node --network=mainnet --non-interactive \
+  --data-dir=/mnt/eth/nimbus --history=prune \
+  --el=http://127.0.0.1:8551 --jwt-secret=/etc/ethereum/jwt.hex \
+  --rest --rest-address=127.0.0.1 --rest-port=5052 \
+  --metrics --metrics-address=127.0.0.1 --metrics-port=8008 \
+  --tcp-port=9000 --udp-port=9000 \
+  --log-format=nocolors
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=180
+LimitNOFILE=1048576
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

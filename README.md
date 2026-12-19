@@ -159,6 +159,19 @@ Con `INSTALL_KNOTS=1` el nodo tiene también **Bitcoin Knots**, a la vez que Bit
 
 Para activarlo: monta el volumen, pon `INSTALL_KNOTS=1` en `nodo.conf` y ejecuta `./install.sh` (pide sudo para crear la base de datos `mempool_knots`).
 
+### Ethereum (en su propio LXC de Proxmox)
+
+Un nodo completo de Ethereum (**Reth** + **Nimbus**) en un contenedor LXC aparte, que crea y administra el panel: **Admin → Cadenas → Blockchain Ethereum**.
+
+1. En el panel eliges dónde va la cadena, la IP del contenedor, la RAM y los núcleos, y pulsas **Preparar la instalación**.
+   - **Todo en el NVMe**: un volumen nuevo (~2 TB recomendados; Reth en modo completo ocupa más de 1 TB).
+   - **Mixto**: el estado en el NVMe (~800 GB) y el historial de bloques y transacciones en un disco duro del host (`--datadir.static-files`). Ethereum entero en un disco duro no funciona: no llega a ponerse al día.
+2. El panel da un comando para la consola del **host** de Proxmox (como root). Descarga el script del panel, comprueba su SHA-256 y lo ejecuta. El script está en `ethereum/crear-lxc-eth.sh`; el panel le pone tus datos, su clave SSH pública y una contraseña de un solo uso (caduca a las 3 h y deja de valer al terminar).
+3. El script crea el LXC (Debian 13, sin privilegios), descarga Reth y Nimbus de sus releases oficiales y comprueba su SHA-256 (fijado en `ethereum/versiones.env`, comprobado con la firma PGP de Reth y el SHA-512 de Nimbus). Nimbus arranca desde un checkpoint: pide el último bloque final a dos servidores públicos distintos, tienen que coincidir y Nimbus lo verifica con su cliente ligero. El panel enseña el avance paso a paso; si algo falla, se arregla y se vuelve a ejecutar el mismo comando.
+4. Al terminar, el panel entra en el LXC por SSH (`eth@IP`, con su clave y la del LXC fijada) **solo** para las órdenes de `nodo-eth-agente`: estado, arrancar/parar/reiniciar Reth y Nimbus, logs y actualizar a las versiones del repositorio. No tiene una shell en el LXC. El LXC no acepta contraseñas por SSH.
+
+Desde entonces Ethereum sale en la página de estado, en Admin → Servicios (y en «Parar todos los nodos»), en Logs y en su página de Admin. El RPC para carteras de la red local es `http://<IP del LXC>:8545` (`eth`, `net`, `web3`). Ethereum **no va por Tor** (Reth y Nimbus usan la red directamente) y el horario de conexión no lo corta. RAM: Reth + Nimbus usan unos 10–12 GB.
+
 ### Proxmox: contenedor LXC
 
 `proxmox/crear-lxc.sh` crea, en el host de Proxmox, un contenedor Debian 13 sin privilegios listo para `./install.sh`:
@@ -242,6 +255,7 @@ El certificado SSL de electrs (50002) y del explorador de Monero (8081) es **aut
 | 50001, 50002 | electrs (sin cifrar / SSL) |
 | 50011, 50012 | electrs de Bitcoin Knots (sin cifrar / SSL), si está instalado |
 | 18081, 18089 | RPC de Monero (proxy con contraseña fuera de `ALLOW_IPS`) |
+| 8545 (LXC de Ethereum) | RPC de Ethereum para carteras, si está instalado. Reth y Nimbus usan además 30303 y 9000 hacia internet |
 | 8099 | Asistente de configuración y progreso de la instalación: solo mientras `install.sh` está en marcha (y 15 min después), con código de un solo uso |
 
 Todo lo demás (RPC de Bitcoin, P2P, Tor, I2P, base de datos) escucha solo en `127.0.0.1`. **No abras ningún puerto a internet en el router**: desde fuera se entra por Tor.

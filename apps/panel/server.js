@@ -10,6 +10,8 @@ const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
 const admin = require('./admin');
+const eth = require('./eth');
+eth.iniciar();
 
 const PORT = parseInt(process.env.PANEL_PORT || '8090', 10);
 const HOST = process.env.PANEL_HOST || '0.0.0.0';
@@ -346,6 +348,8 @@ const LOG_SOURCES = [
   ...SERVICES.map(([u, l]) => ({ id: u, label: l })),
   ...Object.entries(LOG_FILES).map(([id, f]) => ({ id, label: f.label })),
 ];
+// Con Ethereum instalado (su LXC), también sus logs, que se piden por SSH
+const logSources = () => (eth.instalado() ? [...LOG_SOURCES, ...Object.entries(eth.SERVICIOS).map(([id, label]) => ({ id: `eth-${id}`, label }))] : LOG_SOURCES);
 const ANSI = /\x1b\[[0-9;]*[A-Za-z]/g;
 // Por si algún programa escribe una contraseña o un token en el log: se oculta el valor.
 const REDACT = [
@@ -419,6 +423,10 @@ async function getLogs(src, lines) {
     return j.concat(b).sort((x, y) => x.ts - y.ts).slice(-lines);
   }
   if (LOG_FILES[src]) return fileLogs(src, lines);
+  if (src.startsWith('eth-') && eth.instalado()) {
+    return (await eth.logs(src.slice(4), lines)).flatMap((x) => clean(x.msg).split('\n').filter((t) => t.trim())
+      .map((t) => ({ ts: x.ts, src: src.slice(4), level: levelOf(x.prio, t), msg: t })));
+  }
   if (SERVICES.some(([u]) => u === src)) return journalLogs([src], lines);
   throw new Error('fuente desconocida');
 }
@@ -550,7 +558,7 @@ http.createServer((req, res) => {
   const url = req.url.split('?')[0];
   if (url === '/api/status') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    return res.end(JSON.stringify(snapshot));
+    return res.end(JSON.stringify({ ...snapshot, ethereum: eth.snapshot() }));
   }
   if (url === '/api/logs') {
     const q = new URL(req.url, 'http://x').searchParams;
@@ -558,14 +566,16 @@ http.createServer((req, res) => {
     const lines = Math.min(Math.max(parseInt(q.get('lines') || '500', 10) || 500, 10), 5000);
     getLogs(src, lines).then((entries) => {
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-      res.end(JSON.stringify({ src, lines, sources: LOG_SOURCES, entries, now: Date.now() }));
+      res.end(JSON.stringify({ src, lines, sources: logSources(), entries, now: Date.now() }));
     }, (e) => {
-      res.writeHead(src === 'all' || LOG_SOURCES.some((x) => x.id === src) ? 500 : 400, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: e.message, sources: LOG_SOURCES }));
+      res.writeHead(src === 'all' || logSources().some((x) => x.id === src) ? 500 : 400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: e.message, sources: logSources() }));
     });
     return;
   }
   if (url.startsWith('/api/admin/')) return admin.handle(req, res, url, SERVICES);
+  // El script de Proxmox que crea el LXC de Ethereum (con su contraseña de un solo uso)
+  if (url.startsWith('/eth/')) return eth.publico(req, res, url);
   if (url === '/admin' || url === '/admin.html') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Frame-Options': 'DENY' });
     return fs.createReadStream(path.join(__dirname, 'admin.html')).pipe(res);
@@ -586,7 +596,7 @@ http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' });
     return fs.createReadStream(path.join(__dirname, 'i18n.js')).pipe(res);
   }
-  if (['/btc.svg', '/knots.svg', '/xmr.svg', '/favicon.svg'].includes(url)) {
+  if (['/btc.svg', '/knots.svg', '/xmr.svg', '/eth.svg', '/favicon.svg'].includes(url)) {
     res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'max-age=86400' });
     return fs.createReadStream(path.join(__dirname, url.slice(1))).pipe(res);
   }

@@ -118,6 +118,7 @@
     <section class="card" id="c-btc"></section>
     <section class="card" id="c-knots" hidden></section>
     <section class="card" id="c-xmr"></section>
+    <section class="card" id="c-eth" hidden></section>
     <section class="card" id="c-svc"></section>
     <section class="card" id="c-priv"></section>
     <section class="card" id="c-sys"></section>
@@ -128,6 +129,14 @@
 </main>
 <script>
 I18N.add({
+  // Ethereum
+  "Disco {p}": "Disk {p}", "Servicios": "Services",
+  "Etapa": "Stage",
+  "Reth no contesta": "Reth is not responding",
+  "Sincronizando": "Syncing",
+  "faltan {n}": "{n} behind",
+  "slot {s}": "slot {s}",
+  "{n} pares": "{n} peers",
   'Sincroniza desde': 'Syncs from', 'tu Bitcoin Core (red interna); al terminar pasa a Tor': 'your Bitcoin Core (internal network); switches to Tor when done', 'la red, por Tor': 'the network, over Tor',
   'Explorador de Bitcoin Knots (mempool)': 'Bitcoin Knots explorer (mempool)',
   'Panel · nodo': 'Panel · node',
@@ -297,6 +306,35 @@ function render(d) {
         ${row('Trezor / Electrum', `<span class="mono">${ip}:50012:s</span>`)}
         ${row(t('Explorador'), `<a href="http://${ip}/knots/" target="_blank" rel="noopener">http://${ip}/knots/</a>`)}
         ${k.warnings && k.warnings.length ? row(t('Avisos'), `<span style="color:var(--warn)">${esc([].concat(k.warnings).join(' · '))}</span>`) : ''}
+      </div>`;
+  }
+
+  // Ethereum (en su propio LXC; el panel lo consulta por SSH)
+  const E = d.ethereum;
+  $('c-eth').hidden = !E || E.fase !== 'instalado';
+  if (E && E.fase === 'instalado') {
+    const st = E.estado || {}, r = st.reth || {}, n = st.nimbus || {}, sv = st.services || {};
+    const sync = r.syncing || null;
+    const ethOk = !E.error && !r.error && !n.error && !sync && !n.isSyncing && !n.elOffline;
+    if (!ethOk) problems.push('Ethereum');
+    const svc = (id, name) => { const a = (sv[id] || {}).active; return `${dot(a === 'active' ? 'ok' : a === 'activating' ? 'warn' : 'bad')} ${name}`; };
+    const m = st.mem || {};
+    $('c-eth').innerHTML = `
+      <h2><span class="logo img" style="background:#627eea"><img src="eth.svg" alt="Ξ"></span>Ethereum <span class="tag">${esc(((r.client || '').split('/')[1] || '').replace(/-.*$/, ''))}</span></h2>
+      ${E.error ? `<div class="err">⚠ ${esc(E.error)}</div>` : ''}
+      <div class="big">
+        <div><div class="v">${num(sync ? sync.current : r.block)}</div><div class="l">${t('bloque')}</div></div>
+        <div><div class="v">${r.blockTime && !sync ? ago(r.blockTime) : '—'}</div><div class="l">${t('desde el último bloque')}</div></div>
+        <div><div class="v">${r.peers != null ? num(r.peers) : '—'}</div><div class="l">${t('conexiones')}</div></div>
+      </div>
+      <div class="rows">
+        ${row(t('Estado'), `${dot(ethOk ? 'ok' : 'warn')} ${r.error ? esc(t('Reth no contesta')) : sync ? (sync.highest ? t('Sincronizando {p} %', { p: (sync.current / sync.highest * 100).toFixed(2) }) : t('Sincronizando')) : t('Sincronizado')}`)}
+        ${sync && sync.stages && sync.stages.length ? row(t('Etapa'), esc((sync.stages.find((s) => sync.highest && s.block < sync.highest) || {}).name || '—')) : ''}
+        ${row('Nimbus', n.error ? `${dot('bad')} ${esc(n.error)}` : `${dot(!n.isSyncing && !n.elOffline ? 'ok' : 'warn')} ${t('slot {s}', { s: num(n.headSlot) })}${n.syncDistance ? ` · ${t('faltan {n}', { n: num(n.syncDistance) })}` : ''} · ${t('{n} pares', { n: num(n.peers) })}`)}
+        ${row(t('Servicios'), `${svc('reth', 'Reth')} &nbsp; ${svc('nimbus', 'Nimbus')}`)}
+        ${row('LXC', `${esc(E.ctid || '')} · <span class="mono">${esc(E.ip || '')}</span> · RAM ${bytes(m.total && m.total - m.available)} / ${bytes(m.total)}`)}
+        ${(st.disks || []).filter((x) => x.path !== '/').map((x) => row(t('Disco {p}', { p: x.path }), `${bytes(x.total - x.free)} / ${bytes(x.total)}`)).join('')}
+        ${row('RPC', `<span class="mono">http://${esc(E.ip || '')}:8545</span>`)}
       </div>`;
   }
 
