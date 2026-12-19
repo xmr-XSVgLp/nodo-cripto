@@ -48,6 +48,9 @@ NODE_NAME=nodo.lan
 EXTRA_SANS=
 # IP de la máquina en la red local. Vacío = se detecta sola (la de la ruta por defecto).
 LAN_IP=
+# Puerto del panel (http://IP:PANEL_PORT, solo desde la red local). La web de los exploradores va en el 80:
+# http://IP/ (inicio), /btc/ (Bitcoin, mempool) y /xmr/ (Monero).
+PANEL_PORT=8090
 # Redes que entran al RPC de Monero (18081/18089) SIN contraseña. Separadas por comas, IPs o CIDR.
 # El resto de IPs tiene que dar usuario y contraseña (se generan en ~/.monero-rpc-login).
 ALLOW_IPS=192.168.0.0/16

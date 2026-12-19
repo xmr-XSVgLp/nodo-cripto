@@ -67,7 +67,7 @@
 <body>
 <header>
   <h1 data-i18n>Panel de nodos</h1>
-  <nav class="nav"><a href="./" data-i18n>Estado</a><a href="precios" data-i18n>Precios</a><a href="logs" class="on" data-i18n>Logs</a><a href="admin" data-i18n>Admin</a><a href="/" title="Explorador de Bitcoin (mempool)" data-i18n-attr="title">Mempool ↗</a><a data-xmr-port="8081" href="#" hidden title="Explorador de bloques de Monero" data-i18n-attr="title" data-i18n>Explorador XMR ↗</a></nav>
+  <nav class="nav"><a href="./" data-i18n>Estado</a><a href="precios" data-i18n>Precios</a><a href="logs" class="on" data-i18n>Logs</a><a href="admin" data-i18n>Admin</a><a data-exp="btc" href="#" hidden title="Explorador de Bitcoin (mempool)" data-i18n-attr="title">Bitcoin ↗</a><a data-exp="xmr" href="#" hidden title="Explorador de bloques de Monero" data-i18n-attr="title">Monero ↗</a></nav>
   <select class="lang-sel"></select>
   <span class="spacer"></span>
   <span class="updated" id="updated"></span>
@@ -217,10 +217,11 @@ window.addEventListener('langchange', () => {
 load(); schedule();
 </script>
 <script>
-// Enlace al explorador de Monero (otro puerto del mismo nodo); solo se muestra si está instalado
+// Enlaces a los exploradores (web del nodo en el puerto 80: /btc/ y /xmr/), con la IP local del nodo,
+// por si su nombre no está en el DNS. Solo se muestran los que están instalados.
 fetch('api/status', { cache: 'no-store' }).then((r) => r.json()).then((d) => {
-  const p = d && d.system && d.system.xmrExplorerPort; const a = document.querySelector('a[data-xmr-port]');
-  if (p && a) { a.href = `https://${location.hostname}:${p}/`; a.hidden = false; }
+  const s = (d && d.system) || {}; const ip = s.lanIp || location.hostname; const ex = s.explorers || {};
+  for (const a of document.querySelectorAll('a[data-exp]')) if (ex[a.dataset.exp]) { a.href = `http://${ip}/${a.dataset.exp}/`; a.hidden = false; }
 }).catch(() => {});
 </script>
 </body>

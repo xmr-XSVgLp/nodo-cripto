@@ -2,6 +2,12 @@
 // - Sirve los ficheros estáticos de frontend/dist/mempool/browser/<idioma>/
 // - Reenvía /api/v1/* y /api/* al backend (127.0.0.1:8999), igual que nginx-mempool.conf
 // - Reenvía los websockets de /api/v1/ws y /ws al backend
+// En la red local (puerto 80 y HTTPS) la web junta los dos exploradores:
+//   /       página de inicio para elegir explorador (inicio.html)
+//   /btc/   mempool (explorador de Bitcoin): se sirve con <base href="/btc/…">; la API sigue en /api
+//   /xmr/   explorador de Monero (xmrblocks, 127.0.0.1:8082), con sus enlaces pasados a /xmr/…
+//   /panel  el panel tiene su propio servidor (http://IP:PANEL_PORT): se redirige allí
+// Por el servicio onion (PORT, 8080 en local) mempool sigue en la raíz, como siempre, y nada más.
 const http = require('http');
 const net = require('net');
 const fs = require('fs');
@@ -54,10 +60,16 @@ function proxy(req, res, target) {
   req.pipe(p);
 }
 
-function sendFile(res, file) {
+function sendFile(res, file, prefix = '') {
   const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
   const headers = { 'Content-Type': type };
   if (!file.endsWith('.html')) headers['Cache-Control'] = 'public, max-age=3600';
+  if (prefix && file.endsWith('.html')) {
+    // La app de Angular toma sus rutas de <base href>: /es/ pasa a /btc/es/
+    const html = fs.readFileSync(file, 'utf8').replace(/<base href="\//, `<base href="${prefix}/`);
+    res.writeHead(200, headers);
+    return res.end(html);
+  }
   res.writeHead(200, headers);
   fs.createReadStream(file).pipe(res);
 }
@@ -66,9 +78,10 @@ function isFile(f) {
   try { return f.startsWith(ROOT) && fs.statSync(f).isFile(); } catch { return false; }
 }
 
-function serveStatic(req, res) {
+function serveStatic(req, res, prefix = '', spa = true) {
   let urlPath;
   try { urlPath = decodeURIComponent(req.url.split('?')[0]); } catch { res.writeHead(400); return res.end(); }
+  if (prefix) urlPath = urlPath.slice(prefix.length) || '/';
   const available = langs();
   const first = urlPath.split('/')[1];
   let lang, rest;
@@ -81,35 +94,109 @@ function serveStatic(req, res) {
     path.join(ROOT, rest),
     path.join(ROOT, DEFAULT_LANG, rest),
   ].map((p) => path.normalize(p));
-  for (const c of candidates) if (isFile(c)) return sendFile(res, c);
+  for (const c of candidates) if (isFile(c)) return sendFile(res, c, prefix);
+  if (!spa) return false;
 
   // Rutas de la app (Angular): devolver el index.html del idioma
   const index = path.join(ROOT, lang, 'index.html');
-  if (isFile(index)) return sendFile(res, index);
+  if (isFile(index)) return sendFile(res, index, prefix);
   res.writeHead(404); res.end('not found');
 }
 
-// Panel de estado (~/panel, en 127.0.0.1:8090): solo por HTTPS en la red local, nunca por el servicio onion (HTTP 8080)
+// El panel ya no pasa por aquí: tiene su propio servidor HTTP (PANEL_PORT). Los enlaces antiguos se redirigen.
 const PANEL_PORT = parseInt(process.env.PANEL_PORT || '8090', 10);
 function panel(req, res) {
   if (req.socket.localPort === PORT) { res.writeHead(404); return res.end('not found'); }
-  if (req.url === '/panel') { res.writeHead(301, { Location: '/panel/' }); return res.end(); }
-  const target = req.url.slice('/panel'.length) || '/';
-  const p = http.request(
-    { host: '127.0.0.1', port: PANEL_PORT, method: req.method, path: target, headers: { ...req.headers, host: `127.0.0.1:${PANEL_PORT}` } },
-    (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); }
-  );
-  p.on('error', () => { if (!res.headersSent) res.writeHead(502); res.end('panel no disponible'); });
+  const host = (req.headers.host || '').replace(/:\d+$/, '').replace(/[^A-Za-z0-9.\-[\]:]/g, '');
+  const rest = req.url.slice('/panel'.length).replace(/^\/?/, '/');
+  res.writeHead(302, { Location: `http://${host}:${PANEL_PORT}${rest}` });
+  res.end();
+}
+
+// Explorador de Monero en /xmr/: sus páginas usan rutas absolutas (/tx/…, /block/…, /css/…), que
+// chocarían con las de mempool; se le quita el prefijo al pedir y se le pone a los enlaces al responder.
+const XMR_PREFIX = '/xmr';
+const XMR_EXPLORER_LOCAL = parseInt(process.env.XMR_EXPLORER_LOCAL || '8082', 10);
+function monero(req, res) {
+  if (req.socket.localPort === PORT) { res.writeHead(404); return res.end('not found'); }
+  if (req.url === XMR_PREFIX) { res.writeHead(301, { Location: `${XMR_PREFIX}/` }); return res.end(); }
+  const target = req.url.slice(XMR_PREFIX.length) || '/';
+  const headers = { ...req.headers, host: `127.0.0.1:${XMR_EXPLORER_LOCAL}`, 'accept-encoding': 'identity' };
+  const p = http.request({ host: '127.0.0.1', port: XMR_EXPLORER_LOCAL, method: req.method, path: target, headers }, (r) => {
+    const h = { ...r.headers };
+    if (typeof h.location === 'string' && h.location.startsWith('/') && !h.location.startsWith('//')) h.location = `${XMR_PREFIX}${h.location}`;
+    if (!/text\/html/i.test(h['content-type'] || '')) { res.writeHead(r.statusCode, h); return r.pipe(res); }
+    const chunks = [];
+    r.on('data', (c) => chunks.push(c));
+    r.on('end', () => {
+      const html = Buffer.concat(chunks).toString('utf8')
+        .replace(/\b(href|action|src)=(["'])\/(?!\/)/gi, `$1=$2${XMR_PREFIX}/`)
+        .replace(/(content=["']\d+;\s*url=)\/(?!\/)/gi, `$1${XMR_PREFIX}/`);
+      const body = Buffer.from(html, 'utf8');
+      delete h['content-length']; delete h['transfer-encoding'];
+      h['content-length'] = body.length;
+      res.writeHead(r.statusCode, h); res.end(body);
+    });
+  });
+  p.on('error', () => {
+    if (!res.headersSent) res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Explorador de Monero no disponible (¿está parado?)');
+  });
   req.pipe(p);
 }
 
-function handler(req, res) {
-  if (req.url === '/panel' || req.url.startsWith('/panel/')) return panel(req, res);
-  if (req.url.startsWith('/api/v1/services')) { res.writeHead(404); return res.end(); }
-  if (req.url === '/api' || req.url === '/api/') return serveStatic(req, res);
+// Página de inicio (elegir explorador)
+const INICIO = path.join(__dirname, 'inicio.html');
+// ¿El visitante está en la red local? (IPv4 privadas, enlace local, ULA de IPv6, localhost)
+function ipLocal(ip) {
+  const v = String(ip || '').replace(/^::ffff:/, '');
+  const m = v.match(/^(\d+)\.(\d+)\.\d+\.\d+$/);
+  if (m) {
+    const a = +m[1], b = +m[2];
+    return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
+  }
+  return v === '::1' || /^f[cd][0-9a-f]{2}:/i.test(v) || /^fe[89ab][0-9a-f]:/i.test(v);
+}
+
+function inicio(req, res) {
+  try {
+    // El enlace al panel solo se enseña a quien entra desde la red local, con la IP del nodo
+    const local = ipLocal(req.socket.remoteAddress);
+    const ip = String(req.socket.localAddress || '').replace(/^::ffff:/, '');
+    const host = ip.includes(':') ? `[${ip}]` : ip;
+    const html = fs.readFileSync(INICIO, 'utf8')
+      .replace('__PANEL__', local && ip ? `http://${host}:${PANEL_PORT}/` : '')
+      .replace('__XMR__', process.env.XMR_EXPLORER === '0' ? '0' : '1');
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+    res.end(html);
+  } catch { res.writeHead(302, { Location: '/btc/' }); res.end(); }
+}
+
+function api(req, res) {
+  if (req.url.startsWith('/api/v1/services')) { res.writeHead(404); res.end(); return true; }
   const target = backendPath(req.url);
-  if (target) return proxy(req, res, target);
-  serveStatic(req, res);
+  if (target) { proxy(req, res, target); return true; }
+  return false;
+}
+
+function handler(req, res) {
+  const u = req.url;
+  // Servicio onion: mempool en la raíz, como siempre
+  if (req.socket.localPort === PORT) {
+    if (u === '/api' || u === '/api/') return serveStatic(req, res);
+    if (api(req, res)) return;
+    return serveStatic(req, res);
+  }
+  if (u === '/' || u.startsWith('/?') || u === '/index.html') return inicio(req, res);
+  if (u === '/panel' || u.startsWith('/panel/')) return panel(req, res);
+  if (u === XMR_PREFIX || u.startsWith(`${XMR_PREFIX}/`)) return monero(req, res);
+  if (u === '/btc') { res.writeHead(301, { Location: '/btc/' }); return res.end(); }
+  if (u.startsWith('/btc/')) return serveStatic(req, res, '/btc');
+  if (api(req, res)) return;
+  // Ficheros de mempool con ruta absoluta (/resources/…); el resto son rutas de mempool sin /btc
+  if (serveStatic(req, res, '', false) !== false) return;
+  res.writeHead(302, { Location: `/btc${u}` });
+  res.end();
 }
 
 // Websockets
@@ -131,6 +218,16 @@ function onUpgrade(req, socket, head) {
 const httpServer = http.createServer(handler);
 httpServer.on('upgrade', onUpgrade);
 httpServer.listen(PORT, HOST, () => console.log(`mempool frontend en http://${HOST}:${PORT} (backend ${BACKEND_HOST}:${BACKEND_PORT})`));
+
+// HTTP en la red local (HTTP_PLAIN_PORTS, p. ej. 80): la web normal, sin redirigir a https://
+const PLAIN_PORTS = (process.env.HTTP_PLAIN_PORTS || '').split(',').map((x) => parseInt(x, 10)).filter((n) => n > 0);
+for (const p of PLAIN_PORTS) {
+  const srv = http.createServer(handler);
+  srv.on('upgrade', onUpgrade);
+  srv.on('error', (e) => console.error(`No se pudo abrir 0.0.0.0:${p} (http): ${e.code}`));
+  const h = process.env.HTTPS_HOST || '0.0.0.0';
+  srv.listen(p, h, () => console.log(`mempool frontend: http en ${h}:${p}`));
+}
 
 // HTTPS opcional: TLS_CERT y TLS_KEY con las rutas del certificado y la clave.
 // HTTPS_PORTS: puertos (separados por comas) que aceptan https:// y redirigen http:// a https://

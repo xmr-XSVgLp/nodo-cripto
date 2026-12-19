@@ -6,12 +6,12 @@ Instala en **Debian 13** un nodo propio de **Bitcoin** y **Monero** que sale a i
 |---|---|
 | **Bitcoin Core** (`bitcoind`) | Nodo completo de Bitcoin, solo por Tor y con envío privado de transacciones |
 | **electrs** | Servidor Electrum para Electrum, Sparrow, Trezor Suite… (50001 sin cifrar, 50002 con SSL) |
-| **mempool** | Explorador de bloques de Bitcoin (web HTTPS en el 443) |
+| **mempool** | Explorador de bloques de Bitcoin (`http://<IP>/btc/`) |
 | **Monero** (`monerod`) | Nodo Monero: P2P por Tor (o por internet, si lo eliges), transacciones y entradas solo por Tor e I2P |
-| **Explorador de Monero** | [onion-monero-blockchain-explorer](https://github.com/moneroexamples/onion-monero-blockchain-explorer), un "mempool de Monero" (HTTPS en el 8081) |
+| **Explorador de Monero** | [onion-monero-blockchain-explorer](https://github.com/moneroexamples/onion-monero-blockchain-explorer), un "mempool de Monero" (`http://<IP>/xmr/`, y HTTPS en el 8081) |
 | **Proxy RPC de Monero** | RPC completo de Monero en la red local (18081 / 18089): sin contraseña desde las redes que elijas y con contraseña desde el resto |
 | **Tor** e **I2P** (`i2pd`) | Instancias propias del usuario, con direcciones `.onion` para electrs, mempool, Monero y el explorador |
-| **Panel de estado** | `https://<nodo>/panel`: estado de todo, nodos conectados, precios, logs y cómo conectar las carteras |
+| **Panel de estado** | `http://<IP>:8090`: estado de todo, nodos conectados, precios, logs, cómo conectar las carteras y administración |
 
 Las descargas se comprueban antes de instalarlas:
 - **Bitcoin Core:** SHA-256, y además al menos 3 firmas de sus constructores (claves de `bitcoin-core/guix.sigs`).
@@ -179,19 +179,22 @@ Las contraseñas (RPC, Monero, admin), el certificado y las direcciones .onion d
 
 Al terminar, `./install.sh` muestra un resumen con todas las direcciones. Siempre puedes volver a verlo con `./install.sh resumen`.
 
+`<IP>` es la IP del nodo en tu red (`LAN_IP`); si su nombre (`NODE_NAME`) está en tu DNS, también vale el nombre.
+
 | Uso | Dirección |
 |---|---|
-| Panel de estado | `https://<NODE_NAME>/panel` |
-| Explorador de Bitcoin | `https://<NODE_NAME>` |
-| Explorador de Monero | `https://<NODE_NAME>:8081` |
-| Electrum / Sparrow / Trezor Suite | `<NODE_NAME>:50002:s` (SSL) o `<NODE_NAME>:50001:t` |
-| Carteras Monero | `<NODE_NAME>:18089` (o `:18081`) |
-| Atomic swaps (eigenwallet, asb) | Electrum `tcp://<NODE_NAME>:50001` y nodo Monero `http://<NODE_NAME>:18089` |
+| Panel de estado | `http://<IP>:8090` (`PANEL_PORT`, solo desde la red local) |
+| Exploradores | `http://<IP>`: página de inicio para elegir explorador |
+| Explorador de Bitcoin | `http://<IP>/btc/` |
+| Explorador de Monero | `http://<IP>/xmr/` (o `https://<IP>:8081`) |
+| Electrum / Sparrow / Trezor Suite | `<IP>:50002:s` (SSL) o `<IP>:50001:t` |
+| Carteras Monero | `<IP>:18089` (o `:18081`) |
+| Atomic swaps (eigenwallet, asb) | Electrum `tcp://<IP>:50001` y nodo Monero `http://<IP>:18089` |
 | Desde fuera de casa | las direcciones `.onion` del resumen y del panel |
 
 ### Página de admin del panel
 
-En `https://<NODE_NAME>/panel/admin`, con un menú arriba (y el idioma, español o inglés, como el resto del panel):
+En `http://<IP>:8090/admin`, con un menú arriba (y el idioma, español o inglés, como el resto del panel):
 
 - **Servicios**: arrancar, parar y reiniciar cada servicio (con iconos), parar y arrancar todos los nodos a la vez, y un interruptor para apagar o encender todo excepto el panel (también Tor, I2P, las webs con SSL y el RPC de Monero).
 - **Red**: cortar o conectar la red al momento (bitcoind y monerod siguen en marcha pero sin pares); activar o desactivar Tor e I2P; Bitcoin solo por Tor o por internet, conexiones entrantes, envío privado, máximo de conexiones y límite de subida; Monero: por dónde sincroniza y por dónde salen tus transacciones, número de pares y límites de velocidad.
@@ -209,16 +212,20 @@ Antes hay que ponerle una contraseña (de 12 caracteres o más) desde una termin
 ```bash
 ./install.sh admin
 ```
-La sesión caduca a los 30 minutos sin usarla. Tras 5 contraseñas mal seguidas, la entrada se bloquea 15 minutos. Como el resto del panel, solo se abre desde la red local, nunca por Tor.
+La sesión caduca a los 30 minutos sin usarla. Tras 5 contraseñas mal seguidas, la entrada se bloquea 15 minutos. Como el resto del panel, solo contesta a IPs de la red local y no tiene servicio onion.
 
-El certificado es **autofirmado**: la primera vez el navegador y las carteras avisan. Comprueba que la huella SHA-256 coincide con la del resumen o la del panel.
+El panel va por **HTTP** sin cifrar (así el navegador puede guardar la contraseña sin avisos de certificado). Dentro de tu red, alguien que pueda espiar el tráfico (p. ej. en una wifi compartida) podría ver la contraseña de admin: úsalo en una red de confianza.
+
+El certificado SSL de electrs (50002) y del explorador de Monero (8081) es **autofirmado**: la primera vez las carteras y el navegador avisan. Comprueba que la huella SHA-256 coincide con la del resumen o la del panel.
 
 ### Puertos abiertos en la red local
 
 | Puerto | Qué |
 |---|---|
-| 80, 443, 8443 | Web de mempool y panel (80 redirige a HTTPS) |
-| 8081 | Explorador de Monero (HTTPS) |
+| 80 | Web de los exploradores: inicio, `/btc/` (mempool) y `/xmr/` (Monero). El enlace al panel solo aparece desde la red local |
+| 443, 8443 | Lo mismo por HTTPS |
+| 8090 | Panel (`PANEL_PORT`), HTTP, solo IPs de la red local |
+| 8081 | Explorador de Monero (HTTPS, directo) |
 | 50001, 50002 | electrs (sin cifrar / SSL) |
 | 18081, 18089 | RPC de Monero (proxy con contraseña fuera de `ALLOW_IPS`) |
 | 8099 | Asistente de configuración y progreso de la instalación: solo mientras `install.sh` está en marcha (y 15 min después), con código de un solo uso |

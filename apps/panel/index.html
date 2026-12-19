@@ -105,7 +105,7 @@
 <header>
   <h1 data-i18n>Panel de nodos</h1>
   <span class="host" id="host">—</span>
-  <nav class="nav"><a href="./" class="on" data-i18n>Estado</a><a href="precios" data-i18n>Precios</a><a href="logs" data-i18n>Logs</a><a href="admin" data-i18n>Admin</a><a href="/" title="Explorador de Bitcoin (mempool)" data-i18n-attr="title">Mempool ↗</a><a data-xmr-port="8081" href="#" hidden title="Explorador de bloques de Monero" data-i18n-attr="title" data-i18n>Explorador XMR ↗</a></nav>
+  <nav class="nav"><a href="./" class="on" data-i18n>Estado</a><a href="precios" data-i18n>Precios</a><a href="logs" data-i18n>Logs</a><a href="admin" data-i18n>Admin</a><a data-exp="btc" href="#" hidden title="Explorador de Bitcoin (mempool)" data-i18n-attr="title">Bitcoin ↗</a><a data-exp="xmr" href="#" hidden title="Explorador de bloques de Monero" data-i18n-attr="title">Monero ↗</a></nav>
   <select class="lang-sel"></select>
   <span class="spacer"></span>
   <span class="pill" id="overall"><span class="dot"></span><span data-i18n>Cargando…</span></span>
@@ -311,7 +311,7 @@ function render(d) {
     <hr>
     <div class="rows">
       ${row('Trezor / Electrum', `<span class="mono">${esc(nodeHost(d))}:50002:s</span>`)}
-      ${row(t('Explorador'), `<a href="/">https://${esc(nodeHost(d))}</a>`)}
+      ${row(t('Explorador'), `<a href="http://${esc(nodeHost(d))}/">http://${esc(nodeHost(d))}</a>`)}
     </div>`;
 
   // Tor e I2P
@@ -362,8 +362,9 @@ function render(d) {
 }
 
 
-// Nombre del nodo: NODE_NAME del servicio o, si no hay, el nombre con el que se ha abierto la página
-const nodeHost = (d) => ((d && d.system) || {}).nodeName || location.hostname;
+// Dirección del nodo en los enlaces y en «Conectar carteras»: su IP local (funciona aunque el nombre no esté
+// en el DNS; el certificado SSL también la lleva). Si no se sabe, NODE_NAME o el nombre de la página.
+const nodeHost = (d) => { const s = (d && d.system) || {}; return s.lanIp || s.nodeName || location.hostname; };
 
 // ---------- Conectar carteras ----------
 let walletTab = localStorage.getItem('walletTab') || 'electrum';
@@ -531,10 +532,11 @@ window.addEventListener('langchange', () => {
 });
 </script>
 <script>
-// Enlace al explorador de Monero (otro puerto del mismo nodo); solo se muestra si está instalado
+// Enlaces a los exploradores (web del nodo en el puerto 80: /btc/ y /xmr/), con la IP local del nodo,
+// por si su nombre no está en el DNS. Solo se muestran los que están instalados.
 fetch('api/status', { cache: 'no-store' }).then((r) => r.json()).then((d) => {
-  const p = d && d.system && d.system.xmrExplorerPort; const a = document.querySelector('a[data-xmr-port]');
-  if (p && a) { a.href = `https://${location.hostname}:${p}/`; a.hidden = false; }
+  const s = (d && d.system) || {}; const ip = s.lanIp || location.hostname; const ex = s.explorers || {};
+  for (const a of document.querySelectorAll('a[data-exp]')) if (ex[a.dataset.exp]) { a.href = `http://${ip}/${a.dataset.exp}/`; a.hidden = false; }
 }).catch(() => {});
 </script>
 </body>

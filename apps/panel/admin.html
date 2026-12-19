@@ -169,7 +169,7 @@
 <body>
 <header>
   <h1 data-i18n>Panel de nodos</h1>
-  <nav class="nav"><a href="./" data-i18n>Estado</a><a href="precios" data-i18n>Precios</a><a href="logs" data-i18n>Logs</a><a href="admin" class="on" data-i18n>Admin</a><a href="/" title="Explorador de Bitcoin (mempool)" data-i18n-attr="title">Mempool ↗</a></nav>
+  <nav class="nav"><a href="./" data-i18n>Estado</a><a href="precios" data-i18n>Precios</a><a href="logs" data-i18n>Logs</a><a href="admin" class="on" data-i18n>Admin</a><a data-exp="btc" href="#" hidden title="Explorador de Bitcoin (mempool)" data-i18n-attr="title">Bitcoin ↗</a><a data-exp="xmr" href="#" hidden title="Explorador de bloques de Monero" data-i18n-attr="title">Monero ↗</a></nav>
   <span class="spacer"></span>
   <select class="lang-sel"></select>
   <button id="logout" hidden data-i18n>Salir</button>
@@ -212,12 +212,12 @@
   <div data-page="servicios">
     <section>
       <h2 data-i18n>Servicios</h2>
-      <p class="note" data-i18n>El panel y la web de mempool no se pueden parar desde aquí (sin ellos no llegarías a esta página), solo reiniciar. Bitcoin Core puede tardar varios minutos en parar.</p>
+      <p class="note" data-i18n>El panel no se puede parar desde aquí (sin él no llegarías a esta página), solo reiniciar. Bitcoin Core puede tardar varios minutos en parar.</p>
       <table id="svc"></table>
       <div class="row">
         <button class="danger" id="nodesStop" data-i18n>Parar todos los nodos</button>
         <button id="nodesStart" data-i18n>Arrancar todos los nodos</button>
-        <span class="st" data-i18n>Bitcoin, electrs, mempool, Monero y el explorador. Tor, I2P y el panel siguen en marcha.</span>
+        <span class="st" data-i18n>Bitcoin, electrs, mempool, Monero y la web de los exploradores. Tor, I2P y el panel siguen en marcha.</span>
       </div>
       <div class="power">
         <button type="button" class="psw" id="power" role="switch" aria-checked="false" aria-label="Todo excepto el panel" data-i18n-attr="aria-label">
@@ -228,7 +228,7 @@
         <div class="ptxt">
           <b data-i18n>Todo excepto el panel</b>
           <span class="pst" id="powerSt">—</span>
-          <span class="st" data-i18n>Los nodos y además las webs con SSL, el RPC de Monero, Tor e I2P. Solo quedan el panel y su servidor web (mempool web). Al encender solo arranca lo que está activado.</span>
+          <span class="st" data-i18n>Los nodos, la web de los exploradores, las webs con SSL, el RPC de Monero, Tor e I2P. Solo queda el panel. Al encender solo arranca lo que está activado.</span>
         </div>
       </div>
     </section>
@@ -468,7 +468,7 @@
 
     <section>
       <h2 data-i18n>Nombre del nodo</h2>
-      <p class="note" data-i18n>El nombre con el que entras al nodo en tu red (<code>https://<i>nombre</i>/panel</code>), el que se muestra en «Conectar carteras» y el que lleva el certificado SSL. Se guarda en <code>nodo.conf</code> (<code>NODE_NAME</code>) y se aplica con <code>./install.sh ssl panel</code>: el certificado se vuelve a emitir (las carteras con SSL te pedirán aceptarlo otra vez) y el panel se reinicia.</p>
+      <p class="note" data-i18n>El nombre del nodo en tu red: lo lleva el certificado SSL (electrs en el 50002, explorador de Monero en el 8081) junto con la IP. Los enlaces del panel usan la IP, así que funcionan aunque el nombre no esté en tu DNS. Se guarda en <code>nodo.conf</code> (<code>NODE_NAME</code>) y se aplica con <code>./install.sh ssl panel</code>: el certificado se vuelve a emitir (las carteras con SSL te pedirán aceptarlo otra vez) y el panel se reinicia.</p>
       <form id="nameForm" class="grid">
         <label for="nodename" data-i18n>Nombre (o IP)</label>
         <input type="text" id="nodename" class="wide" spellcheck="false" autocomplete="off" required maxlength="253" pattern="[A-Za-z0-9.\-]+">
@@ -514,14 +514,14 @@ I18N.add({
   'Desde aquí se pueden parar y reiniciar los nodos y cambiar su configuración.': 'From here you can stop and restart the nodes and change their configuration.',
   'Faltan las herramientas nuevas del panel (horario, copias, cadenas): en el nodo, ejecuta <code>cd ~/nodo-cripto &amp;&amp; git pull &amp;&amp; ./install.sh</code>.': 'The panel\'s new tools (schedule, backups, blockchains) are missing: on the node, run <code>cd ~/nodo-cripto &amp;&amp; git pull &amp;&amp; ./install.sh</code>.',
   // Servicios
-  'El panel y la web de mempool no se pueden parar desde aquí (sin ellos no llegarías a esta página), solo reiniciar. Bitcoin Core puede tardar varios minutos en parar.': 'The panel and the mempool website can\'t be stopped from here (without them you couldn\'t reach this page), only restarted. Bitcoin Core can take several minutes to stop.',
+  'El panel no se puede parar desde aquí (sin él no llegarías a esta página), solo reiniciar. Bitcoin Core puede tardar varios minutos en parar.': 'The panel can\'t be stopped from here (without it you couldn\'t reach this page), only restarted. Bitcoin Core can take several minutes to stop.',
   'Parar todos los nodos': 'Stop all nodes', 'Arrancar todos los nodos': 'Start all nodes',
   'Todo excepto el panel': 'Everything except the panel',
-  'Los nodos y además las webs con SSL, el RPC de Monero, Tor e I2P. Solo quedan el panel y su servidor web (mempool web). Al encender solo arranca lo que está activado.': 'The nodes plus the SSL websites, the Monero RPC, Tor and I2P. Only the panel and its web server (mempool web) remain. Switching on only starts what is enabled.',
+  'Los nodos, la web de los exploradores, las webs con SSL, el RPC de Monero, Tor e I2P. Solo queda el panel. Al encender solo arranca lo que está activado.': 'The nodes, the explorers website, the SSL websites, the Monero RPC, Tor and I2P. Only the panel remains. Switching on only starts what is enabled.',
   'Parando… (Bitcoin Core puede tardar varios minutos)': 'Stopping… (Bitcoin Core can take several minutes)', 'Arrancando…': 'Starting…',
   'Apagado': 'Off', 'Encendido · {n} de {total} en marcha': 'On · {n} of {total} running',
-  '¿Parar todo excepto el panel? También Tor, I2P, las webs con SSL y el RPC de Monero: las direcciones .onion y las carteras dejarán de funcionar hasta que lo arranques. Bitcoin Core puede tardar varios minutos en parar.': 'Stop everything except the panel? Also Tor, I2P, the SSL websites and the Monero RPC: the .onion addresses and wallets will stop working until you start it again. Bitcoin Core can take several minutes to stop.',
-  'Bitcoin, electrs, mempool, Monero y el explorador. Tor, I2P y el panel siguen en marcha.': 'Bitcoin, electrs, mempool, Monero and the explorer. Tor, I2P and the panel keep running.',
+  '¿Parar todo excepto el panel? También la web de los exploradores, Tor, I2P, las webs con SSL y el RPC de Monero: las direcciones .onion y las carteras dejarán de funcionar hasta que lo arranques. Bitcoin Core puede tardar varios minutos en parar.': 'Stop everything except the panel? Also the explorers website, Tor, I2P, the SSL websites and the Monero RPC: the .onion addresses and wallets will stop working until you start it again. Bitcoin Core can take several minutes to stop.',
+  'Bitcoin, electrs, mempool, Monero y la web de los exploradores. Tor, I2P y el panel siguen en marcha.': 'Bitcoin, electrs, mempool, Monero and the explorers website. Tor, I2P and the panel keep running.',
   'Reiniciar': 'Restart', 'Parar': 'Stop', 'Arrancar': 'Start',
   'en marcha': 'running', 'parado': 'stopped', 'con error': 'failed', 'arrancando': 'starting', 'parando': 'stopping', 'recargando': 'reloading',
   'Monero RPC (contraseña)': 'Monero RPC (password)', 'Explorador Monero': 'Monero explorer', 'Explorador Monero SSL': 'Monero explorer SSL', 'mempool web': 'mempool web',
@@ -635,7 +635,7 @@ I18N.add({
   'Redes o IPs que entran sin contraseña al RPC (18081 / 18089), separadas por comas. Ejemplo: <code>192.168.1.0/24,192.168.30.0/24</code>. Vacío = todos con contraseña. Se aplica con <code>./install.sh rpcproxy panel</code>: el panel se reinicia y tendrás que volver a entrar.': 'Networks or IPs that reach the RPC (18081 / 18089) without a password, comma-separated. Example: <code>192.168.1.0/24,192.168.30.0/24</code>. Empty = everyone needs the password. Applied with <code>./install.sh rpcproxy panel</code>: the panel restarts and you\'ll need to log in again.',
   'Sin contraseña desde': 'No password from', 'Cambiar la contraseña del RPC': 'Change the RPC password',
   'Nombre del nodo': 'Node name',
-  'El nombre con el que entras al nodo en tu red (<code>https://<i>nombre</i>/panel</code>), el que se muestra en «Conectar carteras» y el que lleva el certificado SSL. Se guarda en <code>nodo.conf</code> (<code>NODE_NAME</code>) y se aplica con <code>./install.sh ssl panel</code>: el certificado se vuelve a emitir (las carteras con SSL te pedirán aceptarlo otra vez) y el panel se reinicia.': 'The name you use to reach the node on your network (<code>https://<i>name</i>/panel</code>), the one shown in "Connect wallets" and the one on the SSL certificate. Saved in <code>nodo.conf</code> (<code>NODE_NAME</code>) and applied with <code>./install.sh ssl panel</code>: the certificate is reissued (wallets using SSL will ask you to accept it again) and the panel restarts.',
+  'El nombre del nodo en tu red: lo lleva el certificado SSL (electrs en el 50002, explorador de Monero en el 8081) junto con la IP. Los enlaces del panel usan la IP, así que funcionan aunque el nombre no esté en tu DNS. Se guarda en <code>nodo.conf</code> (<code>NODE_NAME</code>) y se aplica con <code>./install.sh ssl panel</code>: el certificado se vuelve a emitir (las carteras con SSL te pedirán aceptarlo otra vez) y el panel se reinicia.': 'The node\'s name on your network: it goes on the SSL certificate (electrs on 50002, Monero explorer on 8081) along with the IP. The panel\'s links use the IP, so they work even if the name is not in your DNS. Saved in <code>nodo.conf</code> (<code>NODE_NAME</code>) and applied with <code>./install.sh ssl panel</code>: the certificate is reissued (wallets using SSL will ask you to accept it again) and the panel restarts.',
   'Nombre (o IP)': 'Name (or IP)',
   'El nodo no puede cambiar tu DNS: en tu router o servidor DNS (OPNsense, AdGuard…) haz que el nombre nuevo apunte a la IP del nodo': 'The node can\'t change your DNS: on your router or DNS server (OPNsense, AdGuard…) point the new name to the node\'s IP',
   'Se reiniciará Bitcoin Core (puede tardar varios minutos en parar). ¿Seguir?': 'Bitcoin Core will restart (it can take several minutes to stop). Continue?',
@@ -735,6 +735,8 @@ async function start() {
 async function load(fillForms) {
   const [st, status] = await Promise.all([api('state'), fetch('api/status', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({}))]);
   ST = st; lastStatus = status;
+  { const s = (status && status.system) || {}; const ip = s.lanIp || location.hostname; const ex = s.explorers || {};
+    for (const a of document.querySelectorAll('a[data-exp]')) if (ex[a.dataset.exp]) { a.href = `http://${ip}/${a.dataset.exp}/`; a.hidden = false; } }
   renderServices();
   renderPower();
   renderNet();
@@ -827,7 +829,6 @@ $('svc').addEventListener('click', async (e) => {
 });
 const NODES_Q = {
   stop: '¿Parar Bitcoin, electrs, mempool, Monero y el explorador? Bitcoin Core puede tardar varios minutos en parar.',
-  'stop-all': '¿Parar todo excepto el panel? También Tor, I2P, las webs con SSL y el RPC de Monero: las direcciones .onion y las carteras dejarán de funcionar hasta que lo arranques. Bitcoin Core puede tardar varios minutos en parar.',
 };
 for (const [id, action] of [['nodesStop', 'stop'], ['nodesStart', 'start']]) {
   $(id).addEventListener('click', async () => {
@@ -840,7 +841,7 @@ for (const [id, action] of [['nodesStop', 'stop'], ['nodesStart', 'start']]) {
 }
 
 // ---------- interruptor «todo excepto el panel» ----------
-const ALL_UNITS = ['mempool-backend', 'xmr-explorer-ssl', 'xmr-explorer', 'electrs-ssl', 'electrs', 'monero-rpc-auth', 'bitcoind', 'monerod', 'i2pd-nodo', 'tor-nodo'];
+const ALL_UNITS = ['mempool-frontend', 'mempool-backend', 'xmr-explorer-ssl', 'xmr-explorer', 'electrs-ssl', 'electrs', 'monero-rpc-auth', 'bitcoind', 'monerod', 'i2pd-nodo', 'tor-nodo'];
 let powerTarget = null, powerSince = 0;   // tras pulsar: a qué estado va (hasta que los servicios lleguen o pasen 15 min)
 function powerState() {
   const sv = (lastStatus || {}).services;
@@ -882,7 +883,7 @@ function powerClick(on) {
   sw.addEventListener('click', async () => {
     up();
     const next = sw.getAttribute('aria-checked') !== 'true';
-    if (!next && !confirm(t('¿Parar todo excepto el panel? También Tor, I2P, las webs con SSL y el RPC de Monero: las direcciones .onion y las carteras dejarán de funcionar hasta que lo arranques. Bitcoin Core puede tardar varios minutos en parar.'))) return;
+    if (!next && !confirm(t('¿Parar todo excepto el panel? También la web de los exploradores, Tor, I2P, las webs con SSL y el RPC de Monero: las direcciones .onion y las carteras dejarán de funcionar hasta que lo arranques. Bitcoin Core puede tardar varios minutos en parar.'))) return;
     powerClick(next);
     powerTarget = next; powerSince = Date.now(); renderPower();
     try { await api('nodes', { action: next ? 'start-all' : 'stop-all' }); setTimeout(() => load(false).catch(() => {}), 1500); }

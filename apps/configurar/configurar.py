@@ -595,6 +595,7 @@ def progreso(cfg, desde):
         'ahora': int(time.time()), 'comienzo': cfg['comienzo'], 'fin': fin,
         'registro': trozo.decode('utf-8', 'replace'), 'desde': desde, 'hasta': total,
         'nombre': vals.get('NODE_NAME', ''), 'puerto_xmr': vals.get('XMR_EXPLORER_PORT', '8081'),
+        'ip': vals.get('LAN_IP') or cfg['ip'], 'puerto_panel': vals.get('PANEL_PORT') or '8090',
     }
 
 

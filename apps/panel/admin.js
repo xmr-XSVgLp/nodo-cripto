@@ -28,8 +28,8 @@ const FAIL_WINDOW_MS = 15 * 60 * 1000;       // 5 contraseñas mal en 15 min -> 
 const FAIL_MAX = 5;
 const SCRYPT = { N: 1 << 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 
-// Servicios que no se pueden parar desde aquí: sin ellos no se llega a esta página
-const NO_STOP = new Set(['panel', 'mempool-frontend']);
+// El panel no se puede parar desde aquí: sin él no se llega a esta página
+const NO_STOP = new Set(['panel']);
 
 // ---------- contraseña ----------
 function hashPassword(pass) {
@@ -356,11 +356,10 @@ async function chainsState() {
   return { chains, mounts, blocksDir: blocks };
 }
 
-// Servicios de los nodos (sin el panel ni las webs: sin ellas no se llega aquí), en orden de parada
-const NODES_STOP_ORDER = ['mempool-backend', 'xmr-explorer', 'electrs', 'bitcoind', 'monerod'];
-// «Todo excepto el panel»: también las webs con SSL, el proxy RPC de Monero, Tor e I2P. Se quedan el panel y
-// mempool-frontend, que es el servidor web por el que se llega al panel (/panel).
-const ALL_STOP_ORDER = ['mempool-backend', 'xmr-explorer-ssl', 'xmr-explorer', 'electrs-ssl', 'electrs', 'monero-rpc-auth', 'bitcoind', 'monerod', 'i2pd-nodo', 'tor-nodo'];
+// Servicios de los nodos y la web de los exploradores, en orden de parada
+const NODES_STOP_ORDER = ['mempool-frontend', 'mempool-backend', 'xmr-explorer', 'electrs', 'bitcoind', 'monerod'];
+// «Todo excepto el panel»: también la web de los exploradores, las webs con SSL, el proxy RPC de Monero, Tor e I2P
+const ALL_STOP_ORDER = ['mempool-frontend', 'mempool-backend', 'xmr-explorer-ssl', 'xmr-explorer', 'electrs-ssl', 'electrs', 'monero-rpc-auth', 'bitcoind', 'monerod', 'i2pd-nodo', 'tor-nodo'];
 
 // Solo se arrancan los servicios activados (p. ej. Tor no, si está desactivado en Red)
 async function enabledOnly(units) {
@@ -419,7 +418,7 @@ async function handle(req, res, url, services) {
       const token = crypto.randomBytes(32).toString('base64url');
       sessions.set(token, { created: now, seen: now });
       return send(res, 200, { ok: true }, {
-        'Set-Cookie': `${COOKIE}=${token}; Path=/panel; HttpOnly; Secure; SameSite=Strict; Max-Age=${SESSION_MAX_MS / 1000}`,
+        'Set-Cookie': `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_MAX_MS / 1000}`,
       });
     }
 
@@ -428,7 +427,7 @@ async function handle(req, res, url, services) {
 
     if (req.method === 'POST' && route === 'logout') {
       sessions.delete(token);
-      return send(res, 200, { ok: true }, { 'Set-Cookie': `${COOKIE}=; Path=/panel; HttpOnly; Secure; SameSite=Strict; Max-Age=0` });
+      return send(res, 200, { ok: true }, { 'Set-Cookie': `${COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0` });
     }
 
     if (req.method === 'GET' && route === 'state') {

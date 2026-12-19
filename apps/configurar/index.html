@@ -277,7 +277,7 @@
   <!-- 6. Admin -->
   <section>
     <h2><span class="n">6</span>Contraseña de la página de admin</h2>
-    <p class="note" id="adminNote">Para entrar en <code>/panel/admin</code> (reiniciar servicios, cambiar ajustes). Opcional: también se puede poner luego con <code>./install.sh admin</code>.</p>
+    <p class="note" id="adminNote">Para entrar en la página de admin del panel (reiniciar servicios, cambiar ajustes). Opcional: también se puede poner luego con <code>./install.sh admin</code>.</p>
     <div class="grid">
       <label for="ap1">Contraseña</label>
       <input type="password" id="ap1" minlength="12" autocomplete="new-password" placeholder="12 caracteres o más">
@@ -559,7 +559,7 @@ $('save').onclick = async () => {
   try {
     const r = await api('/api/guardar', v);
     $('form').hidden = true; $('foot').hidden = true;
-    if (r.seguir) { showProgress(); } else { $('done').hidden = false; $('panelUrl').textContent = `https://${v.NODE_NAME}/panel`; }
+    if (r.seguir) { showProgress(); } else { $('done').hidden = false; $('panelUrl').textContent = `http://${ST.lan_ip || v.LAN_IP || v.NODE_NAME}:${v.PANEL_PORT || 8090}`; }
     window.scrollTo(0, 0);
   } catch (e) {
     msg.className = 'msg err'; msg.textContent = e.message; $('save').disabled = false;
@@ -647,12 +647,12 @@ function renderProgress(p) {
     $('pNow').innerHTML = p.fin === 0 ? '<b>Terminado</b> · 100 %' : '<b>Parado</b>';
     $('pTime').textContent = `${dur(elapsed)} en total`;
     $('progNote').hidden = true;
-    const host = esc(p.nombre);
+    const host = esc(p.ip || p.nombre), panel = `http://${host}:${esc(p.puerto_panel || '8090')}`;
     $('result').innerHTML = p.fin === 0
       ? `<div class="result ok"><h3>✔ Instalación terminada</h3>
          Ahora empiezan a sincronizar las cadenas (o siguen desde donde estaban). Míralo en el panel:
-         <a href="https://${host}/panel" target="_blank" rel="noopener">https://${host}/panel</a><br>
-         <span class="note">Explorador de Bitcoin: https://${host} · Explorador de Monero: https://${host}:${esc(p.puerto_xmr)} · El certificado es autofirmado: el navegador avisará la primera vez.</span></div>`
+         <a href="${panel}" target="_blank" rel="noopener">${panel}</a><br>
+         <span class="note">Exploradores: <a href="http://${host}/" target="_blank" rel="noopener">http://${host}</a> (Bitcoin en /btc/, Monero en /xmr/).</span></div>`
       : p.fin === -1
         ? `<div class="result err"><h3>✖ La instalación se ha cortado</h3>Se ha cerrado la terminal o se ha pulsado Ctrl+C. Vuelve a ejecutar <code>./install.sh</code>: lo que ya está hecho se salta.</div>`
         : `<div class="result err"><h3>✖ La instalación se ha parado con un error</h3>Mira el final del registro de abajo. Cuando lo corrijas, vuelve a ejecutar <code>./install.sh</code>: lo que ya está hecho se salta.</div>`;

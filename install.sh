@@ -81,6 +81,15 @@ cargar_config() {
   if si "$I2P_ON"; then XMR_UNIDADES_RED="${XMR_UNIDADES_RED:+$XMR_UNIDADES_RED }i2pd-nodo.service"; fi
   export BTC_UNIDADES_RED XMR_UNIDADES_RED
 
+  # Panel en su propio puerto (HTTP, solo red local)
+  : "${PANEL_PORT:=8090}"
+  [[ "$PANEL_PORT" =~ ^[0-9]{4,5}$ ]] && (( PANEL_PORT >= 1024 && PANEL_PORT <= 65535 )) || fallo "PANEL_PORT debe ser un puerto entre 1024 y 65535."
+  case "$PANEL_PORT" in 8080|8081|8082|8333|8334|8443|8444|8999|9050|9051|18080|18081|18082|18084|18085|18089|50001|50002)
+    fallo "PANEL_PORT=$PANEL_PORT lo usa otro servicio del nodo: elige otro (p. ej. 8090)." ;; esac
+  [[ "$PANEL_PORT" != "$XMR_EXPLORER_PORT" ]] || fallo "PANEL_PORT no puede ser el puerto del explorador de Monero."
+  XMR_WEB=0; if si "$INSTALL_XMR_EXPLORER" && si "$INSTALL_MONERO"; then XMR_WEB=1; fi
+  export PANEL_PORT XMR_WEB
+
   # Copias de seguridad
   : "${BACKUP_DESTINO:=}" "${BACKUP_FRECUENCIA:=diaria}" "${BACKUP_HORA:=03:30}" "${BACKUP_CIFRAR:=1}"
   [[ -z "$BACKUP_DESTINO" || "$BACKUP_DESTINO" =~ ^(carpeta|nfs|smb)$ ]] || fallo "BACKUP_DESTINO debe ser carpeta, nfs, smb o vacío."
@@ -554,9 +563,10 @@ SQL
   BTC_RPC_PASS="$(secreto BTC_RPC_PASS)"; export BTC_RPC_PASS
   local c=0 f=0
   generar mempool-config.json "$d/backend/mempool-config.json" 600 && c=1 || true
-  if ! cmp -s "$REPO/apps/mempool/serve-frontend.js" "$d/serve-frontend.js"; then
-    install -m 644 "$REPO/apps/mempool/serve-frontend.js" "$d/serve-frontend.js"; f=1
-  fi
+  local w
+  for w in serve-frontend.js inicio.html; do
+    if ! cmp -s "$REPO/apps/mempool/$w" "$d/$w"; then install -m 644 "$REPO/apps/mempool/$w" "$d/$w"; f=1; fi
+  done
   servicio mempool-backend && c=1 || true
   servicio mempool-frontend && f=1 || true
   arrancar mempool-backend "$c"
@@ -719,7 +729,7 @@ paso_panel() {
   for h in nodo-horario nodo-backup nodo-cadena; do install -D -m 755 "$REPO/herramientas/$h" "$HOME/.local/bin/$h"; done
   local hc=0; servicio nodo-horario && hc=1 || true
   arrancar nodo-horario "$hc"
-  si "$INSTALL_MEMPOOL" || aviso "Sin mempool no hay servidor web delante: el panel solo se ve en http://127.0.0.1:8090 dentro del nodo."
+  ok "panel en http://$LAN_IP:$PANEL_PORT (solo desde la red local)"
   [[ -s "$HOME/.nodo-admin" ]] || info "Para usar la página de admin del panel, pon una contraseña:  ./install.sh admin"
 }
 
@@ -762,7 +772,7 @@ paso_admin() {
   h="$(printf '%s' "$p1" | node "$REPO/apps/panel/admin.js" --hash)" || fallo "No se pudo calcular el hash."
   unset p1 p2
   (umask 077; printf '%s\n' "$h" > "$HOME/.nodo-admin")
-  ok "contraseña guardada (solo el hash, en ~/.nodo-admin). Entra en https://$NODE_NAME/panel/admin"
+  ok "contraseña guardada (solo el hash, en ~/.nodo-admin). Entra en http://$LAN_IP:$PANEL_PORT/admin"
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -772,12 +782,11 @@ paso_resumen() {
   fp="$(openssl x509 -in "$HOME/.electrs-ssl/cert.pem" -noout -fingerprint -sha256 2>/dev/null | cut -d= -f2)"
   cat <<EOF
 
-  Red local ($NODE_NAME / $LAN_IP):
-    Panel de estado        https://$NODE_NAME/panel
-    Explorador Bitcoin     https://$NODE_NAME
-    Explorador Monero      https://$NODE_NAME:$XMR_EXPLORER_PORT
-    Electrum / Trezor      $NODE_NAME:50002:s   (sin SSL: $NODE_NAME:50001:t)
-    Monero (carteras)      $NODE_NAME:18089     (sin contraseña desde $ALLOW_IPS)
+  Red local ($LAN_IP, o $NODE_NAME si está en tu DNS):
+    Panel de estado        http://$LAN_IP:$PANEL_PORT
+    Exploradores           http://$LAN_IP   (Bitcoin en /btc/, Monero en /xmr/)
+    Electrum / Trezor      $LAN_IP:50002:s   (sin SSL: $LAN_IP:50001:t)
+    Monero (carteras)      $LAN_IP:18089     (sin contraseña desde $ALLOW_IPS)
 
   Por Tor (desde cualquier sitio):
     Electrum / Trezor      $(cat "$hs/hs-electrs/hostname" 2>/dev/null):50001:t

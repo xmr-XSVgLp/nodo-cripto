@@ -1,7 +1,8 @@
 // Panel de estado de los nodos (Bitcoin, electrs, mempool, Monero, Tor, I2P).
 // Recoge el estado cada pocos segundos y lo sirve en /api/status. La página /admin (con contraseña,
 // ver admin.js) permite reiniciar servicios y cambiar algunos ajustes.
-// Escucha en 127.0.0.1:8090; desde la red se entra por https://<nodo>/panel (lo reenvía serve-frontend.js).
+// Tiene su propio servidor HTTP (PANEL_HOST:PANEL_PORT, por defecto 0.0.0.0:8090): http://<IP del nodo>:8090.
+// Solo contesta a IPs de la red local; no tiene servicio onion.
 const http = require('http');
 const net = require('net');
 const fs = require('fs');
@@ -11,7 +12,7 @@ const { execFile } = require('child_process');
 const admin = require('./admin');
 
 const PORT = parseInt(process.env.PANEL_PORT || '8090', 10);
-const HOST = process.env.PANEL_HOST || '127.0.0.1';
+const HOST = process.env.PANEL_HOST || '0.0.0.0';
 const INTERVAL_MS = 10000;
 const HOME = os.homedir();
 const BITCOIN_CLI = path.join(HOME, '.local/bin/bitcoin-cli');
@@ -309,7 +310,8 @@ function system() {
     disks: { system: disk('/'), data: dataDisks(disk) },
     nodeName: NODE_NAME, allowIps: ALLOW_IPS, xmrExplorerPort: SERVICES.some(([u]) => u === 'xmr-explorer') ? XMR_EXPLORER_PORT : null,
     temp,
-    lanIp: (() => { for (const l of Object.values(os.networkInterfaces())) for (const a of l || []) if (a.family === 'IPv4' && !a.internal) return a.address; return null; })(),
+    explorers: { btc: SERVICES.some(([u]) => u === 'mempool-frontend'), xmr: SERVICES.some(([u]) => u === 'xmr-explorer') },
+    lanIp: process.env.LAN_IP || (() => { for (const l of Object.values(os.networkInterfaces())) for (const a of l || []) if (a.family === 'IPv4' && !a.internal) return a.address; return null; })(),
   };
 }
 
@@ -514,7 +516,19 @@ setInterval(refresh, INTERVAL_MS);
 
 // ---------- servidor web ----------
 const INDEX = path.join(__dirname, 'index.html');
+// ¿El visitante está en la red local? (IPv4 privadas, enlace local, ULA de IPv6, localhost)
+function ipLocal(ip) {
+  const v = String(ip || '').replace(/^::ffff:/, '');
+  const m = v.match(/^(\d+)\.(\d+)\.\d+\.\d+$/);
+  if (m) {
+    const a = +m[1], b = +m[2];
+    return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
+  }
+  return v === '::1' || /^f[cd][0-9a-f]{2}:/i.test(v) || /^fe[89ab][0-9a-f]:/i.test(v);
+}
+
 http.createServer((req, res) => {
+  if (!ipLocal(req.socket.remoteAddress)) { res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('Solo desde la red local'); }
   const url = req.url.split('?')[0];
   if (url === '/api/status') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });

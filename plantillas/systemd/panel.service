@@ -1,12 +1,12 @@
 [Unit]
-Description=Panel de estado de los nodos (https://${NODE_NAME}/panel)
+Description=Panel de estado de los nodos (http://${LAN_IP}:${PANEL_PORT}, solo red local)
 After=network-online.target
 
 [Service]
 Type=simple
 WorkingDirectory=${HOME_DIR}/panel
 ExecStart=/usr/bin/node ${HOME_DIR}/panel/server.js
-Environment=PANEL_HOST=127.0.0.1 PANEL_PORT=8090
+Environment=PANEL_HOST=0.0.0.0 PANEL_PORT=${PANEL_PORT} LAN_IP=${LAN_IP}
 Environment=DATA_DIR=${DATA_DIR} BTC_DATADIR=${BTC_DATADIR} ELECTRS_DIR=${ELECTRS_DIR} MONERO_DIR=${MONERO_DIR}
 Environment=BITCOIN_BLOCKSDIR=${BITCOIN_BLOCKSDIR} NODE_NAME=${NODE_NAME}
 Environment=ALLOW_IPS=${ALLOW_IPS} XMR_EXPLORER_PORT=${XMR_EXPLORER_PORT}

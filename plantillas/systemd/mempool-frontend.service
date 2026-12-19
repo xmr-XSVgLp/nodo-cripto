@@ -1,5 +1,5 @@
 [Unit]
-Description=mempool web (HTTPS 443/8443, HTTP 80 -> HTTPS; HTTP 8080 solo local para Tor) y acceso al panel
+Description=Web de los exploradores (HTTP 80 y HTTPS 443/8443: inicio, /btc/ mempool, /xmr/ Monero; HTTP 8080 solo local para Tor)
 Wants=mempool-backend.service
 After=mempool-backend.service
 
@@ -7,8 +7,8 @@ After=mempool-backend.service
 Type=simple
 WorkingDirectory=${HOME_DIR}/mempool
 ExecStart=/usr/bin/node ${HOME_DIR}/mempool/serve-frontend.js
-Environment=PORT=8080 HOST=127.0.0.1 PANEL_PORT=8090
-Environment=HTTPS_PORTS=443,8443 HTTP_REDIRECT_PORTS=80 TLS_CERT=${HOME_DIR}/.electrs-ssl/cert.pem TLS_KEY=${HOME_DIR}/.electrs-ssl/key.pem
+Environment=PORT=8080 HOST=127.0.0.1 PANEL_PORT=${PANEL_PORT} XMR_EXPLORER=${XMR_WEB}
+Environment=HTTP_PLAIN_PORTS=80 HTTPS_PORTS=443,8443 TLS_CERT=${HOME_DIR}/.electrs-ssl/cert.pem TLS_KEY=${HOME_DIR}/.electrs-ssl/key.pem
 Restart=on-failure
 RestartSec=10
 
