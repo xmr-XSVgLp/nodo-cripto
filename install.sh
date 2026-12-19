@@ -596,7 +596,7 @@ EOF
 
 # ---------------------------------------------------------------------------------------------
 # Asistente web de configuración: escribe nodo.conf antes de instalar nada.
-configurar() {
+configurar() { # [--seguir]  con --seguir la página se queda abierta y enseña la instalación en vivo
   titulo "Configuración inicial (en el navegador)"
   [[ $EUID -ne 0 ]] || fallo "Ejecútalo con tu usuario normal, no como root (pedirá sudo cuando haga falta)."
   if ! command -v python3 >/dev/null; then
@@ -606,10 +606,35 @@ configurar() {
   local ip; ip="${LAN_IP:-$(detectar_ip)}"
   [[ -n "$ip" ]] || fallo "No se pudo detectar la IP de red. Crea nodo.conf a mano:  cp nodo.conf.example nodo.conf"
   info "Si no tienes navegador a mano: Ctrl+C, y  cp nodo.conf.example nodo.conf  (y edítalo)."
-  local rc=0
-  python3 -I "$REPO/apps/configurar/configurar.py" --repo "$REPO" --ip "$ip" --puerto "${CONFIG_PORT:-8099}" || rc=$?
-  (( rc == 0 )) || fallo "Configuración cancelada: no se ha instalado nada."
-  ok "nodo.conf guardado"
+  local py=(python3 -I "$REPO/apps/configurar/configurar.py" --repo "$REPO" --ip "$ip" --puerto "${CONFIG_PORT:-8099}")
+  if [[ "${1:-}" != --seguir ]]; then
+    local rc=0
+    "${py[@]}" || rc=$?
+    (( rc == 0 )) || fallo "Configuración cancelada: no se ha instalado nada."
+    ok "nodo.conf guardado"
+    return 0
+  fi
+
+  # La página sigue abierta durante la instalación: registro en vivo y barra de progreso
+  rm -rf "$ESTADO_DIR"; mkdir -p "$ESTADO_DIR"; chmod 700 "$ESTADO_DIR"
+  "${py[@]}" --seguir "$ESTADO_DIR" --padre $$ &
+  local web=$!
+  while [[ ! -f "$ESTADO_DIR/guardado" ]]; do
+    kill -0 "$web" 2>/dev/null || { wait "$web" || true; fallo "Configuración cancelada: no se ha instalado nada."; }
+    sleep 1
+  done
+  ok "nodo.conf guardado: la instalación sigue aquí y en la página"
+  # Todo lo que sale por la terminal va también al registro que enseña la página
+  exec > >(tee -a "$ESTADO_DIR/registro") 2>&1
+  export NODO_PROGRESO="$ESTADO_DIR/progreso"
+}
+
+# sudo una sola vez al principio y renovado en segundo plano: la instalación no se para a pedirlo
+mantener_sudo() {
+  info "Pide la contraseña de sudo ahora, para no tener que volver a la terminal durante la instalación."
+  sudo -v || fallo "Hace falta sudo para instalar."
+  ( while sleep 50; do kill -0 $$ 2>/dev/null || exit 0; sudo -n true 2>/dev/null || exit 0; done ) &
+  SUDO_PID=$!
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -624,15 +649,26 @@ main() {
     info "Para aplicar los cambios:  ./install.sh"
     exit 0
   fi
-  # Primera vez (sin nodo.conf): primero el asistente; después se instala todo
-  if [[ ! -f "$REPO/nodo.conf" ]] && (( $# == 0 )); then configurar; fi
+  # Primera vez (sin nodo.conf): primero el asistente; después se instala todo, y la página lo enseña
+  ESTADO_DIR="$HOME/.cache/nodo-cripto/instalacion" SUDO_PID=""
+  if [[ ! -f "$REPO/nodo.conf" ]] && (( $# == 0 )); then
+    [[ $EUID -ne 0 ]] || fallo "Ejecútalo con tu usuario normal, no como root (pedirá sudo cuando haga falta)."
+    mantener_sudo
+    trap 'rc=$?; rm -rf "$TMP_BASE"; [[ -n "$SUDO_PID" ]] && kill "$SUDO_PID" 2>/dev/null; [[ -d "$ESTADO_DIR" ]] && echo "$rc" > "$ESTADO_DIR/fin"' EXIT
+    configurar --seguir
+  fi
   cargar_config
   local pasos=("$@") p
   (( ${#pasos[@]} )) || pasos=("${PASOS[@]}")
   for p in "${pasos[@]}"; do
     declare -F "paso_$p" >/dev/null || fallo "Paso desconocido: $p (pasos: ${PASOS[*]})"
   done
-  for p in "${pasos[@]}"; do "paso_$p"; done
+  [[ -n "${NODO_PROGRESO:-}" ]] && echo "pasos ${pasos[*]}" > "$NODO_PROGRESO"
+  for p in "${pasos[@]}"; do
+    [[ -n "${NODO_PROGRESO:-}" ]] && echo "paso $(date +%s) $p" >> "$NODO_PROGRESO"
+    "paso_$p"
+  done
+  return 0
 }
 
 main "$@"

@@ -2,3 +2,4 @@
 nodo.conf
 *.bak-*
 .nodo-secretos
+__pycache__/

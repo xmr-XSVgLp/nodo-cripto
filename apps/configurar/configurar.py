@@ -7,8 +7,11 @@ dónde están las cadenas (y si se reutilizan las ya sincronizadas), los bloques
 carpeta o en un NAS (NFS/SMB), la red, qué instalar y las opciones de Bitcoin y Monero.
 
 Al guardar escribe nodo.conf (y, si se piden, la contraseña del NAS en ~/.nodo-secretos y la de la
-página de admin en ~/.nodo-admin), y termina con código 0 para que install.sh siga. No monta ni
-instala nada: eso lo hace install.sh después. Solo usa la biblioteca estándar de Python.
+página de admin en ~/.nodo-admin). No monta ni instala nada: eso lo hace install.sh después.
+- Sin --seguir: termina con código 0 al guardar y install.sh sigue.
+- Con --seguir DIR (primera instalación): crea DIR/guardado y se queda abierto enseñando la instalación
+  en vivo: install.sh escribe su salida en DIR/registro, los pasos en DIR/progreso y el final en DIR/fin.
+Solo usa la biblioteca estándar de Python.
 """
 import argparse
 import base64
@@ -20,6 +23,7 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -468,6 +472,88 @@ def validar(d, contenedor):
 
 
 # ---------------------------------------------------------------------------------------------
+# Seguimiento de la instalación (--seguir)
+def paso_activo(paso, v):
+    si = lambda k: v.get(k, '1') == '1'
+    return {
+        'i2p': si('INSTALL_I2P') and si('INSTALL_MONERO'),
+        'bitcoin': si('INSTALL_BITCOIN'),
+        'electrs': si('INSTALL_ELECTRS') and si('INSTALL_BITCOIN'),
+        'mempool': si('INSTALL_MEMPOOL') and si('INSTALL_ELECTRS') and si('INSTALL_BITCOIN'),
+        'monero': si('INSTALL_MONERO'),
+        'rpcproxy': si('INSTALL_MONERO_RPC_PROXY') and si('INSTALL_MONERO'),
+        'explorador': si('INSTALL_XMR_EXPLORER') and si('INSTALL_MONERO'),
+        'panel': si('INSTALL_PANEL'),
+    }.get(paso, True)
+
+
+def progreso(cfg, desde):
+    d = cfg['seguir']
+    pasos, inicios = [], {}
+    try:
+        with open(os.path.join(d, 'progreso'), encoding='utf-8') as f:
+            for l in f:
+                p = l.split()
+                if p[:1] == ['pasos']:
+                    pasos = p[1:]
+                elif p[:1] == ['paso'] and len(p) == 3:
+                    inicios[p[2]] = int(p[1])
+    except (OSError, ValueError):
+        pass
+    fin = None
+    try:
+        with open(os.path.join(d, 'fin')) as f:
+            fin = int(f.read().strip() or 1)
+    except (OSError, ValueError):
+        pass
+    if fin is None and cfg['padre'] and not vivo(cfg['padre']):
+        fin = -1   # install.sh ha desaparecido sin terminar (terminal cerrada, Ctrl+C…)
+    vals = leer_conf(cfg['ejemplo'], cfg['conf'])
+    trozo, total = b'', 0
+    try:
+        with open(os.path.join(d, 'registro'), 'rb') as f:
+            f.seek(0, 2)
+            total = f.tell()
+            desde = max(0, min(desde, total))
+            if total - desde > 262144:      # como mucho 256 KB por petición (lo último)
+                desde = total - 262144
+            f.seek(desde)
+            trozo = f.read(total - desde)
+    except OSError:
+        pass
+    return {
+        'pasos': [{'id': p, 'inicio': inicios.get(p), 'activo': paso_activo(p, vals)} for p in pasos],
+        'ahora': int(time.time()), 'comienzo': cfg['comienzo'], 'fin': fin,
+        'registro': trozo.decode('utf-8', 'replace'), 'desde': desde, 'hasta': total,
+        'nombre': vals.get('NODE_NAME', ''), 'puerto_xmr': vals.get('XMR_EXPLORER_PORT', '8081'),
+    }
+
+
+def vivo(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def vigilar(cfg):
+    """Con --seguir: al acabar la instalación la página sigue 15 minutos más y luego se cierra."""
+    fin_visto = None
+    while True:
+        time.sleep(5)
+        hecho = os.path.exists(os.path.join(cfg['seguir'], 'fin')) or (cfg['padre'] and not vivo(cfg['padre']))
+        if not cfg['hecho'] and cfg['padre'] and not vivo(cfg['padre']):
+            return cfg['parar'](3)
+        if hecho and cfg['hecho']:
+            fin_visto = fin_visto or time.time()
+            if time.time() - fin_visto > 900:
+                return cfg['parar'](0)
+
+
+# ---------------------------------------------------------------------------------------------
 class Servidor(http.server.ThreadingHTTPServer):
     daemon_threads = True
 
@@ -519,6 +605,9 @@ def crear_manejador(cfg):
                     return self.enviar(200, f.read(), 'image/svg+xml')
             if ruta == '/api/estado':
                 return self.enviar(200, estado(cfg))
+            if ruta == '/api/progreso' and cfg['seguir']:
+                m = re.match(r'^desde=(\d{1,15})$', consulta)
+                return self.enviar(200, progreso(cfg, int(m.group(1)) if m else 0))
             self.enviar(404, {'error': 'no existe'})
 
         def do_POST(self):
@@ -567,10 +656,18 @@ def crear_manejador(cfg):
                         elif os.path.exists(MARCA_DIRECCIONES):
                             os.remove(MARCA_DIRECCIONES)
                         cfg['hecho'] = True
-                    self.enviar(200, {'ok': True})
-                    threading.Timer(1.0, cfg['parar'], args=(0,)).start()
+                        if cfg['seguir']:
+                            cfg['comienzo'] = int(time.time())
+                            open(os.path.join(cfg['seguir'], 'guardado'), 'w').close()
+                    self.enviar(200, {'ok': True, 'seguir': bool(cfg['seguir'])})
+                    if not cfg['seguir']:
+                        threading.Timer(1.0, cfg['parar'], args=(0,)).start()
+                    else:
+                        print('    Configuración guardada: la instalación se ve también en la página.', flush=True)
                     return None
                 if self.path == '/api/cancelar':
+                    if cfg['hecho']:
+                        raise Error('La instalación ya ha empezado: para cortarla, Ctrl+C en la terminal.')
                     self.enviar(200, {'ok': True})
                     threading.Timer(0.5, cfg['parar'], args=(3,)).start()
                     return None
@@ -601,6 +698,8 @@ def estado(cfg):
         'sin_montar': [] if cfg['contenedor'] else sin_montar,
         'admin': os.path.exists(ADMIN_HASH),
         'nas_clave': bool(leer_conf(SECRETOS).get('NAS_SMB_PASS')),
+        'seguir': bool(cfg['seguir']),
+        'instalando': bool(cfg['seguir']) and cfg['hecho'],
     }
 
 
@@ -609,6 +708,8 @@ def main():
     ap.add_argument('--repo', required=True)
     ap.add_argument('--ip', default='')
     ap.add_argument('--puerto', type=int, default=8099)
+    ap.add_argument('--seguir', default='', help='carpeta de estado de install.sh: la página enseña la instalación')
+    ap.add_argument('--padre', type=int, default=0, help='pid de install.sh')
     a = ap.parse_args()
 
     if os.geteuid() == 0:
@@ -618,6 +719,7 @@ def main():
         'repo': a.repo, 'ip': a.ip, 'codigo': secrets.token_urlsafe(18),
         'conf': os.path.join(a.repo, 'nodo.conf'), 'ejemplo': os.path.join(a.repo, 'nodo.conf.example'),
         'contenedor': en_contenedor(), 'hecho': False, 'cerrojo': threading.Lock(), 'salida': 1,
+        'seguir': a.seguir, 'padre': a.padre, 'comienzo': 0,
     }
     try:
         srv = Servidor((escucha, a.puerto), crear_manejador(cfg))
@@ -628,6 +730,10 @@ def main():
         cfg['salida'] = codigo
         srv.shutdown()
     cfg['parar'] = parar
+    if cfg['seguir']:
+        # Si se cierra la terminal, la página sigue viva para decir que la instalación se ha cortado
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        threading.Thread(target=vigilar, args=(cfg,), daemon=True).start()
 
     url = 'http://%s:%d/?c=%s' % (escucha, a.puerto, cfg['codigo'])
     print('\n    Abre esta dirección en el navegador de un ordenador de tu red local:\n\n        %s\n' % url)

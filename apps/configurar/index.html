@@ -80,6 +80,27 @@
   footer .msg { margin: 0; flex: 1; }
   .done { text-align: center; padding: 50px 20px; }
   .done h2 { justify-content: center; font-size: 20px; }
+  .bar { height: 12px; border-radius: 6px; background: var(--panel2); border: 1px solid var(--line); overflow: hidden; margin: 12px 0 8px; }
+  .bar > div { height: 100%; width: 0; background: linear-gradient(90deg, var(--info), var(--ok)); transition: width .8s ease; }
+  .bar.err > div { background: var(--bad); }
+  .pinfo { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+  .pinfo b { color: var(--text); }
+  .steps { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .step { font-size: 12px; padding: 3px 10px; border-radius: 12px; border: 1px solid var(--line); color: var(--dim); background: var(--panel2); }
+  .step.done { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+  .step.now { color: var(--info); border-color: var(--info); font-weight: 600; }
+  .step.now::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--info); animation: blink 1s infinite; }
+  .step.skip { text-decoration: line-through; opacity: .6; }
+  .step.fail { color: var(--bad); border-color: var(--bad); font-weight: 600; }
+  @keyframes blink { 50% { opacity: .2; } }
+  .term { background: #0a0c10; color: #d6dae0; border: 1px solid var(--line); border-radius: 8px; font: 12.5px/1.5 var(--mono); padding: 10px 12px; height: 460px; overflow: auto; white-space: pre-wrap; word-break: break-word; margin: 0; }
+  .term .c34 { color: #6cb6ff; font-weight: 700; } .term .c32 { color: #57d364; } .term .c33 { color: #e3b341; } .term .c31 { color: #ff7b72; font-weight: 700; }
+  .termbar { display: flex; justify-content: space-between; align-items: center; margin: 14px 0 6px; font-size: 12.5px; color: var(--muted); }
+  .result { border-radius: 8px; padding: 12px 14px; margin-top: 14px; border: 1px solid var(--line); }
+  .result.ok { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 10%, var(--panel)); }
+  .result.err { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, var(--panel)); }
+  .result h3 { margin: 0 0 6px; font-size: 15px; }
+  .result a { color: var(--info); }
   [hidden] { display: none !important; }
   @media (max-width: 700px) { .grid { grid-template-columns: 1fr; } .grid .help { grid-column: 1; } }
 </style>
@@ -248,11 +269,24 @@
   </section>
 </main>
 
+<main id="prog" hidden>
+  <section>
+    <h2>Instalando el nodo</h2>
+    <p class="note" id="progNote">No cierres la terminal (o la sesión SSH) donde ejecutaste <code>./install.sh</code>: la instalación corre ahí. Esta página solo la enseña.</p>
+    <div class="bar" id="bar"><div></div></div>
+    <div class="pinfo"><span id="pNow">Empezando…</span><span id="pTime"></span></div>
+    <div class="steps" id="steps"></div>
+    <div id="result"></div>
+    <div class="termbar"><span>Terminal</span><label class="row" style="gap:6px"><input type="checkbox" id="follow" checked> seguir el final</label></div>
+    <pre class="term" id="term"></pre>
+  </section>
+</main>
+
 <main id="cancelled" hidden>
   <section class="done"><h2>Cancelado</h2><p class="note">No se ha guardado nada. Puedes volver a empezar con <code>./install.sh</code>.</p></section>
 </main>
 
-<footer id="bar" hidden>
+<footer id="foot" hidden>
   <div class="in">
     <span class="msg" id="saveMsg"></span>
     <button id="cancel">Cancelar</button>
@@ -443,9 +477,9 @@ $('save').onclick = async () => {
   if (v.XMR_SYNC === 'internet' && !confirm('Monero sincronizará por internet: tu proveedor y los nodos verán tu IP y que usas Monero. ¿Seguir?')) return;
   $('save').disabled = true; msg.textContent = 'Guardando…';
   try {
-    await api('/api/guardar', v);
-    $('form').hidden = true; $('bar').hidden = true; $('done').hidden = false;
-    $('panelUrl').textContent = `https://${v.NODE_NAME}/panel`;
+    const r = await api('/api/guardar', v);
+    $('form').hidden = true; $('foot').hidden = true;
+    if (r.seguir) { showProgress(); } else { $('done').hidden = false; $('panelUrl').textContent = `https://${v.NODE_NAME}/panel`; }
     window.scrollTo(0, 0);
   } catch (e) {
     msg.className = 'msg err'; msg.textContent = e.message; $('save').disabled = false;
@@ -455,8 +489,118 @@ $('save').onclick = async () => {
 $('cancel').onclick = async () => {
   if (!confirm('¿Cancelar la instalación? No se guardará nada.')) return;
   await api('/api/cancelar', {}).catch(() => {});
-  $('form').hidden = true; $('bar').hidden = true; $('cancelled').hidden = false;
+  $('form').hidden = true; $('foot').hidden = true; $('cancelled').hidden = false;
 };
+
+// ---------- instalación en vivo ----------
+const PASO = {   // nombre y minutos aproximados de cada paso (para la barra)
+  sistema: ['Sistema y paquetes', 6], ssl: ['Certificado', 1], tor: ['Tor', 1], i2p: ['I2P', 1],
+  bitcoin: ['Bitcoin Core', 3], electrs: ['electrs (compila)', 20], mempool: ['mempool (compila)', 30],
+  monero: ['Monero', 3], rpcproxy: ['RPC de Monero', 1], explorador: ['Explorador de Monero (compila)', 35],
+  panel: ['Panel', 1], resumen: ['Resumen', 0.5],
+};
+let logPos = 0, partial = '', partialEl = null, polling = false;
+
+function ansi(line) {
+  // Colores de install.sh (azul, verde, amarillo, rojo); el resto de códigos se quitan
+  let out = '', open = false;
+  for (const part of line.split(/(\x1b\[[0-9;]*[A-Za-z])/)) {
+    const m = part.match(/^\x1b\[([0-9;]*)m$/);
+    if (m) {
+      if (open) { out += '</span>'; open = false; }
+      const c = m[1].split(';').find((x) => /^3[1-4]$/.test(x));
+      if (c) { out += `<span class="c${c}">`; open = true; }
+    } else if (!part.startsWith('\x1b')) out += esc(part);
+  }
+  return out + (open ? '</span>' : '');
+}
+const lastCR = (l) => { const i = l.lastIndexOf('\r', l.length - 2); return i >= 0 ? l.slice(i + 1) : l; };
+
+function appendLog(text) {
+  const term = $('term');
+  const lines = (partial + text).split('\n');
+  partial = lines.pop();
+  if (lines.length) {
+    const frag = document.createElement('span');
+    frag.innerHTML = lines.map((l) => ansi(lastCR(l.replace(/\r$/, '')))).join('\n') + '\n';
+    term.insertBefore(frag, partialEl);
+    while (term.childNodes.length > 3000) term.removeChild(term.firstChild);   // la página no guarda todo
+  }
+  if (!partialEl) { partialEl = document.createElement('span'); term.appendChild(partialEl); }
+  partialEl.innerHTML = ansi(lastCR(partial));
+  if ($('follow').checked) term.scrollTop = term.scrollHeight;
+}
+
+const dur = (s) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h} h ${m} min` : m ? `${m} min` : `${s % 60} s`; };
+
+function renderProgress(p) {
+  const steps = p.pasos, act = steps.filter((x) => x.activo);
+  const total = act.reduce((a, x) => a + (PASO[x.id]?.[1] ?? 1), 0) || 1;
+  let cur = null;
+  for (const x of act) if (x.inicio) cur = x;
+  let doneW = 0, frac = 0;
+  for (const x of act) {
+    if (!x.inicio) continue;
+    const w = PASO[x.id]?.[1] ?? 1;
+    if (x === cur && p.fin === null) frac = Math.min((p.ahora - x.inicio) / 60 / w, 0.9) * w;
+    else doneW += w;
+  }
+  let pct = p.fin === 0 ? 100 : Math.min(99, ((doneW + frac) / total) * 100);
+  if (!steps.length) pct = 0;
+  $('bar').querySelector('div').style.width = `${pct.toFixed(1)}%`;
+  $('bar').classList.toggle('err', p.fin !== null && p.fin !== 0);
+  $('steps').innerHTML = steps.map((x) => {
+    let c = 'step';
+    if (!x.activo) c += ' skip';
+    else if (x === cur && p.fin === null) c += ' now';
+    else if (x === cur && p.fin !== 0 && p.fin !== null) c += ' fail';
+    else if (x.inicio) c += ' done';
+    return `<span class="${c}">${esc(PASO[x.id]?.[0] ?? x.id)}</span>`;
+  }).join('');
+  const n = act.findIndex((x) => x === cur) + 1;
+  const elapsed = p.comienzo ? p.ahora - p.comienzo : 0;
+  if (p.fin === null) {
+    $('pNow').innerHTML = cur ? `Paso <b>${n}</b> de ${act.length}: <b>${esc(PASO[cur.id]?.[0] ?? cur.id)}</b> · ${Math.floor(pct)} %` : 'Preparando…';
+    const left = pct > 3 ? (elapsed / pct) * (100 - pct) : null;
+    $('pTime').textContent = `${dur(elapsed)} transcurridos${left ? ` · quedan ~${dur(left)} (aprox.)` : ''}`;
+  } else {
+    $('pNow').innerHTML = p.fin === 0 ? '<b>Terminado</b> · 100 %' : '<b>Parado</b>';
+    $('pTime').textContent = `${dur(elapsed)} en total`;
+    $('progNote').hidden = true;
+    const host = esc(p.nombre);
+    $('result').innerHTML = p.fin === 0
+      ? `<div class="result ok"><h3>✔ Instalación terminada</h3>
+         Ahora empiezan a sincronizar las cadenas (o siguen desde donde estaban). Míralo en el panel:
+         <a href="https://${host}/panel" target="_blank" rel="noopener">https://${host}/panel</a><br>
+         <span class="note">Explorador de Bitcoin: https://${host} · Explorador de Monero: https://${host}:${esc(p.puerto_xmr)} · El certificado es autofirmado: el navegador avisará la primera vez.</span></div>`
+      : p.fin === -1
+        ? `<div class="result err"><h3>✖ La instalación se ha cortado</h3>Se ha cerrado la terminal o se ha pulsado Ctrl+C. Vuelve a ejecutar <code>./install.sh</code>: lo que ya está hecho se salta.</div>`
+        : `<div class="result err"><h3>✖ La instalación se ha parado con un error</h3>Mira el final del registro de abajo. Cuando lo corrijas, vuelve a ejecutar <code>./install.sh</code>: lo que ya está hecho se salta.</div>`;
+  }
+}
+
+async function poll() {
+  try {
+    const r = await fetch(`/api/progreso?desde=${logPos}`);
+    if (!r.ok) throw new Error();
+    const p = await r.json();
+    if (p.desde > logPos) appendLog('\n[…]\n');
+    if (p.registro) appendLog(p.registro);
+    logPos = p.hasta;
+    renderProgress(p);
+    if (p.fin === null) setTimeout(poll, 1500);
+  } catch {
+    $('pNow').textContent = 'Sin conexión con el nodo: la página de instalación se ha cerrado. Mira la terminal.';
+  }
+}
+
+function showProgress() {
+  $('form').hidden = true; $('foot').hidden = true; $('prog').hidden = false;
+  if (!polling) { polling = true; poll(); }
+}
+$('term').addEventListener('scroll', () => {
+  const t = $('term'); $('follow').checked = t.scrollTop + t.clientHeight >= t.scrollHeight - 30;
+});
 
 (async () => {
   try { ST = await api('/api/estado'); } catch (e) { document.body.insertAdjacentHTML('beforeend', `<p class="msg err" style="padding:24px">${esc(e.message)}</p>`); return; }
@@ -496,7 +640,8 @@ $('cancel').onclick = async () => {
   $('xport').value = v.XMR_EXPLORER_PORT || '8081';
   if (ST.admin) $('adminNote').textContent = 'Ya hay una contraseña. Déjalo vacío para no cambiarla.';
 
-  $('form').hidden = false; $('bar').hidden = false;
+  if (ST.instalando) { showProgress(); return; }
+  $('form').hidden = false; $('foot').hidden = false;
   check();
 })();
 </script>
