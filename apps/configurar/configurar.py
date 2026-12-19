@@ -9,6 +9,7 @@ carpeta o en un NAS (NFS/SMB), la red, qué instalar y las opciones de Bitcoin y
 Al guardar escribe nodo.conf (y, si se piden, la contraseña del NAS en ~/.nodo-secretos y la de la
 página de admin en ~/.nodo-admin). No monta ni instala nada: eso lo hace install.sh después.
 - Sin --seguir: termina con código 0 al guardar y install.sh sigue.
+- Con --seguir DIR --ya (nodo.conf ya existe): sin formulario, la página enseña solo la instalación.
 - Con --seguir DIR (primera instalación): crea DIR/guardado y se queda abierto enseñando la instalación
   en vivo: install.sh escribe su salida en DIR/registro, los pasos en DIR/progreso y el final en DIR/fin.
 Solo usa la biblioteca estándar de Python.
@@ -780,6 +781,7 @@ def main():
     ap.add_argument('--puerto', type=int, default=8099)
     ap.add_argument('--seguir', default='', help='carpeta de estado de install.sh: la página enseña la instalación')
     ap.add_argument('--padre', type=int, default=0, help='pid de install.sh')
+    ap.add_argument('--ya', action='store_true', help='nodo.conf ya existe: sin formulario, solo el progreso')
     a = ap.parse_args()
 
     if os.geteuid() == 0:
@@ -791,6 +793,8 @@ def main():
         'contenedor': en_contenedor(), 'hecho': False, 'cerrojo': threading.Lock(), 'salida': 1,
         'seguir': a.seguir, 'padre': a.padre, 'comienzo': 0,
     }
+    if a.ya and a.seguir:
+        cfg['hecho'], cfg['comienzo'] = True, int(time.time())
     try:
         srv = Servidor((escucha, a.puerto), crear_manejador(cfg))
     except OSError as e:
@@ -807,7 +811,10 @@ def main():
 
     url = 'http://%s:%d/?c=%s' % (escucha, a.puerto, cfg['codigo'])
     print('\n    Abre esta dirección en el navegador de un ordenador de tu red local:\n\n        %s\n' % url)
-    print('    (el código solo vale para esta sesión; Ctrl+C para cancelar)\n', flush=True)
+    if a.ya and a.seguir:
+        print('    (ahí se ve la instalación en vivo; el código solo vale para esta sesión)\n', flush=True)
+    else:
+        print('    (el código solo vale para esta sesión; Ctrl+C para cancelar)\n', flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

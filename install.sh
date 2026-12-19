@@ -674,16 +674,22 @@ EOF
 
 # ---------------------------------------------------------------------------------------------
 # Asistente web de configuración: escribe nodo.conf antes de instalar nada.
-configurar() { # [--seguir]  con --seguir la página se queda abierta y enseña la instalación en vivo
-  titulo "Configuración inicial (en el navegador)"
+configurar() { # [--seguir [--ya]]  con --seguir la página se queda abierta y enseña la instalación en vivo;
+               # con --ya (nodo.conf ya existe) no hay formulario: solo el progreso
+  local ya=0; [[ "${2:-}" == --ya ]] && ya=1
+  if (( ya )); then titulo "Página de la instalación (en el navegador)"; else titulo "Configuración inicial (en el navegador)"; fi
   [[ $EUID -ne 0 ]] || fallo "Ejecútalo con tu usuario normal, no como root (pedirá sudo cuando haga falta)."
   if ! command -v python3 >/dev/null; then
+    (( ya )) && { aviso "sin python3 no hay página: la instalación se ve solo aquí"; return 0; }
     info "hace falta python3 para el asistente: instalándolo…"
     sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 >/dev/null
   fi
   local ip; ip="${LAN_IP:-$(detectar_ip)}"
-  [[ -n "$ip" ]] || fallo "No se pudo detectar la IP de red. Crea nodo.conf a mano:  cp nodo.conf.example nodo.conf"
-  info "Si no tienes navegador a mano: Ctrl+C, y  cp nodo.conf.example nodo.conf  (y edítalo)."
+  if [[ -z "$ip" ]]; then
+    (( ya )) && { aviso "no se detecta la IP de red: la instalación se ve solo aquí"; return 0; }
+    fallo "No se pudo detectar la IP de red. Crea nodo.conf a mano:  cp nodo.conf.example nodo.conf"
+  fi
+  (( ya )) || info "Si no tienes navegador a mano: Ctrl+C, y  cp nodo.conf.example nodo.conf  (y edítalo)."
   local py=(python3 -I "$REPO/apps/configurar/configurar.py" --repo "$REPO" --ip "$ip" --puerto "${CONFIG_PORT:-8099}")
   if [[ "${1:-}" != --seguir ]]; then
     local rc=0
@@ -693,15 +699,28 @@ configurar() { # [--seguir]  con --seguir la página se queda abierta y enseña 
     return 0
   fi
 
+  # Si sigue abierta la página de una instalación anterior (queda 15 min), se cierra: usa el mismo puerto
+  local pidf="$HOME/.cache/nodo-cripto/web.pid" viejo
+  viejo="$(cat "$pidf" 2>/dev/null || true)"
+  if [[ "$viejo" =~ ^[0-9]+$ ]] && tr '\0' ' ' < "/proc/$viejo/cmdline" 2>/dev/null | grep -q 'configurar/configurar.py'; then
+    kill "$viejo" 2>/dev/null || true; sleep 1
+  fi
   # La página sigue abierta durante la instalación: registro en vivo y barra de progreso
   rm -rf "$ESTADO_DIR"; mkdir -p "$ESTADO_DIR"; chmod 700 "$ESTADO_DIR"
+  (( ya )) && py+=(--ya)
   "${py[@]}" --seguir "$ESTADO_DIR" --padre $$ &
   local web=$!
-  while [[ ! -f "$ESTADO_DIR/guardado" ]]; do
-    kill -0 "$web" 2>/dev/null || { wait "$web" || true; fallo "Configuración cancelada: no se ha instalado nada."; }
+  echo "$web" > "$pidf"
+  if (( ya )); then
     sleep 1
-  done
-  ok "nodo.conf guardado: la instalación sigue aquí y en la página"
+    kill -0 "$web" 2>/dev/null || { aviso "no se pudo abrir la página: la instalación se ve solo aquí"; return 0; }
+  else
+    while [[ ! -f "$ESTADO_DIR/guardado" ]]; do
+      kill -0 "$web" 2>/dev/null || { wait "$web" || true; fallo "Configuración cancelada: no se ha instalado nada."; }
+      sleep 1
+    done
+    ok "nodo.conf guardado: la instalación sigue aquí y en la página"
+  fi
   # Todo lo que sale por la terminal va también al registro que enseña la página
   exec > >(tee -a "$ESTADO_DIR/registro") 2>&1
   export NODO_PROGRESO="$ESTADO_DIR/progreso"
@@ -727,13 +746,21 @@ main() {
     info "Para aplicar los cambios:  ./install.sh"
     exit 0
   fi
-  # Primera vez (sin nodo.conf): primero el asistente; después se instala todo, y la página lo enseña
+  # La instalación se ve también en el navegador (barra de progreso y terminal). La primera vez (sin
+  # nodo.conf) la página empieza por el asistente; si ya hay nodo.conf, va directa al progreso.
+  # NODO_WEB=0 ./install.sh  instala solo en la terminal.
   ESTADO_DIR="$HOME/.cache/nodo-cripto/instalacion" SUDO_PID=""
-  if [[ ! -f "$REPO/nodo.conf" ]] && (( $# == 0 )); then
+  local modo=""
+  if [[ ! -f "$REPO/nodo.conf" ]]; then
+    (( $# == 0 )) && modo=nuevo
+  elif [[ "${NODO_WEB:-1}" != 0 && $EUID -ne 0 && " $* " != *" admin "* ]]; then
+    modo=ya
+  fi
+  if [[ -n "$modo" ]]; then
     [[ $EUID -ne 0 ]] || fallo "Ejecútalo con tu usuario normal, no como root (pedirá sudo cuando haga falta)."
     mantener_sudo
     trap 'rc=$?; rm -rf "$TMP_BASE"; [[ -n "$SUDO_PID" ]] && kill "$SUDO_PID" 2>/dev/null; [[ -d "$ESTADO_DIR" ]] && echo "$rc" > "$ESTADO_DIR/fin"' EXIT
-    configurar --seguir
+    if [[ "$modo" == nuevo ]]; then configurar --seguir; else configurar --seguir --ya; fi
   fi
   cargar_config
   local pasos=("$@") p

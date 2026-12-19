@@ -97,7 +97,7 @@ La primera vez (sin `nodo.conf`), antes de instalar ni arrancar nada, abre un **
 
 Si el disco viene de otro nodo, puedes pedir **direcciones nuevas**: se borran la clave .onion de Bitcoin y la lista de pares de Monero del nodo anterior, y este nodo tendrá direcciones .onion propias, sin relación con las de antes.
 
-Antes de abrir el asistente pide **una vez** la contraseña de `sudo` en la terminal, para que la instalación no se pare a pedirla. Al pulsar **Guardar e instalar** escribe `nodo.conf` y empieza la instalación: la misma página pasa a enseñarla en vivo, con una **barra de progreso**, los pasos (hechos, en curso, desactivados) y la **salida de la terminal**. Al acabar dice si ha ido bien (con los enlaces al panel y a los exploradores) o en qué paso se ha parado. La instalación corre en la terminal: no la cierres (o usa `tmux`); la página sigue abierta 15 minutos después de terminar. Para volver a abrir el asistente más tarde: `./install.sh configurar` (luego `./install.sh` para aplicar). Si prefieres no usar el navegador: `cp nodo.conf.example nodo.conf`, edítalo y ejecuta `./install.sh`.
+Antes de abrir el asistente pide **una vez** la contraseña de `sudo` en la terminal, para que la instalación no se pare a pedirla. Al pulsar **Guardar e instalar** escribe `nodo.conf` y empieza la instalación: la misma página pasa a enseñarla en vivo, con una **barra de progreso**, los pasos (hechos, en curso, desactivados) y la **salida de la terminal**. Al acabar dice si ha ido bien (con los enlaces al panel y a los exploradores) o en qué paso se ha parado. La instalación corre en la terminal: no la cierres (o usa `tmux`); la página sigue abierta 15 minutos después de terminar. Las siguientes veces (`./install.sh` tras un error, para actualizar o con pasos sueltos) también sale una dirección: la página va directa al progreso, sin formulario (`NODO_WEB=0 ./install.sh` para instalar solo en la terminal). Para volver a abrir el asistente más tarde: `./install.sh configurar` (luego `./install.sh` para aplicar). Si prefieres no usar el navegador: `cp nodo.conf.example nodo.conf`, edítalo y ejecuta `./install.sh`.
 
 Se ejecuta **con tu usuario, no como root**, desde una sesión SSH o desde la consola. Pide la contraseña de `sudo` al principio, para los paquetes y la base de datos.
 
@@ -209,7 +209,7 @@ El certificado es **autofirmado**: la primera vez el navegador y las carteras av
 | 8081 | Explorador de Monero (HTTPS) |
 | 50001, 50002 | electrs (sin cifrar / SSL) |
 | 18081, 18089 | RPC de Monero (proxy con contraseña fuera de `ALLOW_IPS`) |
-| 8099 | Asistente de configuración: solo mientras está abierto (con código de un solo uso), se cierra al guardar |
+| 8099 | Asistente de configuración y progreso de la instalación: solo mientras `install.sh` está en marcha (y 15 min después), con código de un solo uso |
 
 Todo lo demás (RPC de Bitcoin, P2P, Tor, I2P, base de datos) escucha solo en `127.0.0.1`. **No abras ningún puerto a internet en el router**: desde fuera se entra por Tor.
 
