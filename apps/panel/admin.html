@@ -111,6 +111,57 @@
   .tag.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, var(--line)); }
   .tag.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, var(--line)); }
   .tag.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 50%, var(--line)); }
+  /* Interruptor de «todo excepto el panel»: adaptado de RealisticSwitch de Evil Buttons
+     (https://github.com/radiumcoders/evil-buttons, Apache License 2.0, ver licencias/evil-buttons-LICENSE.txt).
+     Cambios: pasado de React + Tailwind + motion a HTML/CSS sin dependencias; el muelle es una transición
+     de CSS sobre --h (altura de la tecla, en em) y el estado lo marca aria-checked. */
+  @property --h { syntax: '<number>'; inherits: true; initial-value: 0.95; }
+  .power { display: flex; align-items: center; gap: 18px; padding: 14px 0 4px; flex-wrap: wrap; }
+  .power .ptxt b { display: block; font-size: 14.5px; }
+  .power .ptxt .pst { font-size: 13px; font-weight: 600; }
+  .power .ptxt .pst.on { color: var(--ok); } .power .ptxt .pst.off { color: var(--muted); } .power .ptxt .pst.busy { color: var(--warn); }
+  .power .ptxt .st { display: block; margin-top: 3px; max-width: 520px; }
+  .psw {
+    --cap: #e1261c; --mark: rgb(255 255 255 / .92); --h: .95;
+    --hi: #3a3a40; --mid: #26262b; --lo: #18181b; --well: #0d0d10; --well-lo: #050506; --floor: rgb(0 0 0 / .8); --spill: .6;
+    font-size: 15px; position: relative; display: inline-flex; padding: .5em; padding-top: 1.4em; border: 0; background: none;
+    border-radius: 1.1em; cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent; outline: none;
+    transition: --h .3s cubic-bezier(.3, 1.55, .5, 1);
+  }
+  @media (prefers-color-scheme: light) {
+    .psw { --hi: #fff; --mid: #efeff2; --lo: #d9d9df; --well: #c9c9d1; --well-lo: #aeaeb8; --floor: rgb(20 20 40 / .35); --spill: .35; }
+  }
+  @media (prefers-reduced-motion: reduce) { .psw { transition: none; } }
+  .psw:hover:not(:disabled) { --h: .82; }
+  .psw[aria-checked="true"] { --h: .34; }
+  .psw[aria-checked="true"]:hover:not(:disabled) { --h: .3; }
+  .psw.pressing { --h: .1 !important; }
+  .psw:focus-visible { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px color-mix(in srgb, var(--info) 70%, transparent); }
+  .psw:disabled { cursor: not-allowed; opacity: .5; }
+  .psw > span, .psw span span { display: block; position: absolute; }
+  .psw > .sock { position: relative; width: 4.4em; height: 4.4em; }
+  .psw .plate { inset: -.3em; border-radius: 1.05em; background: linear-gradient(to bottom, var(--hi), var(--mid) 50%, var(--lo));
+    box-shadow: 0 .08em .1em rgb(0 0 0 / .18), 0 .5em 1em -.3em var(--floor), inset 0 .05em 0 rgb(255 255 255 / .6), inset 0 -.06em 0 rgb(0 0 0 / .18); }
+  .psw .well { inset: 0; border-radius: .85em; background: linear-gradient(to bottom, var(--well-lo), var(--well));
+    box-shadow: inset 0 .14em .3em rgb(0 0 0 / .5), inset 0 -.04em 0 rgb(255 255 255 / .25), 0 .04em 0 rgb(255 255 255 / .5); }
+  .psw .spill { inset: .15em; border-radius: .75em; filter: blur(.35em); background: var(--cap); opacity: 0; transition: opacity .5s; }
+  .psw[aria-checked="true"] .spill { opacity: var(--spill); }
+  .psw .shade { inset: .55em; border-radius: .7em; background: rgb(0 0 0 / .7); filter: blur(.3em);
+    opacity: calc(.35 + var(--h) / .95 * .65); transform: translateY(calc((.05 + var(--h) * .35) * 1em)) scale(calc(.92 + var(--h) / .95 * .14)); }
+  .psw .walls { left: .55em; right: .55em; bottom: .55em; top: -.95em; overflow: hidden; border-radius: 0 0 .7em .7em; }
+  .psw .walls span { left: 0; right: 0; top: 1.5em; height: 4.25em; border-radius: .7em; overflow: hidden; transform: translateY(calc(var(--h) * -1em));
+    background: linear-gradient(to right, rgb(0 0 0 / .35), transparent 18%, rgb(255 255 255 / .08) 50%, transparent 82%, rgb(0 0 0 / .35)),
+      linear-gradient(to bottom, color-mix(in oklab, var(--cap) 62%, black), color-mix(in oklab, var(--cap) 40%, black)); }
+  .psw .cap { left: .55em; top: .55em; width: 3.3em; height: 3.3em; border-radius: .7em; overflow: hidden; transform: translateY(calc(var(--h) * -1em));
+    background: linear-gradient(to bottom, color-mix(in oklab, var(--cap) 80%, white), var(--cap) 45%, color-mix(in oklab, var(--cap) 86%, black));
+    box-shadow: inset 0 .06em 0 color-mix(in oklab, var(--cap) 45%, white), inset 0 -.08em .05em color-mix(in oklab, var(--cap) 60%, black); }
+  .psw .dish { inset: .34em; border-radius: .5em; background: linear-gradient(to bottom, color-mix(in oklab, var(--cap) 82%, black), color-mix(in oklab, var(--cap) 92%, white));
+    box-shadow: inset 0 .07em .12em color-mix(in oklab, var(--cap) 45%, black), 0 .04em 0 color-mix(in oklab, var(--cap) 55%, white); }
+  .psw .lamp { inset: 0; opacity: 0; transition: opacity .5s; background: radial-gradient(circle at 50% 50%, rgb(255 240 225 / .55), rgb(255 200 170 / .18) 50%, transparent 80%); }
+  .psw[aria-checked="true"] .lamp { opacity: 1; }
+  .psw svg { position: absolute; top: 50%; left: 50%; width: 1.25em; height: 1.25em; transform: translate(-50%, -50%); fill: none; stroke: var(--mark); stroke-width: 2.4; stroke-linecap: round;
+    filter: drop-shadow(0 .04em 0 rgb(0 0 0 / .35)); transition: filter .5s; }
+  .psw[aria-checked="true"] svg { filter: drop-shadow(0 0 .12em rgb(255 255 255 / .9)); }
   [hidden] { display: none !important; }
   @media (max-width: 700px) { .grid { grid-template-columns: 1fr; } .grid .help { grid-column: 1; } header { padding: 14px 16px; } main { padding: 16px 12px 50px; } }
 </style>
@@ -168,10 +219,17 @@
         <button id="nodesStart" data-i18n>Arrancar todos los nodos</button>
         <span class="st" data-i18n>Bitcoin, electrs, mempool, Monero y el explorador. Tor, I2P y el panel siguen en marcha.</span>
       </div>
-      <div class="row">
-        <button class="danger" id="allStop" data-i18n>Parar todo excepto el panel</button>
-        <button id="allStart" data-i18n>Arrancar todo</button>
-        <span class="st" data-i18n>Además, las webs con SSL, el RPC de Monero, Tor e I2P. Solo quedan el panel y su servidor web (mempool web).</span>
+      <div class="power">
+        <button type="button" class="psw" id="power" role="switch" aria-checked="false" aria-label="Todo excepto el panel" data-i18n-attr="aria-label">
+          <span class="sock" aria-hidden="true"><span class="plate"></span><span class="well"></span><span class="spill"></span><span class="shade"></span>
+            <span class="walls"><span></span></span>
+            <span class="cap"><span class="dish"></span><span class="lamp"></span><svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M7.05 6.4a7 7 0 1 0 9.9 0"/></svg></span></span>
+        </button>
+        <div class="ptxt">
+          <b data-i18n>Todo excepto el panel</b>
+          <span class="pst" id="powerSt">—</span>
+          <span class="st" data-i18n>Los nodos y además las webs con SSL, el RPC de Monero, Tor e I2P. Solo quedan el panel y su servidor web (mempool web). Al encender solo arranca lo que está activado.</span>
+        </div>
       </div>
     </section>
   </div>
@@ -458,8 +516,10 @@ I18N.add({
   // Servicios
   'El panel y la web de mempool no se pueden parar desde aquí (sin ellos no llegarías a esta página), solo reiniciar. Bitcoin Core puede tardar varios minutos en parar.': 'The panel and the mempool website can\'t be stopped from here (without them you couldn\'t reach this page), only restarted. Bitcoin Core can take several minutes to stop.',
   'Parar todos los nodos': 'Stop all nodes', 'Arrancar todos los nodos': 'Start all nodes',
-  'Parar todo excepto el panel': 'Stop everything except the panel', 'Arrancar todo': 'Start everything',
-  'Además, las webs con SSL, el RPC de Monero, Tor e I2P. Solo quedan el panel y su servidor web (mempool web).': 'Also the SSL websites, the Monero RPC, Tor and I2P. Only the panel and its web server (mempool web) remain.',
+  'Todo excepto el panel': 'Everything except the panel',
+  'Los nodos y además las webs con SSL, el RPC de Monero, Tor e I2P. Solo quedan el panel y su servidor web (mempool web). Al encender solo arranca lo que está activado.': 'The nodes plus the SSL websites, the Monero RPC, Tor and I2P. Only the panel and its web server (mempool web) remain. Switching on only starts what is enabled.',
+  'Parando… (Bitcoin Core puede tardar varios minutos)': 'Stopping… (Bitcoin Core can take several minutes)', 'Arrancando…': 'Starting…',
+  'Apagado': 'Off', 'Encendido · {n} de {total} en marcha': 'On · {n} of {total} running',
   '¿Parar todo excepto el panel? También Tor, I2P, las webs con SSL y el RPC de Monero: las direcciones .onion y las carteras dejarán de funcionar hasta que lo arranques. Bitcoin Core puede tardar varios minutos en parar.': 'Stop everything except the panel? Also Tor, I2P, the SSL websites and the Monero RPC: the .onion addresses and wallets will stop working until you start it again. Bitcoin Core can take several minutes to stop.',
   'Bitcoin, electrs, mempool, Monero y el explorador. Tor, I2P y el panel siguen en marcha.': 'Bitcoin, electrs, mempool, Monero and the explorer. Tor, I2P and the panel keep running.',
   'Reiniciar': 'Restart', 'Parar': 'Stop', 'Arrancar': 'Start',
@@ -676,6 +736,7 @@ async function load(fillForms) {
   const [st, status] = await Promise.all([api('state'), fetch('api/status', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({}))]);
   ST = st; lastStatus = status;
   renderServices();
+  renderPower();
   renderNet();
   renderBackup();
   $('toolsNote').hidden = st.tools !== false;
@@ -768,13 +829,64 @@ const NODES_Q = {
   stop: '¿Parar Bitcoin, electrs, mempool, Monero y el explorador? Bitcoin Core puede tardar varios minutos en parar.',
   'stop-all': '¿Parar todo excepto el panel? También Tor, I2P, las webs con SSL y el RPC de Monero: las direcciones .onion y las carteras dejarán de funcionar hasta que lo arranques. Bitcoin Core puede tardar varios minutos en parar.',
 };
-for (const [id, action] of [['nodesStop', 'stop'], ['nodesStart', 'start'], ['allStop', 'stop-all'], ['allStart', 'start-all']]) {
+for (const [id, action] of [['nodesStop', 'stop'], ['nodesStart', 'start']]) {
   $(id).addEventListener('click', async () => {
     if (NODES_Q[action] && !confirm(t(NODES_Q[action]))) return;
     $(id).disabled = true;
     try { await api('nodes', { action }); setTimeout(() => load(false).catch(() => {}), 1500); }
     catch (err) { alert(err.message); }
     finally { $(id).disabled = false; }
+  });
+}
+
+// ---------- interruptor «todo excepto el panel» ----------
+const ALL_UNITS = ['mempool-backend', 'xmr-explorer-ssl', 'xmr-explorer', 'electrs-ssl', 'electrs', 'monero-rpc-auth', 'bitcoind', 'monerod', 'i2pd-nodo', 'tor-nodo'];
+let powerTarget = null, powerSince = 0;   // tras pulsar: a qué estado va (hasta que los servicios lleguen o pasen 15 min)
+function powerState() {
+  const sv = (lastStatus || {}).services;
+  const list = (Array.isArray(sv) ? sv : []).filter((x) => ALL_UNITS.includes(x.id));
+  const up = list.filter((x) => ['active', 'activating', 'reloading', 'deactivating'].includes(x.active));
+  return { known: list.length > 0, on: list.some((x) => ['active', 'activating', 'reloading'].includes(x.active)), all: up.length, total: list.length, stopping: list.some((x) => x.active === 'deactivating') };
+}
+function renderPower() {
+  const p = powerState(), el = $('powerSt');
+  if (powerTarget !== null && (Date.now() - powerSince > 15 * 60 * 1000 || (powerTarget ? p.on : (!p.on && !p.stopping)))) powerTarget = null;
+  const on = powerTarget ?? p.on;
+  $('power').setAttribute('aria-checked', on ? 'true' : 'false');
+  $('power').disabled = !p.known;
+  if (powerTarget === false) { el.textContent = t('Parando… (Bitcoin Core puede tardar varios minutos)'); el.className = 'pst busy'; }
+  else if (powerTarget === true) { el.textContent = t('Arrancando…'); el.className = 'pst busy'; }
+  else if (!p.known) { el.textContent = '—'; el.className = 'pst'; }
+  else if (!p.on) { el.textContent = t('Apagado'); el.className = 'pst off'; }
+  else { el.textContent = t('Encendido · {n} de {total} en marcha', { n: p.all, total: p.total }); el.className = 'pst on'; }
+}
+let audioCtx = null;
+// Clic mecánico sintetizado (ráfaga corta de ruido filtrado), sin archivos de audio
+function powerClick(on) {
+  try {
+    audioCtx = audioCtx || new AudioContext();
+    const n = Math.floor(audioCtx.sampleRate * 0.03), buf = audioCtx.createBuffer(1, n, audioCtx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 6;
+    const src = audioCtx.createBufferSource(); src.buffer = buf;
+    const f = audioCtx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = on ? 3400 : 2500; f.Q.value = 1.1;
+    const g = audioCtx.createGain(); g.gain.value = 0.7;
+    src.connect(f).connect(g).connect(audioCtx.destination); src.start();
+  } catch { /* sin audio: funciona igual */ }
+}
+{
+  const sw = $('power');
+  const up = () => sw.classList.remove('pressing');
+  sw.addEventListener('pointerdown', (e) => { if (e.button === 0) sw.classList.add('pressing'); });
+  ['pointerup', 'pointerleave', 'pointercancel', 'blur', 'keyup'].forEach((ev) => sw.addEventListener(ev, up));
+  sw.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') sw.classList.add('pressing'); });
+  sw.addEventListener('click', async () => {
+    up();
+    const next = sw.getAttribute('aria-checked') !== 'true';
+    if (!next && !confirm(t('¿Parar todo excepto el panel? También Tor, I2P, las webs con SSL y el RPC de Monero: las direcciones .onion y las carteras dejarán de funcionar hasta que lo arranques. Bitcoin Core puede tardar varios minutos en parar.'))) return;
+    powerClick(next);
+    powerTarget = next; powerSince = Date.now(); renderPower();
+    try { await api('nodes', { action: next ? 'start-all' : 'stop-all' }); setTimeout(() => load(false).catch(() => {}), 1500); }
+    catch (err) { powerTarget = null; renderPower(); alert(err.message); }
   });
 }
 
@@ -1039,7 +1151,7 @@ $('apSave').addEventListener('click', async () => {
 // Al cambiar de idioma se vuelve a pintar lo dinámico
 window.addEventListener('langchange', () => {
   document.title = `${t('Admin')} · nodo`;
-  renderServices(); renderNet(); renderBackup(); netForm(); bkForm(); dbHelp(); showJob(lastJob);
+  renderServices(); renderPower(); renderNet(); renderBackup(); netForm(); bkForm(); dbHelp(); showJob(lastJob);
   if (chainsData) renderChains();
 });
 document.title = `${t('Admin')} · nodo`;
