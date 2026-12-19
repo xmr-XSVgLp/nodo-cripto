@@ -1,0 +1,91 @@
+#!/bin/bash
+# nodo-actualizar — actualizar nodo-cripto (scripts, panel y plantillas) desde su repositorio de git.
+#   nodo-actualizar comprobar   git fetch y lista de cambios nuevos (lo hace cada día nodo-actualizar.timer)
+#   nodo-actualizar instalar    trae los cambios (solo avance rápido, sin mezclar) y los aplica con install.sh
+# Resultado de la última comprobación: ~/.cache/nodo-cripto/actualizaciones.json (lo enseña el panel).
+# Las versiones de Bitcoin Core, Monero, electrs… siguen fijadas en nodo.conf / nodo.conf.example: solo
+# cambian si el repositorio las cambia. Nunca toca nodo.conf (no está en git).
+set -uo pipefail
+
+REPO="${NODO_REPO:-$HOME/nodo-cripto}"
+CACHE="$HOME/.cache/nodo-cripto"
+OUT="$CACHE/actualizaciones.json"
+mkdir -p "$CACHE"
+# Pasos que se aplican al actualizar: todos menos «sistema» (pide sudo) y «resumen»
+PASOS=(ssl tor i2p bitcoin electrs mempool monero rpcproxy explorador panel backups)
+
+info() { echo "$(date '+%T') $*"; }
+g() { git -C "$REPO" "$@"; }
+
+escribir() { # error
+  local rama local_ remoto upstream cambios="" sucio=0 pend="" sistema=0
+  rama="$(g rev-parse --abbrev-ref HEAD 2>/dev/null || echo '?')"
+  local_="$(g log -1 --format='%h%x09%ct%x09%s' HEAD 2>/dev/null || true)"
+  upstream="$(g rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)"
+  if [[ -n "$upstream" ]]; then
+    remoto="$(g rev-parse --short "$upstream" 2>/dev/null || true)"
+    pend="$(g log --format='%h%x09%ct%x09%s' "HEAD..$upstream" 2>/dev/null | head -n 100 || true)"
+    g diff --name-only "HEAD...$upstream" 2>/dev/null | grep -qE '^herramientas/nodo-root$' && sistema=1
+  fi
+  [[ -n "$(g status --porcelain --untracked-files=no 2>/dev/null)" ]] && sucio=1
+  python3 -I - "$OUT" "$1" "$rama" "${upstream:-}" "$local_" "${remoto:-}" "$sucio" "$sistema" "$pend" <<'PY'
+import json, os, sys, time
+out, err, rama, up, loc, rem, sucio, sistema, pend = sys.argv[1:10]
+def commit(l):
+    p = l.split('\t', 2)
+    return {'hash': p[0], 'fecha': int(p[1]) if len(p) > 1 and p[1].isdigit() else 0, 'asunto': p[2] if len(p) > 2 else ''}
+r = {'comprobado': int(time.time()), 'error': err, 'rama': rama, 'origen': up, 'actual': commit(loc) if loc else None,
+     'remoto': rem, 'pendientes': [commit(l) for l in pend.splitlines() if l.strip()], 'cambios_locales': sucio == '1',
+     'necesita_sistema': sistema == '1'}
+tmp = out + '.tmp'
+with open(tmp, 'w') as f: json.dump(r, f)
+os.replace(tmp, out)
+PY
+}
+
+comprobar() {
+  [[ -d "$REPO/.git" ]] || { escribir "no es un repositorio de git: $REPO"; echo "ERROR: $REPO no es un repositorio de git" >&2; return 1; }
+  local salida
+  if ! salida="$(GIT_TERMINAL_PROMPT=0 timeout 120 git -C "$REPO" fetch --quiet --prune origin 2>&1)"; then
+    escribir "no se pudo consultar el repositorio: ${salida##*$'\n'}"
+    echo "ERROR: git fetch: $salida" >&2; return 1
+  fi
+  escribir ""
+  local n; n="$(python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["pendientes"]))' "$OUT" 2>/dev/null || echo 0)"
+  info "comprobado: $n cambio(s) nuevo(s)"
+}
+
+instalar() {
+  comprobar || exit 1
+  local upstream antes
+  upstream="$(g rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null)" || { echo "ERROR: la rama no sigue a ninguna rama remota" >&2; exit 1; }
+  if [[ -n "$(g status --porcelain --untracked-files=no)" ]]; then
+    echo "ERROR: hay cambios locales en archivos del repositorio; no se actualiza para no perderlos:" >&2
+    g status --short --untracked-files=no >&2
+    exit 1
+  fi
+  antes="$(g rev-parse --short HEAD)"
+  if [[ "$(g rev-parse HEAD)" == "$(g rev-parse "$upstream")" ]]; then
+    info "ya está al día ($antes)"
+  else
+    info "actualizando $antes → $(g rev-parse --short "$upstream")…"
+    g log --format='  %h %s' "HEAD..$upstream"
+    g merge --ff-only --quiet "$upstream" || { echo "ERROR: no se puede avanzar sin mezclar (¿commits locales?)" >&2; exit 1; }
+    info "código actualizado"
+  fi
+  info "aplicando con ./install.sh ${PASOS[*]}…"
+  NODO_WEB=0 bash "$REPO/install.sh" "${PASOS[@]}"
+  local rc=$?
+  escribir ""
+  if (( rc != 0 )); then echo "ERROR: install.sh ha terminado con error ($rc)" >&2; exit "$rc"; fi
+  if g diff --name-only "$antes" HEAD | grep -qE '^herramientas/nodo-root$'; then
+    echo "AVISO: ha cambiado el ayudante de root: en una terminal del nodo ejecuta  ./install.sh sistema  (pide sudo)"
+  fi
+  info "hecho"
+}
+
+case "${1:-}" in
+  comprobar) comprobar ;;
+  instalar) instalar ;;
+  *) echo "uso: nodo-actualizar comprobar|instalar" >&2; exit 2 ;;
+esac

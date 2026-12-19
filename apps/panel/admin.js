@@ -56,8 +56,34 @@ function checkPassword(pass) {
 }
 
 // ---------- sesiones ----------
-const sessions = new Map(); // token -> { created, seen }
+// Se guardan en disco para que sigan abiertas aunque el panel se reinicie (al aplicar ajustes, al actualizar…).
+// Solo se guarda el SHA-256 de cada token: con el archivo no se puede entrar. Caducan igual que antes.
+const SESSIONS_FILE = path.join(HOME, '.cache', 'nodo-cripto', 'sesiones-admin.json');
+const tokHash = (t) => crypto.createHash('sha256').update(t).digest('hex');
+const sessions = new Map(); // sha256(token) -> { created, seen }
 let failures = [];
+let sessionsSaved = 0;
+
+function sessionValid(s, now) { return now - s.seen <= SESSION_IDLE_MS && now - s.created <= SESSION_MAX_MS; }
+
+function saveSessions() {
+  sessionsSaved = Date.now();
+  try {
+    fs.mkdirSync(path.dirname(SESSIONS_FILE), { recursive: true, mode: 0o700 });
+    const tmp = `${SESSIONS_FILE}.tmp-${process.pid}`;
+    fs.writeFileSync(tmp, JSON.stringify(Object.fromEntries(sessions)), { mode: 0o600 });
+    fs.renameSync(tmp, SESSIONS_FILE);
+  } catch { /* sin disco: solo se pierden al reiniciar */ }
+}
+
+(function loadSessions() {
+  try {
+    const now = Date.now();
+    for (const [h, v] of Object.entries(JSON.parse(fs.readFileSync(SESSIONS_FILE, 'utf8')))) {
+      if (/^[0-9a-f]{64}$/.test(h) && v && Number.isFinite(v.created) && Number.isFinite(v.seen) && sessionValid(v, now)) sessions.set(h, { created: v.created, seen: v.seen });
+    }
+  } catch { /* no hay sesiones guardadas */ }
+})();
 
 function cookieToken(req) {
   const m = (req.headers.cookie || '').match(new RegExp(`(?:^|;\\s*)${COOKIE}=([A-Za-z0-9_-]{43})`));
@@ -66,11 +92,13 @@ function cookieToken(req) {
 
 function session(req) {
   const t = cookieToken(req);
-  const s = t && sessions.get(t);
+  const h = t && tokHash(t);
+  const s = h && sessions.get(h);
   if (!s) return null;
   const now = Date.now();
-  if (now - s.seen > SESSION_IDLE_MS || now - s.created > SESSION_MAX_MS) { sessions.delete(t); return null; }
+  if (!sessionValid(s, now)) { sessions.delete(h); saveSessions(); return null; }
   s.seen = now;
+  if (now - sessionsSaved > 60000) saveSessions();   // «última vez usada», como mucho una escritura por minuto
   return t;
 }
 
@@ -416,7 +444,9 @@ async function handle(req, res, url, services) {
       }
       failures = [];
       const token = crypto.randomBytes(32).toString('base64url');
-      sessions.set(token, { created: now, seen: now });
+      for (const [h, v] of sessions) if (!sessionValid(v, now)) sessions.delete(h);
+      sessions.set(tokHash(token), { created: now, seen: now });
+      saveSessions();
       return send(res, 200, { ok: true }, {
         'Set-Cookie': `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_MAX_MS / 1000}`,
       });
@@ -426,7 +456,8 @@ async function handle(req, res, url, services) {
     if (!token) return send(res, 401, { error: 'Sesión caducada: vuelve a entrar.' });
 
     if (req.method === 'POST' && route === 'logout') {
-      sessions.delete(token);
+      sessions.delete(tokHash(token));
+      saveSessions();
       return send(res, 200, { ok: true }, { 'Set-Cookie': `${COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0` });
     }
 
@@ -441,10 +472,11 @@ async function handle(req, res, url, services) {
         job: await jobState(),
         net: await netState(),
         backup: readJson(path.join(CACHE, 'backup.json')),
+        updates: readJson(path.join(CACHE, 'actualizaciones.json')),
         secrets: { BACKUP_PASS: !!readSecret('BACKUP_PASS'), BACKUP_SMB_PASS: !!readSecret('BACKUP_SMB_PASS') },
         helper: await helperOk(),
         container: await inContainer(),
-        tools: fs.existsSync(path.join(BIN, 'nodo-horario')) && fs.existsSync(path.join(BIN, 'nodo-backup')) && fs.existsSync(path.join(BIN, 'nodo-cadena')),
+        tools: fs.existsSync(path.join(BIN, 'nodo-horario')) && fs.existsSync(path.join(BIN, 'nodo-backup')) && fs.existsSync(path.join(BIN, 'nodo-cadena')) && fs.existsSync(path.join(BIN, 'nodo-actualizar')),
       });
     }
 
@@ -518,7 +550,9 @@ async function handle(req, res, url, services) {
       fs.writeFileSync(tmp, `${hashPassword(password)}\n`, { mode: 0o600 });
       fs.renameSync(tmp, HASH_FILE);
       // Cierra las demás sesiones abiertas (en otros navegadores); esta sigue
-      for (const t of sessions.keys()) if (t !== token) sessions.delete(t);
+      const mine = tokHash(token);
+      for (const h of [...sessions.keys()]) if (h !== mine) sessions.delete(h);
+      saveSessions();
       return send(res, 200, { ok: true });
     }
 
@@ -557,6 +591,20 @@ async function handle(req, res, url, services) {
       }
       if (action !== 'now') return send(res, 400, { error: 'Acción no válida.' });
       const j = await startTask('nodo-backup', bin, []);
+      return send(res, 200, { ok: true, job: j.unit });
+    }
+
+    // Actualizar nodo-cripto desde su repositorio: comprobar (al momento) o instalar (tarea aparte)
+    if (req.method === 'POST' && route === 'update') {
+      const { action } = await readBody(req);
+      const bin = path.join(BIN, 'nodo-actualizar');
+      if (!fs.existsSync(bin)) return send(res, 409, { error: 'Falta nodo-actualizar: ejecuta ./install.sh panel en el nodo.' });
+      if (action === 'check') {
+        try { await run(bin, ['comprobar'], 150000); } catch (e) { /* el error queda en el JSON */ }
+        return send(res, 200, { ok: true, updates: readJson(path.join(CACHE, 'actualizaciones.json')) });
+      }
+      if (action !== 'install') return send(res, 400, { error: 'Acción no válida.' });
+      const j = await startTask('nodo-actualizar instalar', bin, ['instalar']);
       return send(res, 200, { ok: true, job: j.unit });
     }
 

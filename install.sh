@@ -726,9 +726,14 @@ paso_panel() {
   arrancar panel "$c"
   # Herramientas que usa el panel: horario de conexión, copias y mover cadenas
   local h
-  for h in nodo-horario nodo-backup nodo-cadena; do install -D -m 755 "$REPO/herramientas/$h" "$HOME/.local/bin/$h"; done
+  for h in nodo-horario nodo-backup nodo-cadena nodo-actualizar; do install -D -m 755 "$REPO/herramientas/$h" "$HOME/.local/bin/$h"; done
   local hc=0; servicio nodo-horario && hc=1 || true
   arrancar nodo-horario "$hc"
+  # Comprobación diaria de actualizaciones de nodo-cripto (solo avisa; se instalan desde el panel)
+  servicio nodo-actualizar || true
+  generar systemd/nodo-actualizar.timer "$UNIT_DIR/nodo-actualizar.timer" || true
+  systemctl --user daemon-reload
+  systemctl --user enable --now nodo-actualizar.timer >/dev/null 2>&1 || aviso "no se pudo activar nodo-actualizar.timer"
   ok "panel en http://$LAN_IP:$PANEL_PORT (solo desde la red local)"
   [[ -s "$HOME/.nodo-admin" ]] || info "Para usar la página de admin del panel, pon una contraseña:  ./install.sh admin"
 }

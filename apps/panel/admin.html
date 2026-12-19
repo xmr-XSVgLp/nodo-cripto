@@ -183,6 +183,7 @@
     <a href="#horario" data-tab="horario"><span data-i18n>Horario</span></a>
     <a href="#cadenas" data-tab="cadenas"><span data-i18n>Cadenas</span></a>
     <a href="#copias" data-tab="copias"><span data-i18n>Copias de seguridad</span></a>
+    <a href="#actualizar" data-tab="actualizar"><span data-i18n>Actualizaciones</span><span class="badge" id="updBadge" hidden></span></a>
     <a href="#ajustes" data-tab="ajustes"><span data-i18n>Ajustes</span></a>
     <a href="#seguridad" data-tab="seguridad"><span data-i18n>Contraseñas</span></a>
   </nav>
@@ -442,6 +443,23 @@
     </section>
   </div>
 
+  <!-- ============ Actualizaciones ============ -->
+  <div data-page="actualizar">
+    <section>
+      <h2 data-i18n>Actualizaciones de nodo-cripto</h2>
+      <p class="note" data-i18n>Los scripts, el panel y las plantillas, desde el repositorio de git del nodo. Se comprueba cada día si hay cambios, pero no se instala nada hasta que pulses «Actualizar ahora». Las versiones de Bitcoin Core, Monero, electrs… solo cambian si el repositorio las cambia. <code>nodo.conf</code> no se toca.</p>
+      <div class="grid" id="updInfo"></div>
+      <div id="updWarn"></div>
+      <div id="updList"></div>
+      <div class="row">
+        <button class="primary" id="updGo" hidden data-i18n>Actualizar ahora</button>
+        <button id="updCheck" data-i18n>Comprobar ahora</button>
+        <span class="msg" id="updMsg"></span>
+      </div>
+      <p class="note" style="margin-top:12px" data-i18n>Al actualizar se traen los cambios (solo si avanzan sin mezclar) y se aplican con <code>./install.sh</code> (todos los pasos menos «sistema»): solo se reinicia lo que cambia. Si cambia el panel, se reinicia (la sesión sigue abierta). El progreso sale abajo, en «Última tarea».</p>
+    </section>
+  </div>
+
   <!-- ============ Ajustes ============ -->
   <div data-page="ajustes">
     <section>
@@ -457,7 +475,7 @@
 
     <section>
       <h2 data-i18n>RPC de Monero (carteras)</h2>
-      <p class="note" data-i18n>Redes o IPs que entran sin contraseña al RPC (18081 / 18089), separadas por comas. Ejemplo: <code>192.168.1.0/24,192.168.30.0/24</code>. Vacío = todos con contraseña. Se aplica con <code>./install.sh rpcproxy panel</code>: el panel se reinicia y tendrás que volver a entrar.</p>
+      <p class="note" data-i18n>Redes o IPs que entran sin contraseña al RPC (18081 / 18089), separadas por comas. Ejemplo: <code>192.168.1.0/24,192.168.30.0/24</code>. Vacío = todos con contraseña. Se aplica con <code>./install.sh rpcproxy panel</code>: el panel se reinicia (la sesión sigue abierta).</p>
       <form id="xmrForm" class="grid">
         <label for="allow" data-i18n>Sin contraseña desde</label>
         <input type="text" id="allow" class="wide" spellcheck="false" autocomplete="off">
@@ -628,12 +646,24 @@ I18N.add({
   'Copia empezada: mira «Última tarea».': 'Backup started: see "Last task".',
   'Primero elige y guarda el destino de las copias.': 'First choose and save the backup destination.',
   'Las dos frases no coinciden.': 'The passphrases don\'t match.',
+  // Actualizaciones
+  'Actualizaciones': 'Updates', 'Actualizaciones de nodo-cripto': 'nodo-cripto updates',
+  'Los scripts, el panel y las plantillas, desde el repositorio de git del nodo. Se comprueba cada día si hay cambios, pero no se instala nada hasta que pulses «Actualizar ahora». Las versiones de Bitcoin Core, Monero, electrs… solo cambian si el repositorio las cambia. <code>nodo.conf</code> no se toca.': 'The scripts, the panel and the templates, from the node\'s git repository. It checks for changes every day, but nothing is installed until you press "Update now". The versions of Bitcoin Core, Monero, electrs… only change if the repository changes them. <code>nodo.conf</code> is not touched.',
+  'Actualizar ahora': 'Update now', 'Comprobar ahora': 'Check now',
+  'Al actualizar se traen los cambios (solo si avanzan sin mezclar) y se aplican con <code>./install.sh</code> (todos los pasos menos «sistema»): solo se reinicia lo que cambia. Si cambia el panel, se reinicia (la sesión sigue abierta). El progreso sale abajo, en «Última tarea».': 'Updating fetches the changes (only as a fast-forward, never a merge) and applies them with <code>./install.sh</code> (every step except "sistema"): only what changes is restarted. If the panel changes, it restarts (your session stays open). Progress is shown below, under "Last task".',
+  'Última comprobación': 'Last check', 'todavía ninguna: pulsa «Comprobar ahora»': 'none yet: press "Check now"',
+  'Versión instalada': 'Installed version', 'Rama': 'Branch', 'Estado': 'Status', 'Al día': 'Up to date',
+  '{n} cambio(s) nuevo(s)': '{n} new change(s)', 'Cambio': 'Change', 'Fecha': 'Date', 'Descripción': 'Description',
+  'Hay cambios locales en archivos del repositorio: no se puede actualizar sin perderlos. Revísalos en el nodo con <code>git status</code>.': 'There are local changes to files in the repository: it can\'t update without losing them. Check them on the node with <code>git status</code>.',
+  'Esta actualización cambia el ayudante de root: después, en una terminal del nodo, ejecuta <code>./install.sh sistema</code> (pide sudo).': 'This update changes the root helper: afterwards, in a terminal on the node, run <code>./install.sh sistema</code> (asks for sudo).',
+  'Se instalarán {n} cambio(s) y se aplicarán con install.sh. Solo se reinicia lo que cambia (puede incluir el panel). ¿Seguir?': '{n} change(s) will be installed and applied with install.sh. Only what changes is restarted (it may include the panel). Continue?',
+  'Falta nodo-actualizar: ejecuta ./install.sh panel en el nodo.': 'nodo-actualizar is missing: run ./install.sh panel on the node.',
   // Ajustes
   'Se guarda en <code>nodo.conf</code> y se aplica con <code>./install.sh bitcoin</code>, que reinicia bitcoind.': 'Saved in <code>nodo.conf</code> and applied with <code>./install.sh bitcoin</code>, which restarts bitcoind.',
   'Caché (dbcache, MB)': 'Cache (dbcache, MB)',
   'Entre 300 y {max} MB (la mitad de los {ram} MB de RAM). Más caché acelera la sincronización, pero bitcoind usa bastante más RAM que este número.': 'Between 300 and {max} MB (half of the {ram} MB of RAM). More cache speeds up syncing, but bitcoind uses quite a bit more RAM than this number.',
   'RPC de Monero (carteras)': 'Monero RPC (wallets)',
-  'Redes o IPs que entran sin contraseña al RPC (18081 / 18089), separadas por comas. Ejemplo: <code>192.168.1.0/24,192.168.30.0/24</code>. Vacío = todos con contraseña. Se aplica con <code>./install.sh rpcproxy panel</code>: el panel se reinicia y tendrás que volver a entrar.': 'Networks or IPs that reach the RPC (18081 / 18089) without a password, comma-separated. Example: <code>192.168.1.0/24,192.168.30.0/24</code>. Empty = everyone needs the password. Applied with <code>./install.sh rpcproxy panel</code>: the panel restarts and you\'ll need to log in again.',
+  'Redes o IPs que entran sin contraseña al RPC (18081 / 18089), separadas por comas. Ejemplo: <code>192.168.1.0/24,192.168.30.0/24</code>. Vacío = todos con contraseña. Se aplica con <code>./install.sh rpcproxy panel</code>: el panel se reinicia (la sesión sigue abierta).': 'Networks or IPs that reach the RPC (18081 / 18089) without a password, comma-separated. Example: <code>192.168.1.0/24,192.168.30.0/24</code>. Empty = everyone needs the password. Applied with <code>./install.sh rpcproxy panel</code>: the panel restarts (your session stays open).',
   'Sin contraseña desde': 'No password from', 'Cambiar la contraseña del RPC': 'Change the RPC password',
   'Nombre del nodo': 'Node name',
   'El nombre del nodo en tu red: lo lleva el certificado SSL (electrs en el 50002, explorador de Monero en el 8081) junto con la IP. Los enlaces del panel usan la IP, así que funcionan aunque el nombre no esté en tu DNS. Se guarda en <code>nodo.conf</code> (<code>NODE_NAME</code>) y se aplica con <code>./install.sh ssl panel</code>: el certificado se vuelve a emitir (las carteras con SSL te pedirán aceptarlo otra vez) y el panel se reinicia.': 'The node\'s name on your network: it goes on the SSL certificate (electrs on 50002, Monero explorer on 8081) along with the IP. The panel\'s links use the IP, so they work even if the name is not in your DNS. Saved in <code>nodo.conf</code> (<code>NODE_NAME</code>) and applied with <code>./install.sh ssl panel</code>: the certificate is reissued (wallets using SSL will ask you to accept it again) and the panel restarts.',
@@ -710,7 +740,7 @@ function showLogin() {
 }
 
 // ---------- pestañas ----------
-const TABS = ['servicios', 'red', 'horario', 'cadenas', 'copias', 'ajustes', 'seguridad'];
+const TABS = ['servicios', 'red', 'horario', 'cadenas', 'copias', 'actualizar', 'ajustes', 'seguridad'];
 let tab = 'servicios';
 function showTab() {
   const h = location.hash.slice(1);
@@ -742,6 +772,7 @@ async function load(fillForms) {
   renderPower();
   renderNet();
   renderBackup();
+  renderUpdates();
   $('toolsNote').hidden = st.tools !== false;
   if (fillForms && st.settings) fill(st);
   if (!st.settings && fillForms) msg($('btcMsg'), t('No encuentro nodo.conf: los ajustes no se pueden cambiar desde aquí.'), false);
@@ -1108,6 +1139,45 @@ $('bkNow').addEventListener('click', async () => {
   finally { $('bkNow').disabled = false; }
 });
 
+// ---------- actualizaciones ----------
+function renderUpdates() {
+  const u = ST && ST.updates;
+  const fdate = (ts) => ts ? new Date(ts * 1000).toLocaleString(I18N.locale, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+  const pend = (u && u.pendientes) || [];
+  $('updBadge').hidden = !pend.length;
+  if (!u) {
+    $('updInfo').innerHTML = `<span class="lbl">${esc(t('Última comprobación'))}</span><span>${esc(t('todavía ninguna: pulsa «Comprobar ahora»'))}</span>`;
+    $('updWarn').innerHTML = ''; $('updList').innerHTML = ''; $('updGo').hidden = true; return;
+  }
+  const a = u.actual;
+  $('updInfo').innerHTML =
+    `<span class="lbl">${esc(t('Versión instalada'))}</span><span>${a ? `<code>${esc(a.hash)}</code> · ${esc(fdate(a.fecha))} · ${esc(a.asunto)}` : '—'}</span>` +
+    `<span class="lbl">${esc(t('Rama'))}</span><span><code>${esc(u.rama)}</code>${u.origen ? ` ← <code>${esc(u.origen)}</code>` : ''}</span>` +
+    `<span class="lbl">${esc(t('Última comprobación'))}</span><span>${esc(fdate(u.comprobado))}${u.error ? ` · <b style="color:var(--bad)">${esc(t('error'))}: ${esc(u.error)}</b>` : ''}</span>` +
+    `<span class="lbl">${esc(t('Estado'))}</span><span>${pend.length ? `<b style="color:var(--warn)">${esc(t('{n} cambio(s) nuevo(s)', { n: pend.length }))}</b>` : `<b style="color:var(--ok)">${esc(t('Al día'))}</b>`}</span>`;
+  const w = [];
+  if (u.cambios_locales) w.push(t('Hay cambios locales en archivos del repositorio: no se puede actualizar sin perderlos. Revísalos en el nodo con <code>git status</code>.'));
+  if (u.necesita_sistema) w.push(t('Esta actualización cambia el ayudante de root: después, en una terminal del nodo, ejecuta <code>./install.sh sistema</code> (pide sudo).'));
+  $('updWarn').innerHTML = w.map((x) => `<p class="note warn" style="margin:12px 0 0">${x}</p>`).join('');
+  $('updList').innerHTML = pend.length ? `<table style="margin-top:12px"><tr><th>${esc(t('Cambio'))}</th><th>${esc(t('Fecha'))}</th><th>${esc(t('Descripción'))}</th></tr>` +
+    pend.map((c) => `<tr><td><code>${esc(c.hash)}</code></td><td class="st" style="white-space:nowrap">${esc(fdate(c.fecha))}</td><td>${esc(c.asunto)}</td></tr>`).join('') + '</table>' : '';
+  $('updGo').hidden = !pend.length;
+  $('updGo').disabled = !!u.cambios_locales || lastJobRunning;
+}
+$('updCheck').addEventListener('click', async () => {
+  $('updCheck').disabled = true; msg($('updMsg'), '…', true);
+  try { const r = await api('update', { action: 'check' }); ST.updates = r.updates; renderUpdates(); $('updMsg').textContent = ''; }
+  catch (err) { msg($('updMsg'), err.message, false); }
+  finally { $('updCheck').disabled = false; }
+});
+$('updGo').addEventListener('click', async () => {
+  const n = ((ST.updates || {}).pendientes || []).length;
+  if (!confirm(t('Se instalarán {n} cambio(s) y se aplicarán con install.sh. Solo se reinicia lo que cambia (puede incluir el panel). ¿Seguir?', { n }))) return;
+  $('updGo').disabled = true; $('updMsg').textContent = '';
+  try { await api('update', { action: 'install' }); msg($('updMsg'), t('Empezada: mira «Última tarea».'), true); load(false).catch(() => {}); }
+  catch (err) { msg($('updMsg'), err.message, false); $('updGo').disabled = false; }
+});
+
 // ---------- ajustes ----------
 $('btcSave').addEventListener('click', () => {
   if (!$('btcForm').reportValidity()) return;
@@ -1153,7 +1223,7 @@ $('apSave').addEventListener('click', async () => {
 // Al cambiar de idioma se vuelve a pintar lo dinámico
 window.addEventListener('langchange', () => {
   document.title = `${t('Admin')} · nodo`;
-  renderServices(); renderPower(); renderNet(); renderBackup(); netForm(); bkForm(); dbHelp(); showJob(lastJob);
+  renderServices(); renderPower(); renderNet(); renderBackup(); renderUpdates(); netForm(); bkForm(); dbHelp(); showJob(lastJob);
   if (chainsData) renderChains();
 });
 document.title = `${t('Admin')} · nodo`;

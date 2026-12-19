@@ -201,6 +201,7 @@ En `http://<IP>:8090/admin`, con un menú arriba (y el idioma, español o inglé
 - **Horario**: conectar solo en una franja (p. ej. de 01:00 a 07:00, los días que elijas). Fuera de la franja la red se corta como con «Cortar ahora». Lo aplica cada minuto el servicio `nodo-horario`.
 - **Cadenas**: tamaño de cada cadena y espacio libre en cada disco; **mover** una cadena a otro disco (el nodo pasa a usarla), **copiarla** (p. ej. para otro nodo) o **usar otra carpeta** que ya tenga la cadena. La copia va con rsync en dos pasadas, así los servicios solo se paran un rato al final (`nodo-cadena`).
 - **Copias de seguridad**: de la configuración y las claves (no de las cadenas) a una carpeta o a un NAS por NFS o SMB, cada día, cada semana o a mano, cifradas con gpg (ver abajo).
+- **Actualizaciones**: comprueba cada día (`nodo-actualizar.timer`) si hay cambios en el repositorio de nodo-cripto y los enseña; con «Actualizar ahora» los trae (solo avance rápido, nunca mezcla) y los aplica con `install.sh` (todos los pasos menos `sistema`). No toca `nodo.conf`. Las versiones de los programas solo cambian si el repositorio las cambia.
 - **Ajustes**: caché de Bitcoin Core, redes que entran sin contraseña al RPC de Monero (o cambiar esa contraseña) y nombre del nodo (`NODE_NAME`, vuelve a emitir el certificado).
 - **Contraseñas**: la de la propia página.
 
@@ -212,7 +213,7 @@ Antes hay que ponerle una contraseña (de 12 caracteres o más) desde una termin
 ```bash
 ./install.sh admin
 ```
-La sesión caduca a los 30 minutos sin usarla. Tras 5 contraseñas mal seguidas, la entrada se bloquea 15 minutos. Como el resto del panel, solo contesta a IPs de la red local y no tiene servicio onion.
+La sesión caduca a los 30 minutos sin usarla (y como mucho a las 8 horas); se mantiene aunque el panel se reinicie (se guarda solo un hash del token en `~/.cache/nodo-cripto/sesiones-admin.json`). Tras 5 contraseñas mal seguidas, la entrada se bloquea 15 minutos. Como el resto del panel, solo contesta a IPs de la red local y no tiene servicio onion.
 
 El panel va por **HTTP** sin cifrar (así el navegador puede guardar la contraseña sin avisos de certificado). Dentro de tu red, alguien que pueda espiar el tráfico (p. ej. en una wifi compartida) podría ver la contraseña de admin: úsalo en una red de confianza.
 

@@ -1,0 +1,10 @@
+[Unit]
+Description=Comprueba cada día si hay actualizaciones de nodo-cripto
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=3h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

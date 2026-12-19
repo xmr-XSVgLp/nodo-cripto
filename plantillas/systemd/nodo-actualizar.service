@@ -1,0 +1,9 @@
+[Unit]
+Description=Comprueba si hay actualizaciones de nodo-cripto (solo avisa en el panel; no instala nada)
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=NODO_REPO=${REPO_DIR}
+ExecStart=${HOME_DIR}/.local/bin/nodo-actualizar comprobar
+Nice=10
