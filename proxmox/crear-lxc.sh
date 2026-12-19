@@ -207,9 +207,10 @@ if (( SIMULAR )) && ! command -v pveam >/dev/null; then
   PLANTILLA="debian-13-standard_X_amd64.tar.zst"
 else
   pveam update >/dev/null || aviso "no se pudo actualizar la lista de plantillas; uso la que haya"
-  PLANTILLA="$(pveam available --section system | awk '{print $2}' | grep '^debian-13-standard_' | sort -V | tail -n1 || true)"
-  [[ -n "$PLANTILLA" ]] || PLANTILLA="$(pveam list "$PLANTILLAS" | awk '{print $1}' | sed 's|.*/||' | grep '^debian-13-standard_' | sort -V | tail -n1 || true)"
-  [[ -n "$PLANTILLA" ]] || fallo "No encuentro la plantilla debian-13-standard (pveam available --section system)."
+  ARQ="$(dpkg --print-architecture 2>/dev/null || echo amd64)"
+  PLANTILLA="$(pveam available --section system | awk '{print $2}' | grep "^debian-13-standard_.*_${ARQ}\.tar" | sort -V | tail -n1 || true)"
+  [[ -n "$PLANTILLA" ]] || PLANTILLA="$(pveam list "$PLANTILLAS" | awk '{print $1}' | sed 's|.*/||' | grep "^debian-13-standard_.*_${ARQ}\.tar" | sort -V | tail -n1 || true)"
+  [[ -n "$PLANTILLA" ]] || fallo "No encuentro la plantilla debian-13-standard para $ARQ (pveam available --section system)."
 fi
 if (( ! SIMULAR )) && pveam list "$PLANTILLAS" | grep -q "/$PLANTILLA"; then ok "$PLANTILLA ya descargada"
 else x pveam download "$PLANTILLAS" "$PLANTILLA"; ok "$PLANTILLA descargada"; fi
