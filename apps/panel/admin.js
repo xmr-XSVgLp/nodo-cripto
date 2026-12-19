@@ -218,7 +218,7 @@ let job = (() => { try { return JSON.parse(fs.readFileSync(JOB_FILE, 'utf8')); }
 function run(cmd, args, timeout = 15000) {
   return new Promise((resolve, reject) => {
     execFile(cmd, args, { timeout, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
-      if (err) return reject(new Error((stderr || err.message).toString().trim().split('\n')[0]));
+      if (err) return reject(Object.assign(new Error((stderr || err.message).toString().trim().split('\n')[0]), { stdout: String(stdout || '') }));
       resolve(stdout.toString());
     });
   });
@@ -358,6 +358,18 @@ async function chainsState() {
 
 // Servicios de los nodos (sin el panel ni las webs: sin ellas no se llega aquí), en orden de parada
 const NODES_STOP_ORDER = ['mempool-backend', 'xmr-explorer', 'electrs', 'bitcoind', 'monerod'];
+// «Todo excepto el panel»: también las webs con SSL, el proxy RPC de Monero, Tor e I2P. Se quedan el panel y
+// mempool-frontend, que es el servidor web por el que se llega al panel (/panel).
+const ALL_STOP_ORDER = ['mempool-backend', 'xmr-explorer-ssl', 'xmr-explorer', 'electrs-ssl', 'electrs', 'monero-rpc-auth', 'bitcoind', 'monerod', 'i2pd-nodo', 'tor-nodo'];
+
+// Solo se arrancan los servicios activados (p. ej. Tor no, si está desactivado en Red)
+async function enabledOnly(units) {
+  if (!units.length) return [];
+  let out = '';
+  try { out = await run('systemctl', ['--user', 'is-enabled', ...units.map((u) => `${u}.service`)]); } catch (e) { out = e.stdout || ''; }
+  const st = out.trim().split('\n');
+  return st.length === units.length ? units.filter((u, i) => st[i].trim() === 'enabled') : units;
+}
 
 // ---------- peticiones ----------
 function send(res, status, obj, headers = {}) {
@@ -518,10 +530,12 @@ async function handle(req, res, url, services) {
     // Todos los nodos a la vez (bitcoind, monerod, electrs, mempool, explorador)
     if (req.method === 'POST' && route === 'nodes') {
       const { action } = await readBody(req);
-      if (!['stop', 'start'].includes(action)) return send(res, 400, { error: 'Acción no válida.' });
-      const units = NODES_STOP_ORDER.filter((u) => services.some(([id]) => id === u));
-      const list = action === 'stop' ? units : [...units].reverse();
-      await run('systemctl', ['--user', '--no-block', action, ...list.map((u) => `${u}.service`)]);
+      if (!['stop', 'start', 'stop-all', 'start-all'].includes(action)) return send(res, 400, { error: 'Acción no válida.' });
+      const order = action.endsWith('-all') ? ALL_STOP_ORDER : NODES_STOP_ORDER;
+      const units = order.filter((u) => services.some(([id]) => id === u));
+      const stop = action.startsWith('stop');
+      const list = stop ? units : await enabledOnly([...units].reverse());
+      if (list.length) await run('systemctl', ['--user', '--no-block', stop ? 'stop' : 'start', ...list.map((u) => `${u}.service`)]);
       return send(res, 200, { ok: true });
     }
 

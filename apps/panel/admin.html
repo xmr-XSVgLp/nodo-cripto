@@ -57,6 +57,11 @@
   tr:first-child td { border-top: 0; }
   td.acts { text-align: right; white-space: nowrap; }
   td.acts button { margin-left: 4px; padding: 4px 9px; }
+  button.ico-btn { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 30px; padding: 0; }
+  button.ico-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  button.ico-btn.go { color: var(--ok); } button.ico-btn.go svg { fill: currentColor; stroke-width: 1.5; }
+  button.ico-btn.danger svg { fill: currentColor; stroke-width: 1.5; }
+  button.ico-btn.rs { color: var(--info); }
   td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; background: var(--dim); }
   .dot.active, .dot.on { background: var(--ok); } .dot.failed, .dot.off { background: var(--bad); } .dot.activating, .dot.deactivating, .dot.reloading { background: var(--warn); }
@@ -162,6 +167,11 @@
         <button class="danger" id="nodesStop" data-i18n>Parar todos los nodos</button>
         <button id="nodesStart" data-i18n>Arrancar todos los nodos</button>
         <span class="st" data-i18n>Bitcoin, electrs, mempool, Monero y el explorador. Tor, I2P y el panel siguen en marcha.</span>
+      </div>
+      <div class="row">
+        <button class="danger" id="allStop" data-i18n>Parar todo excepto el panel</button>
+        <button id="allStart" data-i18n>Arrancar todo</button>
+        <span class="st" data-i18n>Además, las webs con SSL, el RPC de Monero, Tor e I2P. Solo quedan el panel y su servidor web (mempool web).</span>
       </div>
     </section>
   </div>
@@ -448,6 +458,9 @@ I18N.add({
   // Servicios
   'El panel y la web de mempool no se pueden parar desde aquí (sin ellos no llegarías a esta página), solo reiniciar. Bitcoin Core puede tardar varios minutos en parar.': 'The panel and the mempool website can\'t be stopped from here (without them you couldn\'t reach this page), only restarted. Bitcoin Core can take several minutes to stop.',
   'Parar todos los nodos': 'Stop all nodes', 'Arrancar todos los nodos': 'Start all nodes',
+  'Parar todo excepto el panel': 'Stop everything except the panel', 'Arrancar todo': 'Start everything',
+  'Además, las webs con SSL, el RPC de Monero, Tor e I2P. Solo quedan el panel y su servidor web (mempool web).': 'Also the SSL websites, the Monero RPC, Tor and I2P. Only the panel and its web server (mempool web) remain.',
+  '¿Parar todo excepto el panel? También Tor, I2P, las webs con SSL y el RPC de Monero: las direcciones .onion y las carteras dejarán de funcionar hasta que lo arranques. Bitcoin Core puede tardar varios minutos en parar.': 'Stop everything except the panel? Also Tor, I2P, the SSL websites and the Monero RPC: the .onion addresses and wallets will stop working until you start it again. Bitcoin Core can take several minutes to stop.',
   'Bitcoin, electrs, mempool, Monero y el explorador. Tor, I2P y el panel siguen en marcha.': 'Bitcoin, electrs, mempool, Monero and the explorer. Tor, I2P and the panel keep running.',
   'Reiniciar': 'Restart', 'Parar': 'Stop', 'Arrancar': 'Start',
   'en marcha': 'running', 'parado': 'stopped', 'con error': 'failed', 'arrancando': 'starting', 'parando': 'stopping', 'recargando': 'reloading',
@@ -605,6 +618,12 @@ I18N.add({
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const STATE_TXT = { active: 'en marcha', inactive: 'parado', failed: 'con error', activating: 'arrancando', deactivating: 'parando', reloading: 'recargando' };
+const VERB = { restart: 'Reiniciar', stop: 'Parar', start: 'Arrancar' };
+const ICON = {
+  restart: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>',
+  stop: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>',
+  start: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>',
+};
 const CHAIN_NAME = { bitcoin: 'Bitcoin Core', electrs: 'electrs', monero: 'Monero' };
 const CHAIN_STD = { bitcoin: 'Bitcoin', electrs: 'electrs-db', monero: 'Monero' };
 const DAYS = [['1', 'L'], ['2', 'M'], ['3', 'X'], ['4', 'J'], ['5', 'V'], ['6', 'S'], ['7', 'D']];
@@ -673,12 +692,11 @@ function renderServices() {
   const live = Object.fromEntries((Array.isArray(sv) ? sv : []).map((x) => [x.id, x]));
   $('svc').innerHTML = ST.services.map((s) => {
     const l = live[s.id] || {}; const a = l.active || 'unknown';
-    return `<tr><td><span class="dot ${esc(a)}"></span>${esc(t(s.name))} <span class="st">· ${esc(t(STATE_TXT[a] || a))}</span></td>
+    const btn = (act, cls) => `<button class="ico-btn ${cls}" data-u="${esc(s.id)}" data-a="${act}" title="${esc(t(VERB[act]))}" aria-label="${esc(`${t(VERB[act])} ${t(s.name)}`)}">${ICON[act]}</button>`;
+    return `<tr><td><span class="dot ${esc(a)}"></span><span class="sname">${esc(t(s.name))}</span> <span class="st">· ${esc(t(STATE_TXT[a] || a))}</span></td>
       <td class="acts">
-        <button data-u="${esc(s.id)}" data-a="restart">${esc(t('Reiniciar'))}</button>
-        ${a === 'active' || a === 'activating'
-          ? (s.canStop ? `<button class="danger" data-u="${esc(s.id)}" data-a="stop">${esc(t('Parar'))}</button>` : '')
-          : `<button data-u="${esc(s.id)}" data-a="start">${esc(t('Arrancar'))}</button>`}
+        ${btn('restart', 'rs')}
+        ${a === 'active' || a === 'activating' ? (s.canStop ? btn('stop', 'danger') : '') : btn('start', 'go')}
       </td></tr>`;
   }).join('');
 }
@@ -739,16 +757,20 @@ $('logout').addEventListener('click', async () => { try { await api('logout', {}
 // ---------- servicios ----------
 $('svc').addEventListener('click', async (e) => {
   const b = e.target.closest('button[data-u]'); if (!b) return;
-  const name = b.closest('tr').querySelector('td').textContent.split('·')[0].trim();
-  const verb = t({ restart: 'Reiniciar', stop: 'Parar', start: 'Arrancar' }[b.dataset.a]);
+  const name = b.closest('tr').querySelector('.sname').textContent.trim();
+  const verb = t(VERB[b.dataset.a]);
   if (b.dataset.a !== 'start' && !confirm(t('¿{verb} {name}?', { verb, name }))) return;
   b.disabled = true;
   try { await api('service', { unit: b.dataset.u, action: b.dataset.a }); setTimeout(() => load(false).catch(() => {}), 1500); }
   catch (err) { alert(err.message); b.disabled = false; }
 });
-for (const [id, action] of [['nodesStop', 'stop'], ['nodesStart', 'start']]) {
+const NODES_Q = {
+  stop: '¿Parar Bitcoin, electrs, mempool, Monero y el explorador? Bitcoin Core puede tardar varios minutos en parar.',
+  'stop-all': '¿Parar todo excepto el panel? También Tor, I2P, las webs con SSL y el RPC de Monero: las direcciones .onion y las carteras dejarán de funcionar hasta que lo arranques. Bitcoin Core puede tardar varios minutos en parar.',
+};
+for (const [id, action] of [['nodesStop', 'stop'], ['nodesStart', 'start'], ['allStop', 'stop-all'], ['allStart', 'start-all']]) {
   $(id).addEventListener('click', async () => {
-    if (action === 'stop' && !confirm(t('¿Parar Bitcoin, electrs, mempool, Monero y el explorador? Bitcoin Core puede tardar varios minutos en parar.'))) return;
+    if (NODES_Q[action] && !confirm(t(NODES_Q[action]))) return;
     $(id).disabled = true;
     try { await api('nodes', { action }); setTimeout(() => load(false).catch(() => {}), 1500); }
     catch (err) { alert(err.message); }

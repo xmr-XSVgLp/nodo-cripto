@@ -193,7 +193,7 @@ Al terminar, `./install.sh` muestra un resumen con todas las direcciones. Siempr
 
 En `https://<NODE_NAME>/panel/admin`, con un menú arriba (y el idioma, español o inglés, como el resto del panel):
 
-- **Servicios**: arrancar, parar y reiniciar cada servicio, o parar y arrancar todos los nodos a la vez.
+- **Servicios**: arrancar, parar y reiniciar cada servicio (con iconos), parar y arrancar todos los nodos a la vez, o parar todo excepto el panel (también Tor, I2P, las webs con SSL y el RPC de Monero).
 - **Red**: cortar o conectar la red al momento (bitcoind y monerod siguen en marcha pero sin pares); activar o desactivar Tor e I2P; Bitcoin solo por Tor o por internet, conexiones entrantes, envío privado, máximo de conexiones y límite de subida; Monero: por dónde sincroniza y por dónde salen tus transacciones, número de pares y límites de velocidad.
 - **Horario**: conectar solo en una franja (p. ej. de 01:00 a 07:00, los días que elijas). Fuera de la franja la red se corta como con «Cortar ahora». Lo aplica cada minuto el servicio `nodo-horario`.
 - **Cadenas**: tamaño de cada cadena y espacio libre en cada disco; **mover** una cadena a otro disco (el nodo pasa a usarla), **copiarla** (p. ej. para otro nodo) o **usar otra carpeta** que ya tenga la cadena. La copia va con rsync en dos pasadas, así los servicios solo se paran un rato al final (`nodo-cadena`).
