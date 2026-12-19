@@ -419,13 +419,18 @@ paso_i2p() {
       descargar "https://github.com/PurpleI2P/i2pd/releases/download/${I2PD_VERSION}/$deb" "$t/$deb"
       echo "$I2PD_DEB_SHA256  $t/$deb" | sha256sum -c --quiet - || fallo "El SHA-256 de $deb no coincide con I2PD_DEB_SHA256"
       ok "SHA-256 correcto"
+      necesita_sudo "instalar i2pd $I2PD_VERSION"
       sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$t/$deb" >/dev/null 2>&1 || sudo apt-get install -y "$t/$deb"
     else
       aviso "No es Debian 13: se instala el i2pd de los repositorios de la distribución."
+      necesita_sudo "instalar i2pd"
       sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq i2pd >/dev/null
     fi
   fi
-  sudo systemctl disable --now i2pd.service >/dev/null 2>&1 || true   # usamos i2pd-nodo (del usuario)
+  # usamos i2pd-nodo (del usuario): el del sistema, parado (solo si hace falta, para no pedir sudo)
+  if systemctl is-enabled --quiet i2pd.service 2>/dev/null || systemctl is-active --quiet i2pd.service 2>/dev/null; then
+    sudo -n systemctl disable --now i2pd.service >/dev/null 2>&1 || { [[ -t 0 ]] && sudo systemctl disable --now i2pd.service >/dev/null 2>&1; } || true
+  fi
   ok "i2pd $(i2pd --version 2>/dev/null | head -n1 | awk '{print $3}') instalado"
 
   mkdir -p "$HOME/.i2pd/tunnels.d"; chmod 700 "$HOME/.i2pd"
@@ -645,10 +650,24 @@ paso_electrs() {
 }
 
 # ---------------------------------------------------------------------------------------------
+# ¿Entra el usuario mempool en esa base de datos con su contraseña?
+db_ok() { MYSQL_PWD="$DB_PASS" mariadb -u mempool -h 127.0.0.1 -e "USE \`$1\`" >/dev/null 2>&1 \
+  && MYSQL_PWD="$DB_PASS" mariadb -u mempool -h localhost -e "USE \`$1\`" >/dev/null 2>&1; }
+
+# Antes de un sudo: si no hay terminal (actualización desde el panel) y sudo pide contraseña, se para con
+# un mensaje claro en vez del error de sudo.
+necesita_sudo() { # para qué
+  sudo -n true 2>/dev/null && return 0
+  [[ -t 0 ]] || fallo "Hace falta sudo para $1 y aquí no hay terminal para pedir la contraseña. En el nodo ejecuta:  cd ~/nodo-cripto && ./install.sh"
+}
+
 paso_mempool() {
   si "$INSTALL_MEMPOOL" && si "$INSTALL_ELECTRS" || { info "mempool desactivado (necesita electrs)"; return 0; }
   titulo "mempool $MEMPOOL_VERSION (explorador de Bitcoin)"
   DB_PASS="$(secreto DB_PASS)"; export DB_PASS
+  # Si la base de datos ya está y entra con su contraseña, no hace falta sudo (p. ej. al actualizar desde el panel)
+  if db_ok mempool; then ok "base de datos MariaDB 'mempool' ya lista"; else
+  necesita_sudo "crear la base de datos de mempool"
   sudo mariadb <<SQL
 CREATE DATABASE IF NOT EXISTS mempool;
 CREATE USER IF NOT EXISTS 'mempool'@'localhost' IDENTIFIED BY '$DB_PASS';
@@ -660,7 +679,10 @@ GRANT ALL PRIVILEGES ON mempool.* TO 'mempool'@'127.0.0.1';
 FLUSH PRIVILEGES;
 SQL
   ok "base de datos MariaDB 'mempool' lista"
-  if si "$KNOTS_WEB"; then
+  fi
+  if si "$KNOTS_WEB" && db_ok mempool_knots; then ok "base de datos MariaDB 'mempool_knots' ya lista"
+  elif si "$KNOTS_WEB"; then
+    necesita_sudo "crear la base de datos del explorador de Knots"
     sudo mariadb <<SQL
 CREATE DATABASE IF NOT EXISTS mempool_knots;
 GRANT ALL PRIVILEGES ON mempool_knots.* TO 'mempool'@'localhost';
