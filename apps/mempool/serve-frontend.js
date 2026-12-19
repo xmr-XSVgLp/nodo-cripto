@@ -5,6 +5,8 @@
 // En la red local (puerto 80 y HTTPS) la web junta los dos exploradores:
 //   /       página de inicio para elegir explorador (inicio.html)
 //   /btc/   mempool (explorador de Bitcoin): se sirve con <base href="/btc/…">; la API sigue en /api
+//   /knots/ mempool de Bitcoin Knots (KNOTS=1): la misma web con <base href="/knots/…"> y su API en
+//           /knots/api → backend de Knots (127.0.0.1:8998). Un script en la página pasa sus /api a /knots/api.
 //   /xmr/   explorador de Monero (xmrblocks, 127.0.0.1:8082), con sus enlaces pasados a /xmr/…
 //   /panel  el panel tiene su propio servidor (http://IP:PANEL_PORT): se redirige allí
 // Por el servicio onion (PORT, 8080 en local) mempool sigue en la raíz, como siempre, y nada más.
@@ -51,9 +53,9 @@ function backendPath(url) {
   return null;
 }
 
-function proxy(req, res, target) {
+function proxy(req, res, target, port = BACKEND_PORT) {
   const p = http.request(
-    { host: BACKEND_HOST, port: BACKEND_PORT, method: req.method, path: target, headers: { ...req.headers, host: `${BACKEND_HOST}:${BACKEND_PORT}` } },
+    { host: BACKEND_HOST, port, method: req.method, path: target, headers: { ...req.headers, host: `${BACKEND_HOST}:${port}` } },
     (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); }
   );
   p.on('error', () => { if (!res.headersSent) res.writeHead(502); res.end('backend no disponible'); });
@@ -66,7 +68,8 @@ function sendFile(res, file, prefix = '') {
   if (!file.endsWith('.html')) headers['Cache-Control'] = 'public, max-age=3600';
   if (prefix && file.endsWith('.html')) {
     // La app de Angular toma sus rutas de <base href>: /es/ pasa a /btc/es/
-    const html = fs.readFileSync(file, 'utf8').replace(/<base href="\//, `<base href="${prefix}/`);
+    let html = fs.readFileSync(file, 'utf8').replace(/<base href="\//, `<base href="${prefix}/`);
+    if (prefix === KNOTS_PREFIX) html = html.replace(/<head>/i, `<head>${KNOTS_SHIM}`);
     res.writeHead(200, headers);
     return res.end(html);
   }
@@ -145,6 +148,26 @@ function monero(req, res) {
   req.pipe(p);
 }
 
+// mempool de Bitcoin Knots en /knots/: la web pide su API en /api y /api/v1/ws (rutas absolutas). Este
+// script, al principio de la página, cambia esas peticiones (XHR, fetch y WebSocket) a /knots/api…
+const KNOTS_PREFIX = '/knots';
+const KNOTS_BACKEND_PORT = 8998;
+const KNOTS_ON = process.env.KNOTS === '1';
+const KNOTS_SHIM = `<script>(function(){var P='${KNOTS_PREFIX}';
+function fix(u){try{var a=new URL(u,location.href);if(a.host===location.host&&/^\\/(api(\\/|$)|ws(\\?|$))/.test(a.pathname)){a.pathname=P+a.pathname;return a.href}}catch(e){}return u}
+var o=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){arguments[1]=fix(u);return o.apply(this,arguments)};
+if(window.fetch){var f=window.fetch;window.fetch=function(i,n){return f.call(this,typeof i==='string'?fix(i):i,n)}}
+var W=window.WebSocket;function S(u,p){return p===undefined?new W(fix(u)):new W(fix(u),p)}S.prototype=W.prototype;
+['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(function(k){S[k]=W[k]});window.WebSocket=S;})();</script>`;
+
+function knotsApi(req, res) {
+  const rest = req.url.slice(KNOTS_PREFIX.length);
+  const target = backendPath(rest);
+  if (!target) return false;
+  proxy(req, res, target, KNOTS_BACKEND_PORT);
+  return true;
+}
+
 // Página de inicio (elegir explorador)
 const INICIO = path.join(__dirname, 'inicio.html');
 // ¿El visitante está en la red local? (IPv4 privadas, enlace local, ULA de IPv6, localhost)
@@ -177,7 +200,8 @@ function inicio(req, res) {
     const host = ip.includes(':') ? `[${ip}]` : ip;
     const html = fs.readFileSync(INICIO, 'utf8')
       .replace('__PANEL__', local && ip ? `http://${host}:${PANEL_PORT}/` : '')
-      .replace('__XMR__', process.env.XMR_EXPLORER === '0' ? '0' : '1');
+      .replace('__XMR__', process.env.XMR_EXPLORER === '0' ? '0' : '1')
+      .replace('__KNOTS__', KNOTS_ON ? '1' : '0');
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
     res.end(html);
   } catch { res.writeHead(302, { Location: '/btc/' }); res.end(); }
@@ -201,6 +225,11 @@ function handler(req, res) {
   if (u === '/' || u.startsWith('/?') || u === '/index.html') return inicio(req, res);
   if (u === '/panel' || u.startsWith('/panel/')) return panel(req, res);
   if (u === XMR_PREFIX || u.startsWith(`${XMR_PREFIX}/`)) return monero(req, res);
+  if (KNOTS_ON && (u === KNOTS_PREFIX || u.startsWith(`${KNOTS_PREFIX}/`))) {
+    if (u === KNOTS_PREFIX) { res.writeHead(301, { Location: `${KNOTS_PREFIX}/` }); return res.end(); }
+    if (knotsApi(req, res)) return;
+    return serveStatic(req, res, KNOTS_PREFIX);
+  }
   if (u === '/btc') { res.writeHead(301, { Location: '/btc/' }); return res.end(); }
   if (u.startsWith('/btc/')) return serveStatic(req, res, '/btc');
   if (api(req, res)) return;
@@ -212,9 +241,10 @@ function handler(req, res) {
 
 // Websockets
 function onUpgrade(req, socket, head) {
-  const target = backendPath(req.url);
+  const knots = KNOTS_ON && req.url.startsWith(`${KNOTS_PREFIX}/`) && req.socket.localPort !== PORT;
+  const target = backendPath(knots ? req.url.slice(KNOTS_PREFIX.length) : req.url);
   if (!target) return socket.destroy();
-  const upstream = net.connect(BACKEND_PORT, BACKEND_HOST, () => {
+  const upstream = net.connect(knots ? KNOTS_BACKEND_PORT : BACKEND_PORT, BACKEND_HOST, () => {
     const lines = [`${req.method} ${target} HTTP/${req.httpVersion}`];
     for (let i = 0; i < req.rawHeaders.length; i += 2) lines.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
     upstream.write(lines.join('\r\n') + '\r\n\r\n');

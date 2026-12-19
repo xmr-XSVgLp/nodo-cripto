@@ -1,0 +1,37 @@
+#!/bin/bash
+# nodo-knots — fin de la primera sincronización de Bitcoin Knots.
+# Con KNOTS_SYNC=local, Knots solo se conecta a tu Bitcoin Core (connect=127.0.0.1:8333) y descarga la cadena
+# por la red interna. Este script (nodo-knots.timer, cada 15 min) mira si ya ha terminado; entonces pone
+# KNOTS_SYNC=tor en nodo.conf y aplica ./install.sh knots: Knots pasa a conectarse a la red como Core.
+set -uo pipefail
+
+REPO="${NODO_REPO:-$HOME/nodo-cripto}"
+CONF="$REPO/nodo.conf"
+info() { echo "$(date '+%F %T') $*"; }
+conf() { grep -E "^$1=" "$CONF" 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d '"' | sed 's/[[:space:]]*#.*$//; s/[[:space:]]*$//'; }
+
+[[ "$(conf KNOTS_SYNC)" == local ]] || { systemctl --user disable --now nodo-knots.timer >/dev/null 2>&1; exit 0; }
+systemctl --user is-active --quiet bitcoind-knots || exit 0
+
+data="$(conf DATA_DIR)"; data="${data:-/mnt/Blockchain}"; data="${data%/}"
+btc="$(conf BITCOIN_DIR)"; btc="${btc:-$data/Bitcoin}"
+knots="$(conf KNOTS_DIR)"; knots="${knots:-/mnt/knots/Bitcoin}"
+
+info_json() { "$1" -datadir="$2" -rpcclienttimeout=30 getblockchaininfo 2>/dev/null; }
+k="$(info_json "$HOME/.local/knots/bin/bitcoin-cli" "$knots")" || exit 0
+c="$(info_json "$HOME/.local/bin/bitcoin-cli" "$btc")" || exit 0
+
+listo="$(python3 -I -c '
+import json, sys
+k, c = json.loads(sys.argv[1]), json.loads(sys.argv[2])
+ok = not k["initialblockdownload"] and k["blocks"] == k["headers"] and k["blocks"] >= c["blocks"] - 1
+print(f"{int(ok)} {k[\"blocks\"]} {c[\"blocks\"]}")' "$k" "$c")" || exit 0
+read -r ok kb cb <<< "$listo"
+if [[ "$ok" != 1 ]]; then info "Knots sincronizando desde Core: $kb de $cb"; exit 0; fi
+
+info "Knots ha terminado de sincronizar desde Core (bloque $kb): pasa a la red"
+cp -p "$CONF" "$CONF.bak-$(date +%Y%m%d-%H%M%S)"
+if grep -qE '^KNOTS_SYNC=' "$CONF"; then sed -i 's/^KNOTS_SYNC=.*/KNOTS_SYNC=tor/' "$CONF"; else echo 'KNOTS_SYNC=tor' >> "$CONF"; fi
+NODO_WEB=0 bash "$REPO/install.sh" knots panel || { info "ERROR al aplicar install.sh knots"; exit 1; }
+systemctl --user disable --now nodo-knots.timer >/dev/null 2>&1 || true
+info "hecho"

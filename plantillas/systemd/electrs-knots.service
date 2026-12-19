@@ -1,0 +1,19 @@
+[Unit]
+Description=electrs de Bitcoin Knots (servidor Electrum, 50011)
+RequiresMountsFor=${KNOTS_ELECTRS_DIR}
+Wants=bitcoind-knots.service
+After=bitcoind-knots.service
+
+[Service]
+Type=simple
+# Su propia carpeta: electrs lee el electrs.toml de la carpeta de trabajo
+WorkingDirectory=${HOME_DIR}/electrs-knots
+ExecStart=${HOME_DIR}/electrs/target/release/electrs --log-filters INFO
+Restart=on-failure
+RestartSec=30
+LimitNOFILE=65536
+TimeoutStopSec=300
+KillSignal=SIGINT
+
+[Install]
+WantedBy=default.target

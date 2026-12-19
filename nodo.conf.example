@@ -78,6 +78,22 @@ BITCOIN_TOR_ONLY=1
 # 1 = enviar las transacciones de las carteras por conexiones Tor de un solo uso (necesita BITCOIN_TOR_ONLY=1)
 BITCOIN_PRIVATEBROADCAST=1
 
+# --- Bitcoin Knots (opcional) -------------------------------------------------
+# Segundo nodo de Bitcoin con Bitcoin Knots, a la vez que Bitcoin Core: su propia cadena (~850 GB), su
+# electrs (50011, SSL 50012) y su explorador mempool en http://IP/knots/. No cabe en el disco de Core:
+# en Proxmox, un volumen nuevo para el contenedor, p. ej.  pct set 100 -mp1 local-lvm:1100,mp=/mnt/knots,backup=0
+INSTALL_KNOTS=0
+KNOTS_VERSION=29.5.1.knots20260508
+# Firmas válidas de constructores (github.com/bitcoinknots/guix.sigs) que se exigen para aceptar la descarga
+KNOTS_MIN_SIGS=3
+# Carpetas de su cadena y de su electrs
+KNOTS_DIR=/mnt/knots/Bitcoin
+KNOTS_ELECTRS_DIR=/mnt/knots/electrs-db
+KNOTS_DBCACHE=2048
+# Primera sincronización: local = solo desde tu Bitcoin Core (red interna, rápido, sin internet); al
+# terminar, nodo-knots lo cambia solo a «tor» (la red, como Core). tor = desde la red desde el principio.
+KNOTS_SYNC=local
+
 # --- electrs y mempool --------------------------------------------------------
 ELECTRS_VERSION=v0.12.1
 MEMPOOL_VERSION=v3.3.2

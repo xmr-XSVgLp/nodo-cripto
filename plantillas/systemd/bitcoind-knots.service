@@ -1,0 +1,16 @@
+[Unit]
+Description=Bitcoin Knots (bitcoind-knots, segunda cadena de Bitcoin)
+RequiresMountsFor=${KNOTS_DATADIR}
+Wants=${BTC_UNIDADES_RED} ${KNOTS_DEPENDE}
+After=network-online.target ${BTC_UNIDADES_RED} ${KNOTS_DEPENDE}
+
+[Service]
+Type=simple
+ExecStart=${HOME_DIR}/.local/knots/bin/bitcoind -datadir=${KNOTS_DATADIR} -printtoconsole=0
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=600
+KillSignal=SIGTERM
+
+[Install]
+WantedBy=default.target

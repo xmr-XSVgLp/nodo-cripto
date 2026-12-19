@@ -1,0 +1,10 @@
+# electrs de Bitcoin Knots — generado por nodo-cripto (install.sh)
+network = "bitcoin"
+auth = "${BTC_RPC_USER}:${KNOTS_RPC_PASS}"
+daemon_rpc_addr = "127.0.0.1:8342"
+daemon_p2p_addr = "127.0.0.1:8343"
+db_dir = "${KNOTS_ELECTRS_DIR}"
+# 0.0.0.0 = también sin cifrar en la red local (50011). Con SSL se entra por el 50012 (electrs-knots-ssl).
+electrum_rpc_addr = "0.0.0.0:50011"
+# El de Bitcoin Core usa el 4224 (por defecto)
+monitoring_addr = "127.0.0.1:14225"

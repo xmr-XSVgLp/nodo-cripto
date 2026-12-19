@@ -1,0 +1,13 @@
+[Unit]
+Description=electrs SSL de Bitcoin Knots (puerto 50012 -> 127.0.0.1:50011)
+Wants=electrs-knots.service
+After=electrs-knots.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/socat OPENSSL-LISTEN:50012,reuseaddr,fork,cert=${HOME_DIR}/.electrs-ssl/server.pem,verify=0 TCP:127.0.0.1:50011
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

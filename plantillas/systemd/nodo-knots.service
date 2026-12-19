@@ -1,0 +1,7 @@
+[Unit]
+Description=Bitcoin Knots: al terminar la primera sincronización (desde Bitcoin Core) pasa a la red por Tor
+
+[Service]
+Type=oneshot
+Environment=NODO_REPO=${REPO_DIR}
+ExecStart=${HOME_DIR}/.local/bin/nodo-knots

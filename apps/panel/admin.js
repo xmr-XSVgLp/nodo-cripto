@@ -144,7 +144,7 @@ const SETTINGS = {
 };
 // Qué pasos de install.sh aplican cada grupo de ajustes (vacío: no hace falta; el horario lo lee nodo-horario)
 // node: el certificado se vuelve a emitir con el nombre nuevo (y reinicia las webs con SSL) y el panel lo muestra
-const APPLY = { bitcoin: ['bitcoin'], monero: ['rpcproxy', 'panel'], node: ['ssl', 'panel'], red: ['tor', 'i2p', 'bitcoin', 'monero'], horario: [], backup: ['backups'] };
+const APPLY = { bitcoin: ['bitcoin'], monero: ['rpcproxy', 'panel'], node: ['ssl', 'panel'], red: ['tor', 'i2p', 'bitcoin', 'knots', 'monero'], horario: [], backup: ['backups'] };
 
 // Comprobaciones entre ajustes del mismo grupo (con los valores que quedarían)
 function crossCheck(group, v, secretsIn) {
@@ -385,9 +385,9 @@ async function chainsState() {
 }
 
 // Servicios de los nodos y la web de los exploradores, en orden de parada
-const NODES_STOP_ORDER = ['mempool-frontend', 'mempool-backend', 'xmr-explorer', 'electrs', 'bitcoind', 'monerod'];
+const NODES_STOP_ORDER = ['mempool-frontend', 'mempool-backend', 'mempool-knots-backend', 'xmr-explorer', 'electrs', 'electrs-knots', 'bitcoind', 'bitcoind-knots', 'monerod'];
 // «Todo excepto el panel»: también la web de los exploradores, las webs con SSL, el proxy RPC de Monero, Tor e I2P
-const ALL_STOP_ORDER = ['mempool-frontend', 'mempool-backend', 'xmr-explorer-ssl', 'xmr-explorer', 'electrs-ssl', 'electrs', 'monero-rpc-auth', 'bitcoind', 'monerod', 'i2pd-nodo', 'tor-nodo'];
+const ALL_STOP_ORDER = ['mempool-frontend', 'mempool-backend', 'mempool-knots-backend', 'xmr-explorer-ssl', 'xmr-explorer', 'electrs-ssl', 'electrs', 'electrs-knots-ssl', 'electrs-knots', 'monero-rpc-auth', 'bitcoind', 'bitcoind-knots', 'monerod', 'i2pd-nodo', 'tor-nodo'];
 
 // Solo se arrancan los servicios activados (p. ej. Tor no, si está desactivado en Red)
 async function enabledOnly(units) {

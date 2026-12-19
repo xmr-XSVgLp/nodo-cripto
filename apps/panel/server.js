@@ -24,10 +24,16 @@ const BLOCKS_DIR = process.env.BITCOIN_BLOCKSDIR || '';
 const NODE_NAME = process.env.NODE_NAME || '';
 const ALLOW_IPS = process.env.ALLOW_IPS || '';
 const XMR_EXPLORER_PORT = parseInt(process.env.XMR_EXPLORER_PORT || '8081', 10);
+// Bitcoin Knots (opcional): su propia cadena, electrs (50011) y mempool (backend 8998)
+const KNOTS_CLI = path.join(HOME, '.local/knots/bin/bitcoin-cli');
+const KNOTS_DATADIR = process.env.KNOTS_DATADIR || '/mnt/knots/Bitcoin';
+const KNOTS_ELECTRS_DIR = process.env.KNOTS_ELECTRS_DIR || '/mnt/knots/electrs-db';
+const KNOTS_SYNC = process.env.KNOTS_SYNC || 'tor';
 const SERVICES = [
   ['bitcoind', 'Bitcoin Core'], ['electrs', 'electrs'], ['electrs-ssl', 'electrs SSL'],
   ['mempool-backend', 'mempool backend'], ['mempool-frontend', 'mempool web'],
   ['monerod', 'Monero'], ['monero-rpc-auth', 'Monero RPC (contraseña)'], ['xmr-explorer', 'Explorador Monero'], ['xmr-explorer-ssl', 'Explorador Monero SSL'],
+  ['bitcoind-knots', 'Bitcoin Knots'], ['electrs-knots', 'electrs (Knots)'], ['electrs-knots-ssl', 'electrs SSL (Knots)'], ['mempool-knots-backend', 'mempool backend (Knots)'],
   ['tor-nodo', 'Tor'], ['i2pd-nodo', 'I2P'], ['panel', 'Panel'],
 ].filter(([u]) => u === 'panel' || fs.existsSync(path.join(HOME, '.config/systemd/user', `${u}.service`)));
 
@@ -41,6 +47,8 @@ function run(cmd, args, timeout = 8000) {
   });
 }
 const btc = async (method, ...params) => JSON.parse(await run(BITCOIN_CLI, [`-datadir=${BTC_DATADIR}`, method, ...params]));
+const knotsRpc = async (method, ...params) => JSON.parse(await run(KNOTS_CLI, [`-datadir=${KNOTS_DATADIR}`, method, ...params]));
+const KNOTS_ON = SERVICES.some(([u]) => u === 'bitcoind-knots');
 
 const RPC_AGENT = new http.Agent({ keepAlive: true, maxSockets: 1 });
 // Petición HTTP que devuelve JSON. Con `auth` ("usuario:contraseña") responde a un reto Digest (RPC de monerod).
@@ -94,9 +102,9 @@ function digestHeader(challenge, auth, method, uri) {
 // Usuario y contraseña del RPC completo de monerod (fichero privado, nunca se envía al navegador)
 const MONERO_AUTH = (() => { try { return fs.readFileSync(path.join(HOME, '.monero-rpc-login'), 'utf8').trim(); } catch { return null; } })();
 
-function electrumCall(method, params = [], timeout = 6000) {
+function electrumCall(method, params = [], timeout = 6000, port = 50001) {
   return new Promise((resolve, reject) => {
-    const s = net.connect(50001, '127.0.0.1');
+    const s = net.connect(port, '127.0.0.1');
     let buf = '';
     const t = setTimeout(() => { s.destroy(); reject(new Error('sin respuesta')); }, timeout);
     s.on('connect', () => s.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) + '\n'));
@@ -178,11 +186,11 @@ async function services() {
   });
 }
 
-async function bitcoin() {
+async function bitcoin(rpc = btc) {
   const [chain, netinfo, peers, mempool] = await Promise.all([
-    btc('getblockchaininfo'), btc('getnetworkinfo'), btc('getpeerinfo'), btc('getmempoolinfo'),
+    rpc('getblockchaininfo'), rpc('getnetworkinfo'), rpc('getpeerinfo'), rpc('getmempoolinfo'),
   ]);
-  const best = await btc('getblock', chain.bestblockhash, '1').catch(() => null);
+  const best = await rpc('getblock', chain.bestblockhash, '1').catch(() => null);
   return {
     version: netinfo.subversion, blocks: chain.blocks, headers: chain.headers,
     progress: chain.verificationprogress, ibd: chain.initialblockdownload,
@@ -206,19 +214,19 @@ async function bitcoin() {
   };
 }
 
-async function electrs() {
+async function electrs(port = 50001) {
   const [tip, version] = await Promise.all([
-    electrumCall('blockchain.headers.subscribe'),
-    electrumCall('server.version', ['panel', '1.4']).catch(() => null),
+    electrumCall('blockchain.headers.subscribe', [], 6000, port),
+    electrumCall('server.version', ['panel', '1.4'], 6000, port).catch(() => null),
   ]);
   return { height: tip.height, version: Array.isArray(version) ? version[0] : null };
 }
 
-async function mempoolApi() {
+async function mempoolApi(port = 8999) {
   const [height, fees, mp] = await Promise.all([
-    httpJson('http://127.0.0.1:8999/api/v1/blocks/tip/height'),
-    httpJson('http://127.0.0.1:8999/api/v1/fees/recommended').catch(() => null),
-    httpJson('http://127.0.0.1:8999/api/v1/mempool').catch(() => null),
+    httpJson(`http://127.0.0.1:${port}/api/v1/blocks/tip/height`),
+    httpJson(`http://127.0.0.1:${port}/api/v1/fees/recommended`).catch(() => null),
+    httpJson(`http://127.0.0.1:${port}/api/v1/mempool`).catch(() => null),
   ]);
   return { height: Number(height), fees, count: mp && mp.count, vsize: mp && mp.vsize };
 }
@@ -283,7 +291,9 @@ function tor() {
 function dataDisks(disk) {
   const sys = (() => { try { return fs.statSync('/').dev; } catch { return null; } })();
   const out = new Map();
-  for (const [label, dir] of [['Bitcoin', BTC_DATADIR], ['bloques', BLOCKS_DIR], ['electrs', ELECTRS_DIR], ['Monero', MONERO_DIR]]) {
+  const dirs = [['Bitcoin', BTC_DATADIR], ['bloques', BLOCKS_DIR], ['electrs', ELECTRS_DIR], ['Monero', MONERO_DIR]];
+  if (KNOTS_ON) dirs.push(['Knots', KNOTS_DATADIR], ['electrs Knots', KNOTS_ELECTRS_DIR]);
+  for (const [label, dir] of dirs) {
     if (!dir) continue;
     let dev; try { dev = fs.statSync(dir).dev; } catch { continue; }
     if (!out.has(dev)) out.set(dev, { what: [], path: dir, system: dev === sys, ...(disk(dir) || {}) });
@@ -310,7 +320,7 @@ function system() {
     disks: { system: disk('/'), data: dataDisks(disk) },
     nodeName: NODE_NAME, allowIps: ALLOW_IPS, xmrExplorerPort: SERVICES.some(([u]) => u === 'xmr-explorer') ? XMR_EXPLORER_PORT : null,
     temp,
-    explorers: { btc: SERVICES.some(([u]) => u === 'mempool-frontend'), xmr: SERVICES.some(([u]) => u === 'xmr-explorer') },
+    explorers: { btc: SERVICES.some(([u]) => u === 'mempool-frontend'), knots: SERVICES.some(([u]) => u === 'mempool-knots-backend'), xmr: SERVICES.some(([u]) => u === 'xmr-explorer') },
     lanIp: process.env.LAN_IP || (() => { for (const l of Object.values(os.networkInterfaces())) for (const a of l || []) if (a.family === 'IPv4' && !a.internal) return a.address; return null; })(),
   };
 }
@@ -329,6 +339,7 @@ function certInfo() {
 const LOG_FILES = {
   'bitcoind-debug': { label: 'Bitcoin Core (debug.log)', file: path.join(BTC_DATADIR, 'debug.log') },
   'monerod-file': { label: 'Monero (bitmonero.log)', file: path.join(MONERO_DIR, 'bitmonero.log') },
+  ...(KNOTS_ON ? { 'knots-debug': { label: 'Bitcoin Knots (debug.log)', file: path.join(KNOTS_DATADIR, 'debug.log') } } : {}),
 };
 const LOG_SOURCES = [
   { id: 'all', label: 'Todos' },
@@ -500,6 +511,13 @@ async function priceLoop() {
 }
 priceLoop();
 
+// Bitcoin Knots: el nodo, su electrs y su mempool
+async function knots() {
+  const [node, e, m] = await Promise.all([safe(() => bitcoin(knotsRpc)), safe(() => electrs(50011)), safe(() => mempoolApi(8998))]);
+  delete node.list;
+  return { ...node, syncMode: KNOTS_SYNC, electrs: e, mempool: m };
+}
+
 // ---------- caché ----------
 let snapshot = { updatedAt: null };
 let busy = false;
@@ -507,8 +525,8 @@ async function refresh() {
   if (busy) return;
   busy = true;
   try {
-    const [svc, b, e, m, x, i] = await Promise.all([safe(services), safe(bitcoin), safe(electrs), safe(mempoolApi), safe(monero), safe(i2p)]);
-    snapshot = { updatedAt: Date.now(), services: svc, bitcoin: b, electrs: e, mempool: m, monero: x, i2p: i, tor: tor(), system: system(), cert: certInfo() };
+    const [svc, b, e, m, x, i, k] = await Promise.all([safe(services), safe(bitcoin), safe(electrs), safe(mempoolApi), safe(monero), safe(i2p), KNOTS_ON ? safe(knots) : null]);
+    snapshot = { updatedAt: Date.now(), services: svc, bitcoin: b, electrs: e, mempool: m, monero: x, i2p: i, knots: k, tor: tor(), system: system(), cert: certInfo() };
   } finally { busy = false; }
 }
 refresh();
@@ -568,7 +586,7 @@ http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' });
     return fs.createReadStream(path.join(__dirname, 'i18n.js')).pipe(res);
   }
-  if (['/btc.svg', '/xmr.svg', '/favicon.svg'].includes(url)) {
+  if (['/btc.svg', '/knots.svg', '/xmr.svg', '/favicon.svg'].includes(url)) {
     res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'max-age=86400' });
     return fs.createReadStream(path.join(__dirname, url.slice(1))).pipe(res);
   }

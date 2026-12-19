@@ -106,7 +106,7 @@
 <header>
   <h1 data-i18n>Panel de nodos</h1>
   <span class="host" id="host">—</span>
-  <nav class="nav"><a href="./" class="on" data-i18n>Estado</a><a href="precios" data-i18n>Precios</a><a href="logs" data-i18n>Logs</a><a href="admin" data-i18n>Admin</a><a data-exp="btc" class="exp" href="#" hidden target="_blank" rel="noopener" title="Explorador de Bitcoin (mempool)" aria-label="Explorador de Bitcoin (mempool)" data-i18n-attr="title,aria-label"><img src="btc.svg" alt="" width="18" height="18"></a><a data-exp="xmr" class="exp" href="#" hidden target="_blank" rel="noopener" title="Explorador de bloques de Monero" aria-label="Explorador de bloques de Monero" data-i18n-attr="title,aria-label"><img src="xmr.svg" alt="" width="18" height="18"></a></nav>
+  <nav class="nav"><a href="./" class="on" data-i18n>Estado</a><a href="precios" data-i18n>Precios</a><a href="logs" data-i18n>Logs</a><a href="admin" data-i18n>Admin</a><a data-exp="btc" class="exp" href="#" hidden target="_blank" rel="noopener" title="Explorador de Bitcoin (mempool)" aria-label="Explorador de Bitcoin (mempool)" data-i18n-attr="title,aria-label"><img src="btc.svg" alt="" width="18" height="18"></a><a data-exp="knots" class="exp" href="#" hidden target="_blank" rel="noopener" title="Explorador de Bitcoin Knots (mempool)" aria-label="Explorador de Bitcoin Knots (mempool)" data-i18n-attr="title,aria-label"><img src="knots.svg" alt="" width="18" height="18"></a><a data-exp="xmr" class="exp" href="#" hidden target="_blank" rel="noopener" title="Explorador de bloques de Monero" aria-label="Explorador de bloques de Monero" data-i18n-attr="title,aria-label"><img src="xmr.svg" alt="" width="18" height="18"></a></nav>
   <select class="lang-sel"></select>
   <span class="spacer"></span>
   <span class="pill" id="overall"><span class="dot"></span><span data-i18n>Cargando…</span></span>
@@ -116,6 +116,7 @@
   <div class="services" id="services"></div>
   <div class="grid">
     <section class="card" id="c-btc"></section>
+    <section class="card" id="c-knots" hidden></section>
     <section class="card" id="c-xmr"></section>
     <section class="card" id="c-svc"></section>
     <section class="card" id="c-priv"></section>
@@ -127,6 +128,8 @@
 </main>
 <script>
 I18N.add({
+  'Sincroniza desde': 'Syncs from', 'tu Bitcoin Core (red interna); al terminar pasa a Tor': 'your Bitcoin Core (internal network); switches to Tor when done', 'la red, por Tor': 'the network, over Tor',
+  'Explorador de Bitcoin Knots (mempool)': 'Bitcoin Knots explorer (mempool)',
   'Panel · nodo': 'Panel · node',
   'Se actualiza cada 10 s · solo lectura · <a href="/">explorador mempool</a>': 'Updates every 10 s · read-only · <a href="/">mempool explorer</a>',
   // comunes
@@ -265,6 +268,37 @@ function render(d) {
       ${row(t('Tamaño en disco'), bytes(b.sizeOnDisk))}
       ${b.warnings && b.warnings.length ? row(t('Avisos'), `<span style="color:var(--warn)">${esc([].concat(b.warnings).join(' · '))}</span>`) : ''}
     </div>`;
+
+  // Bitcoin Knots (si está instalado): nodo, electrs y mempool en una tarjeta
+  const k = d.knots;
+  $('c-knots').hidden = !k;
+  if (k) {
+    const kSynced = !k.error && !k.ibd && k.blocks === k.headers;
+    if (k.error || !kSynced) problems.push('Knots');
+    const ke = k.electrs || {}, km = k.mempool || {};
+    const keOk = !ke.error && ke.height === k.blocks, kmOk = !km.error && km.height === k.blocks;
+    const ip = esc(nodeHost(d));
+    $('c-knots').innerHTML = `
+      <h2><span class="logo img" style="background:#c46f0f"><img src="knots.svg" alt="K"></span>Bitcoin Knots <span class="tag">${esc((k.version || '').replace(/\//g, ''))}</span></h2>
+      ${err(k)}
+      <div class="big">
+        <div><div class="v">${num(k.blocks)}</div><div class="l">${t('bloque')}</div></div>
+        <div><div class="v">${ago(k.lastBlockTime)}</div><div class="l">${t('desde el último bloque')}</div></div>
+        <div><div class="v">${k.peers ? k.peers.total : '—'}</div><div class="l">${t('conexiones')}</div></div>
+      </div>
+      <div class="rows">
+        ${row(t('Estado'), `${dot(kSynced ? 'ok' : 'warn')} ${kSynced ? t('Sincronizado') : k.progress != null ? t('Sincronizando {p} %', { p: (k.progress * 100).toFixed(2) }) : '—'}`)}
+        ${row(t('Sincroniza desde'), k.syncMode === 'local' ? t('tu Bitcoin Core (red interna); al terminar pasa a Tor') : t('la red, por Tor'))}
+        ${row(t('Conexiones'), k.peers ? t('{out} salientes · {in} entrantes', { out: k.peers.out, in: k.peers.in }) : '—')}
+        ${row(t('Por red'), chips(k.peers && k.peers.byNetwork))}
+        ${row(t('Tamaño en disco'), bytes(k.sizeOnDisk))}
+        ${row('electrs', ke.error ? `${dot('bad')} ${esc(ke.error)}` : `${dot(keOk ? 'ok' : 'warn')} ${t('bloque {h} · {v}', { h: num(ke.height), v: esc(ke.version || '') })}`)}
+        ${row('mempool', km.error ? `${dot('bad')} ${esc(km.error)}` : `${dot(kmOk ? 'ok' : 'warn')} ${t('bloque {h} · {n} tx pendientes', { h: num(km.height), n: num(km.count) })}`)}
+        ${row('Trezor / Electrum', `<span class="mono">${ip}:50012:s</span>`)}
+        ${row(t('Explorador'), `<a href="http://${ip}/knots/" target="_blank" rel="noopener">http://${ip}/knots/</a>`)}
+        ${k.warnings && k.warnings.length ? row(t('Avisos'), `<span style="color:var(--warn)">${esc([].concat(k.warnings).join(' · '))}</span>`) : ''}
+      </div>`;
+  }
 
   // Monero
   const x = d.monero || {};

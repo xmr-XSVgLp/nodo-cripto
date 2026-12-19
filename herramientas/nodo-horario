@@ -23,6 +23,8 @@ conf() { # CLAVE [por defecto]
 DATA_DIR="$(conf DATA_DIR /mnt/Blockchain)"; DATA_DIR="${DATA_DIR%/}"
 BTC_DATADIR="$(conf BITCOIN_DIR)"; BTC_DATADIR="${BTC_DATADIR:-$DATA_DIR/Bitcoin}"
 CLI="$HOME/.local/bin/bitcoin-cli"
+KNOTS_CLI="$HOME/.local/knots/bin/bitcoin-cli"
+KNOTS_DATADIR="$(conf KNOTS_DIR /mnt/knots/Bitcoin)"
 
 minutos() { local h="${1%%:*}" m="${1##*:}"; echo $(( 10#$h * 60 + 10#$m )); }
 
@@ -46,11 +48,17 @@ franja() {
   fi
 }
 
-aplicar_bitcoin() { # true|false
-  [[ -x "$CLI" ]] && systemctl --user is-active --quiet bitcoind || return 0
+aplicar_un_bitcoin() { # cli datadir unidad true|false
+  [[ -x "$1" ]] && systemctl --user is-active --quiet "$3" || return 0
   local act
-  act="$("$CLI" -datadir="$BTC_DATADIR" -rpcclienttimeout=20 getnetworkinfo 2>/dev/null | python3 -I -c 'import json,sys; print(str(json.load(sys.stdin)["networkactive"]).lower())' 2>/dev/null)" || return 0
-  [[ "$act" == "$1" ]] || "$CLI" -datadir="$BTC_DATADIR" -rpcclienttimeout=20 setnetworkactive "$1" >/dev/null 2>&1 || true
+  act="$("$1" -datadir="$2" -rpcclienttimeout=20 getnetworkinfo 2>/dev/null | python3 -I -c 'import json,sys; print(str(json.load(sys.stdin)["networkactive"]).lower())' 2>/dev/null)" || return 0
+  [[ "$act" == "$4" ]] || "$1" -datadir="$2" -rpcclienttimeout=20 setnetworkactive "$4" >/dev/null 2>&1 || true
+}
+# Bitcoin Core y, si está, Bitcoin Knots. Mientras Knots sincroniza desde Core (solo conexión interna)
+# se le deja la red: no sale a internet.
+aplicar_bitcoin() { # true|false
+  aplicar_un_bitcoin "$CLI" "$BTC_DATADIR" bitcoind "$1"
+  if [[ "$(conf KNOTS_SYNC tor)" != local || "$1" == true ]]; then aplicar_un_bitcoin "$KNOTS_CLI" "$KNOTS_DATADIR" bitcoind-knots "$1"; fi
 }
 
 aplicar_monero() { # on|off

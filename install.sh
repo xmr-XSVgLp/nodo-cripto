@@ -17,7 +17,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/comun.sh
 source "$REPO/lib/comun.sh"
 
-PASOS=(sistema ssl tor i2p bitcoin electrs mempool monero rpcproxy explorador panel backups resumen)
+PASOS=(sistema ssl tor i2p bitcoin knots electrs mempool monero rpcproxy explorador panel backups resumen)
 
 # ---------------------------------------------------------------------------------------------
 cargar_config() {
@@ -80,6 +80,29 @@ cargar_config() {
   if si "$TOR_ON"; then BTC_UNIDADES_RED="tor-nodo.service"; XMR_UNIDADES_RED="tor-nodo.service"; fi
   if si "$I2P_ON"; then XMR_UNIDADES_RED="${XMR_UNIDADES_RED:+$XMR_UNIDADES_RED }i2pd-nodo.service"; fi
   export BTC_UNIDADES_RED XMR_UNIDADES_RED
+
+  # Bitcoin Knots (segunda cadena de Bitcoin, opcional)
+  : "${INSTALL_KNOTS:=0}" "${KNOTS_VERSION:=29.5.1.knots20260508}" "${KNOTS_MIN_SIGS:=3}" "${KNOTS_DBCACHE:=2048}" "${KNOTS_SYNC:=local}"
+  : "${KNOTS_DIR:=/mnt/knots/Bitcoin}" "${KNOTS_ELECTRS_DIR:=/mnt/knots/electrs-db}"
+  KNOTS_DATADIR="${KNOTS_DIR%/}"; KNOTS_ELECTRS_DIR="${KNOTS_ELECTRS_DIR%/}"
+  [[ "$KNOTS_SYNC" == local || "$KNOTS_SYNC" == tor ]] || fallo "KNOTS_SYNC debe ser local o tor (en nodo.conf pone «$KNOTS_SYNC»)."
+  [[ "$KNOTS_DBCACHE" =~ ^[0-9]{3,5}$ ]] || fallo "KNOTS_DBCACHE tiene que ser un número de MB."
+  [[ "$KNOTS_VERSION" =~ ^[0-9]+\.[0-9.]+knots[0-9]+$ ]] || fallo "KNOTS_VERSION no parece una versión de Knots (p. ej. 29.5.1.knots20260508)."
+  if si "$INSTALL_KNOTS"; then
+    si "$INSTALL_BITCOIN" || fallo "Bitcoin Knots va junto a Bitcoin Core (INSTALL_BITCOIN=1)."
+    for a in "$KNOTS_DATADIR" "$KNOTS_ELECTRS_DIR"; do
+      [[ "$a" == /* ]] || fallo "Las carpetas de Knots tienen que ser rutas absolutas («$a» no lo es)."
+      for b in "$BTC_DATADIR" "$ELECTRS_DIR" "$MONERO_DIR" ${BITCOIN_BLOCKSDIR:+"$BITCOIN_BLOCKSDIR"}; do
+        [[ "$a" != "$b" && "$a" != "$b"/* && "$b" != "$a"/* ]] || fallo "La carpeta de Knots $a se solapa con $b: Knots necesita su propia cadena."
+      done
+    done
+    [[ "$KNOTS_DATADIR" != "$KNOTS_ELECTRS_DIR" && "$KNOTS_ELECTRS_DIR" != "$KNOTS_DATADIR"/* && "$KNOTS_DATADIR" != "$KNOTS_ELECTRS_DIR"/* ]] \
+      || fallo "KNOTS_DIR y KNOTS_ELECTRS_DIR tienen que ser carpetas distintas."
+  fi
+  # Mientras sincroniza desde Core, Knots arranca después de él
+  KNOTS_DEPENDE=""; [[ "$KNOTS_SYNC" == local ]] && KNOTS_DEPENDE="bitcoind.service"
+  KNOTS_WEB=0; if si "$INSTALL_KNOTS" && si "$INSTALL_MEMPOOL" && si "$INSTALL_ELECTRS"; then KNOTS_WEB=1; fi
+  export INSTALL_KNOTS KNOTS_DATADIR KNOTS_ELECTRS_DIR KNOTS_DBCACHE KNOTS_SYNC KNOTS_DEPENDE KNOTS_WEB
 
   # Panel en su propio puerto (HTTP, solo red local)
   : "${PANEL_PORT:=8090}"
@@ -493,6 +516,87 @@ ExecStartPre=/usr/bin/timeout 600 /bin/sh -c 'until mountpoint -q $NAS_PUNTO && 
 }
 
 # ---------------------------------------------------------------------------------------------
+# Bitcoin Knots: binarios de bitcoinknots.org, comprobados con su SHA256SUMS firmado por varios constructores
+# (claves en github.com/bitcoinknots/guix.sigs, rama knots). Van en ~/.local/knots/bin, aparte de Core.
+instalar_knots() {
+  local v="$KNOTS_VERSION" t f base n lista d="$HOME/.local/knots/bin"
+  if "$d/bitcoind" -version 2>/dev/null | head -n1 | grep -qF "v$v"; then ok "Bitcoin Knots $v ya instalado"; return 0; fi
+  t="$(tmpdir)"; f="bitcoin-${v}-x86_64-linux-gnu.tar.gz"; base="https://bitcoinknots.org/files/${v%%.*}.x/${v}"
+  info "descargando Bitcoin Knots $v…"
+  descargar "$base/$f" "$t/$f"
+  descargar "$base/SHA256SUMS" "$t/SHA256SUMS"
+  descargar "$base/SHA256SUMS.asc" "$t/SHA256SUMS.asc"
+  (cd "$t" && sha256sum --ignore-missing --quiet -c SHA256SUMS) || fallo "El SHA-256 de $f no coincide"
+  grep -qF "  $f" "$t/SHA256SUMS" || fallo "$f no está en SHA256SUMS"
+  ok "SHA-256 correcto"
+  export GNUPGHOME="$t/gnupg"; mkdir -m 700 "$GNUPGHOME"
+  lista="$(curl -fsS 'https://api.github.com/repos/bitcoinknots/guix.sigs/contents/builder-keys?ref=knots' \
+           | python3 -I -c 'import json,sys; [print(x["download_url"]) for x in json.load(sys.stdin) if x["name"].endswith(".gpg")]')" \
+    || fallo "No se pudo obtener la lista de claves de bitcoinknots/guix.sigs"
+  while read -r u; do curl -fsS "$u" | gpg --batch --quiet --import 2>/dev/null || true; done <<< "$lista"
+  n="$(gpg --batch --status-fd 1 --verify "$t/SHA256SUMS.asc" "$t/SHA256SUMS" 2>/dev/null | grep -c '^\[GNUPG:\] GOODSIG' || true)"
+  unset GNUPGHOME
+  (( n >= KNOTS_MIN_SIGS )) || fallo "Solo $n firmas válidas en SHA256SUMS de Knots (se piden $KNOTS_MIN_SIGS)"
+  ok "$n firmas válidas de constructores de Bitcoin Knots"
+  tar -xzf "$t/$f" -C "$t"
+  mkdir -p "$d"
+  install -m 755 "$t/bitcoin-${v}/bin/bitcoind" "$t/bitcoin-${v}/bin/bitcoin-cli" "$d/"
+  ok "Bitcoin Knots $v instalado en ~/.local/knots/bin"
+}
+
+# Carpeta nueva de Knots (en su volumen): si es de root, la crea sudo para el usuario
+carpeta_knots() { # carpeta
+  mkdir -p "$1" 2>/dev/null || sudo -n /usr/local/sbin/nodo-root preparar-carpeta "$1" 2>/dev/null \
+    || sudo install -d -o "$USER" -g "$(id -gn)" "$1" 2>/dev/null || true
+  [[ -d "$1" && -w "$1" ]] || fallo "No se puede escribir en $1. ¿Está montado el volumen de Knots? En el host Proxmox: pct set <ID> -mp1 local-lvm:1100,mp=/mnt/knots,backup=0 (y reinicia el contenedor)."
+}
+
+paso_knots() {
+  si "$INSTALL_KNOTS" || { info "Bitcoin Knots desactivado en nodo.conf (INSTALL_KNOTS=0)"; return 0; }
+  titulo "Bitcoin Knots $KNOTS_VERSION (segunda cadena de Bitcoin)"
+  instalar_knots
+  carpeta_knots "$KNOTS_DATADIR"
+  if [[ ! -d "$KNOTS_DATADIR/chainstate" ]]; then
+    local libre; libre="$(df -BG --output=avail "$KNOTS_DATADIR" | tail -n1 | tr -dc 0-9)"
+    (( libre >= 900 )) || aviso "En $KNOTS_DATADIR solo hay $libre GB libres: la cadena completa necesita ~850 GB (y su electrs ~100 GB más)."
+  fi
+  local e=""
+  if [[ "$KNOTS_SYNC" == local ]]; then
+    e+=$'# Primera sincronización: SOLO desde tu Bitcoin Core, por la red interna (nodo-knots lo cambia al terminar)\nconnect=127.0.0.1:8333\nlisten=1\nlistenonion=0\nbind=127.0.0.1:8343\n'
+  elif si "$TOR_ON"; then
+    if si "$BITCOIN_LISTEN"; then
+      e+=$'# --- Red: Tor ---\nlisten=1\nlistenonion=1\ntorcontrol=127.0.0.1:9051\nbind=127.0.0.1:8343\nbind=127.0.0.1:8345=onion\n'
+    else
+      e+=$'# --- Red: Tor (sin conexiones entrantes) ---\nlisten=1\nlistenonion=0\ntorcontrol=127.0.0.1:9051\nbind=127.0.0.1:8343\n'
+    fi
+    if si "$BITCOIN_TOR_ONLY"; then e+=$'# Solo por Tor\nproxy=127.0.0.1:9050\nonlynet=onion\n'
+    else e+=$'# Internet normal y, para nodos .onion, Tor\nonion=127.0.0.1:9050\n'; fi
+  else
+    e+=$'# --- Red: internet (Tor desactivado; sin conexiones entrantes) ---\nlisten=1\nlistenonion=0\nbind=127.0.0.1:8343\n'
+  fi
+  [[ "$KNOTS_SYNC" != local && -n "$BITCOIN_MAXCONN" ]] && e+="maxconnections=$BITCOIN_MAXCONN"$'\n'
+  [[ "$KNOTS_SYNC" != local && -n "$BITCOIN_MAXUPLOAD" ]] && e+="maxuploadtarget=$BITCOIN_MAXUPLOAD"$'\n'
+  export KNOTS_EXTRA="$e"
+  BTC_RPC_PASS="$(secreto BTC_RPC_PASS)"; KNOTS_RPC_PASS="$(secreto KNOTS_RPC_PASS)"; export BTC_RPC_PASS KNOTS_RPC_PASS
+  local c=0
+  generar bitcoin-knots.conf "$KNOTS_DATADIR/bitcoin.conf" 600 && c=1 || true
+  servicio bitcoind-knots && c=1 || true
+  arrancar bitcoind-knots "$c"
+  # Paso automático a la red cuando acabe la primera sincronización desde Core
+  install -D -m 755 "$REPO/herramientas/nodo-knots" "$HOME/.local/bin/nodo-knots"
+  servicio nodo-knots || true
+  generar systemd/nodo-knots.timer "$UNIT_DIR/nodo-knots.timer" || true
+  systemctl --user daemon-reload
+  if [[ "$KNOTS_SYNC" == local ]]; then
+    systemctl --user enable --now nodo-knots.timer >/dev/null 2>&1 || aviso "no se pudo activar nodo-knots.timer"
+    info "Knots descarga la cadena solo desde tu Bitcoin Core (red interna). Al terminar pasa solo a la red (nodo-knots)."
+  else
+    systemctl --user disable --now nodo-knots.timer >/dev/null 2>&1 || true
+  fi
+  info "Progreso:  ~/.local/knots/bin/bitcoin-cli -datadir=$KNOTS_DATADIR getblockchaininfo | grep -E 'blocks|progress'"
+}
+
+# ---------------------------------------------------------------------------------------------
 clonar() { # repo carpeta etiqueta [--recursive]
   local url="$1" dir="$2" tag="$3"
   if [[ ! -d "$dir/.git" ]]; then
@@ -524,6 +628,19 @@ paso_electrs() {
   local s=0; servicio electrs-ssl && s=1 || true
   arrancar electrs-ssl "$s"
   info "electrs empieza a indexar cuando Bitcoin Core termine de sincronizar."
+  # electrs de Bitcoin Knots: mismo programa, su propia carpeta de trabajo (electrs.toml), índice y puertos
+  if si "$INSTALL_KNOTS"; then
+    carpeta_knots "$KNOTS_ELECTRS_DIR"
+    KNOTS_RPC_PASS="$(secreto KNOTS_RPC_PASS)"; export KNOTS_RPC_PASS
+    mkdir -p "$HOME/electrs-knots"
+    local k=0 ks=0
+    generar electrs-knots.toml "$HOME/electrs-knots/electrs.toml" 600 && k=1 || true
+    servicio electrs-knots && k=1 || true
+    arrancar electrs-knots "$k"
+    servicio electrs-knots-ssl && ks=1 || true
+    arrancar electrs-knots-ssl "$ks"
+    ok "electrs de Knots en los puertos 50011 / 50012 (SSL)"
+  fi
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -542,6 +659,15 @@ GRANT ALL PRIVILEGES ON mempool.* TO 'mempool'@'127.0.0.1';
 FLUSH PRIVILEGES;
 SQL
   ok "base de datos MariaDB 'mempool' lista"
+  if si "$KNOTS_WEB"; then
+    sudo mariadb <<SQL
+CREATE DATABASE IF NOT EXISTS mempool_knots;
+GRANT ALL PRIVILEGES ON mempool_knots.* TO 'mempool'@'localhost';
+GRANT ALL PRIVILEGES ON mempool_knots.* TO 'mempool'@'127.0.0.1';
+FLUSH PRIVILEGES;
+SQL
+    ok "base de datos MariaDB 'mempool_knots' lista"
+  fi
 
   local d="$HOME/mempool"
   clonar https://github.com/mempool/mempool.git "$d" "$MEMPOOL_VERSION"
@@ -571,6 +697,15 @@ SQL
   servicio mempool-frontend && f=1 || true
   arrancar mempool-backend "$c"
   arrancar mempool-frontend "$f"
+  # mempool de Bitcoin Knots: el mismo programa con otro archivo de configuración, otra base de datos y la web en /knots/
+  if si "$KNOTS_WEB"; then
+    KNOTS_RPC_PASS="$(secreto KNOTS_RPC_PASS)"; export KNOTS_RPC_PASS
+    local kc=0
+    generar mempool-knots-config.json "$d/backend/mempool-knots-config.json" 600 && kc=1 || true
+    servicio mempool-knots-backend && kc=1 || true
+    arrancar mempool-knots-backend "$kc"
+    ok "mempool de Knots en http://$LAN_IP/knots/"
+  fi
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -719,7 +854,7 @@ paso_panel() {
   titulo "Panel de estado"
   mkdir -p "$HOME/panel"
   local c=0 f
-  for f in server.js admin.js i18n.js index.html logs.html precios.html admin.html btc.svg xmr.svg favicon.svg; do
+  for f in server.js admin.js i18n.js index.html logs.html precios.html admin.html btc.svg knots.svg xmr.svg favicon.svg; do
     if ! cmp -s "$REPO/apps/panel/$f" "$HOME/panel/$f"; then install -m 644 "$REPO/apps/panel/$f" "$HOME/panel/$f"; c=1; fi
   done
   servicio panel && c=1 || true

@@ -148,6 +148,17 @@ En un NAS solo van los **bloques** de Bitcoin (~850 GB, `BITCOIN_BLOCKSDIR`). La
 - **Un SSD/HDD físico:** pásalo a la VM por su id (ver [Preparar el disco](#preparar-el-disco-de-las-cadenas)); si ya tiene formato, el asistente lo monta; si está vacío, lo formatea.
 - **El disco del sistema de la VM:** también vale (elige `/` o una carpeta como `/home/nodo/cadenas`). Si se queda corto, amplíalo en Proxmox (*Hardware* → disco → *Disk Action* → *Resize*) y luego la partición dentro de la VM (`growpart` + `resize2fs`).
 
+### Bitcoin Knots (segunda cadena de Bitcoin)
+
+Con `INSTALL_KNOTS=1` el nodo tiene también **Bitcoin Knots**, a la vez que Bitcoin Core: su propia cadena, su electrs (50011 / 50012 SSL) y su explorador mempool en `http://<IP>/knots/` (con su propia base de datos). El panel lo enseña en su propia tarjeta.
+
+- **Disco**: su cadena ocupa lo mismo que la de Core (~850 GB, más ~100 GB de su electrs). En Proxmox, lo más cómodo es un volumen nuevo para el contenedor (en el host): `pct set 100 -mp1 local-lvm:1100,mp=/mnt/knots,backup=0` y reiniciar el contenedor. Por defecto usa `/mnt/knots/Bitcoin` y `/mnt/knots/electrs-db` (`KNOTS_DIR`, `KNOTS_ELECTRS_DIR`).
+- **Primera sincronización** (`KNOTS_SYNC=local`): Knots solo se conecta a tu Bitcoin Core por la red interna (`connect=127.0.0.1:8333`) y descarga de él toda la cadena, validándola por su cuenta. No usa internet y va tan rápido como valide la CPU. Al terminar, `nodo-knots` (cada 15 min) lo pasa solo a `KNOTS_SYNC=tor`: desde ahí sale a la red con la misma configuración que Core (solo Tor, entrantes…). Con `KNOTS_SYNC=tor` sincroniza desde la red desde el principio.
+- **Descarga verificada**: binarios de bitcoinknots.org, con su `SHA256SUMS` firmado por varios constructores (claves de `github.com/bitcoinknots/guix.sigs`); se exigen `KNOTS_MIN_SIGS` firmas válidas (3).
+- **RAM**: son un bitcoind, un electrs y un mempool más. Con 16 GB va justo: mejor 24–32 GB para el contenedor.
+
+Para activarlo: monta el volumen, pon `INSTALL_KNOTS=1` en `nodo.conf` y ejecuta `./install.sh` (pide sudo para crear la base de datos `mempool_knots`).
+
 ### Proxmox: contenedor LXC
 
 `proxmox/crear-lxc.sh` crea, en el host de Proxmox, un contenedor Debian 13 sin privilegios listo para `./install.sh`:
@@ -186,8 +197,9 @@ Al terminar, `./install.sh` muestra un resumen con todas las direcciones. Siempr
 | Panel de estado | `http://<IP>:8090` (`PANEL_PORT`, solo desde la red local) |
 | Exploradores | `http://<IP>`: página de inicio para elegir explorador |
 | Explorador de Bitcoin | `http://<IP>/btc/` |
+| Explorador de Bitcoin Knots | `http://<IP>/knots/` (si `INSTALL_KNOTS=1`) |
 | Explorador de Monero | `http://<IP>/xmr/` (o `https://<IP>:8081`) |
-| Electrum / Sparrow / Trezor Suite | `<IP>:50002:s` (SSL) o `<IP>:50001:t` |
+| Electrum / Sparrow / Trezor Suite | `<IP>:50002:s` (SSL) o `<IP>:50001:t`; con Knots, `<IP>:50012:s` o `<IP>:50011:t` |
 | Carteras Monero | `<IP>:18089` (o `:18081`) |
 | Atomic swaps (eigenwallet, asb) | Electrum `tcp://<IP>:50001` y nodo Monero `http://<IP>:18089` |
 | Desde fuera de casa | las direcciones `.onion` del resumen y del panel |
@@ -228,6 +240,7 @@ El certificado SSL de electrs (50002) y del explorador de Monero (8081) es **aut
 | 8090 | Panel (`PANEL_PORT`), HTTP, solo IPs de la red local |
 | 8081 | Explorador de Monero (HTTPS, directo) |
 | 50001, 50002 | electrs (sin cifrar / SSL) |
+| 50011, 50012 | electrs de Bitcoin Knots (sin cifrar / SSL), si está instalado |
 | 18081, 18089 | RPC de Monero (proxy con contraseña fuera de `ALLOW_IPS`) |
 | 8099 | Asistente de configuración y progreso de la instalación: solo mientras `install.sh` está en marcha (y 15 min después), con código de un solo uso |
 

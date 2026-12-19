@@ -547,6 +547,7 @@ def paso_activo(paso, v):
     return {
         'i2p': si('INSTALL_I2P') and si('INSTALL_MONERO'),
         'bitcoin': si('INSTALL_BITCOIN'),
+        'knots': v.get('INSTALL_KNOTS', '0') == '1',
         'electrs': si('INSTALL_ELECTRS') and si('INSTALL_BITCOIN'),
         'mempool': si('INSTALL_MEMPOOL') and si('INSTALL_ELECTRS') and si('INSTALL_BITCOIN'),
         'monero': si('INSTALL_MONERO'),

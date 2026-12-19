@@ -12,7 +12,7 @@ CACHE="$HOME/.cache/nodo-cripto"
 OUT="$CACHE/actualizaciones.json"
 mkdir -p "$CACHE"
 # Pasos que se aplican al actualizar: todos menos «sistema» (pide sudo) y «resumen»
-PASOS=(ssl tor i2p bitcoin electrs mempool monero rpcproxy explorador panel backups)
+PASOS=(ssl tor i2p bitcoin knots electrs mempool monero rpcproxy explorador panel backups)
 
 info() { echo "$(date '+%T') $*"; }
 g() { git -C "$REPO" "$@"; }

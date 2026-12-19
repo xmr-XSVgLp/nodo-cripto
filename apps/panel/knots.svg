@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 68 68">
+  <!-- Bitcoin Knots en el panel: círculo naranja oscuro con una «K» blanca (dibujo propio, no es el logo oficial) -->
+  <circle cx="32" cy="32" r="31" fill="#c46f0f" stroke="#2b2d2f" stroke-width="3.5"/>
+  <path d="M23 16v32M23 34 42 16M29 28l14 20" fill="none" stroke="#fff" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

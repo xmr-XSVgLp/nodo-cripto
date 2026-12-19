@@ -1,0 +1,66 @@
+{
+  "MEMPOOL": {
+    "OFFICIAL": false,
+    "NETWORK": "mainnet",
+    "BACKEND": "electrum",
+    "ENABLED": true,
+    "HTTP_PORT": 8998,
+    "SPAWN_CLUSTER_PROCS": 0,
+    "API_URL_PREFIX": "/api/v1/",
+    "POLL_RATE_MS": 2000,
+    "CACHE_DIR": "./cache-knots",
+    "CACHE_ENABLED": true,
+    "CLEAR_PROTECTION_MINUTES": 20,
+    "RECOMMENDED_FEE_PERCENTILE": 50,
+    "BLOCK_WEIGHT_UNITS": 4000000,
+    "INITIAL_BLOCKS_AMOUNT": 8,
+    "MEMPOOL_BLOCKS_AMOUNT": 8,
+    "INDEXING_BLOCKS_AMOUNT": 11000,
+    "BLOCKS_SUMMARIES_INDEXING": false,
+    "GOGGLES_INDEXING": false,
+    "AUTOMATIC_POOLS_UPDATE": false,
+    "AUDIT": false,
+    "RUST_GBT": true,
+    "CPFP_INDEXING": false,
+    "DISK_CACHE_BLOCK_INTERVAL": 6,
+    "ALLOW_UNREACHABLE": true,
+    "STDOUT_LOG_MIN_PRIORITY": "info"
+  },
+  "CORE_RPC": {
+    "HOST": "127.0.0.1",
+    "PORT": 8342,
+    "USERNAME": "${BTC_RPC_USER}",
+    "PASSWORD": "${KNOTS_RPC_PASS}",
+    "TIMEOUT": 60000,
+    "COOKIE": false,
+    "DEBUG_LOG_PATH": "${KNOTS_DATADIR}/debug.log"
+  },
+  "ELECTRUM": {
+    "HOST": "127.0.0.1",
+    "PORT": 50011,
+    "TLS_ENABLED": false
+  },
+  "DATABASE": {
+    "ENABLED": true,
+    "HOST": "127.0.0.1",
+    "PORT": 3306,
+    "SOCKET": "/run/mysqld/mysqld.sock",
+    "DATABASE": "mempool_knots",
+    "USERNAME": "mempool",
+    "PASSWORD": "${DB_PASS}",
+    "TIMEOUT": 180000
+  },
+  "SYSLOG": {
+    "ENABLED": false
+  },
+  "STATISTICS": {
+    "ENABLED": true,
+    "TX_PER_SECOND_SAMPLE_PERIOD": 150
+  },
+  "SOCKS5PROXY": {
+    "ENABLED": false
+  },
+  "FIAT_PRICE": {
+    "ENABLED": false
+  }
+}

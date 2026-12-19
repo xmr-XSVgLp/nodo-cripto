@@ -29,6 +29,7 @@
     transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease; }
   a.card:hover, a.card:focus-visible { transform: translateY(-3px); border-color: color-mix(in srgb, var(--c) 70%, var(--line)); box-shadow: 0 14px 34px -16px color-mix(in srgb, var(--c) 60%, transparent); outline: none; }
   a.card.xmr { --c: var(--xmr); }
+  a.card.knots { --c: #e08a2a; }
   .logo { width: 64px; height: 64px; }
   .card b { font-size: 19px; }
   .card .what { color: var(--muted); font-size: 13.5px; text-align: center; min-height: 2.9em; }
@@ -51,9 +52,16 @@
   <div class="cards">
     <a class="card" href="/btc/">
       <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="#f7931a"/><path fill="#fff" d="M45.6 28.2c.6-4.2-2.6-6.5-7-8l1.4-5.7-3.5-.9-1.4 5.6-2.8-.7 1.4-5.6-3.5-.9-1.4 5.7-2.2-.5-4.8-1.2-.9 3.7s2.6.6 2.5.6c1.4.4 1.7 1.3 1.6 2l-1.6 6.5.4.1-.4-.1-2.3 9.1c-.2.4-.6 1.1-1.6.8 0 .1-2.5-.6-2.5-.6l-1.7 4 4.5 1.1 2.5.6-1.4 5.8 3.5.9 1.4-5.7 2.8.7-1.4 5.7 3.5.9 1.4-5.8c6 1.1 10.5.7 12.4-4.7 1.5-4.4-.1-6.9-3.2-8.5 2.3-.5 4-2 4.4-5.1zm-8 11.2c-1.1 4.4-8.4 2-10.8 1.4l1.9-7.7c2.4.6 10 1.8 8.9 6.3zm1.1-11.3c-1 4-7.1 2-9.1 1.5l1.8-7c2 .5 8.3 1.4 7.3 5.5z"/></svg>
-      <b>Bitcoin</b>
+      <b>Bitcoin Core</b>
       <span class="what" data-t="bw">Bloques, transacciones, direcciones y comisiones (mempool).</span>
       <span class="h" id="hb"></span>
+      <span class="go" data-t="go">Abrir →</span>
+    </a>
+    <a class="card knots" href="/knots/" id="ck">
+      <svg class="logo" viewBox="-2 -2 68 68" aria-hidden="true"><circle cx="32" cy="32" r="31" fill="#c46f0f"/><path d="M23 16v32M23 34 42 16M29 28l14 20" fill="none" stroke="#fff" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <b>Bitcoin Knots</b>
+      <span class="what" data-t="kw">La misma red Bitcoin vista por tu nodo Knots (mempool).</span>
+      <span class="h" id="hk"></span>
       <span class="go" data-t="go">Abrir →</span>
     </a>
     <a class="card xmr" href="/xmr/" id="cx">
@@ -67,12 +75,14 @@
   <a class="panel" id="panel" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M7 13l3-3 2 2 4-4"/></svg><span data-t="p">Panel del nodo</span> <small id="panelUrl"></small></a>
 </main>
 <script>
-const PANEL = '__PANEL__', XMR = '__XMR__' === '1';
+const PANEL = '__PANEL__', XMR = '__XMR__' === '1', KNOTS = '__KNOTS__' === '1';
 const T = {
   es: { t: 'Exploradores de bloques', s: 'Tu propio nodo: las búsquedas no salen de tu red.', bw: 'Bloques, transacciones, direcciones y comisiones (mempool).',
-        xw: 'Bloques, transacciones y el pool de transacciones (xmrblocks).', go: 'Abrir →', p: 'Panel del nodo', blk: 'bloque' },
+        xw: 'Bloques, transacciones y el pool de transacciones (xmrblocks).', go: 'Abrir →', p: 'Panel del nodo', blk: 'bloque',
+        kw: 'La misma red Bitcoin vista por tu nodo Knots (mempool).' },
   en: { t: 'Block explorers', s: 'Your own node: your searches never leave your network.', bw: 'Blocks, transactions, addresses and fees (mempool).',
-        xw: 'Blocks, transactions and the transaction pool (xmrblocks).', go: 'Open →', p: 'Node panel', blk: 'block' },
+        xw: 'Blocks, transactions and the transaction pool (xmrblocks).', go: 'Open →', p: 'Node panel', blk: 'block',
+        kw: 'The same Bitcoin network as seen by your Knots node (mempool).' },
 };
 let lang; try { lang = localStorage.getItem('nodo-lang'); } catch { lang = null; }
 if (lang !== 'es' && lang !== 'en') lang = /^es\b/i.test(navigator.language || 'es') ? 'es' : 'en';
@@ -86,10 +96,12 @@ function paint() {
 }
 document.getElementById('lang').addEventListener('change', (e) => { lang = e.target.value; try { localStorage.setItem('nodo-lang', lang); } catch {} paint(); });
 document.getElementById('cx').hidden = !XMR;
+document.getElementById('ck').hidden = !KNOTS;
 if (PANEL) { const a = document.getElementById('panel'); a.href = PANEL; a.hidden = false; document.getElementById('panelUrl').textContent = PANEL.replace(/^http:\/\//, '').replace(/\/$/, ''); }
 paint();
 // Altura actual de cada cadena (si el explorador está en marcha)
 fetch('/api/blocks/tip/height', { cache: 'no-store' }).then((r) => r.ok ? r.text() : Promise.reject()).then((h) => { if (/^\d+$/.test(h.trim())) { heights.hb = +h; paint(); } }).catch(() => {});
+if (KNOTS) fetch('/knots/api/blocks/tip/height', { cache: 'no-store' }).then((r) => r.ok ? r.text() : Promise.reject()).then((h) => { if (/^\d+$/.test(h.trim())) { heights.hk = +h; paint(); } }).catch(() => {});
 if (XMR) fetch('/xmr/api/networkinfo', { cache: 'no-store' }).then((r) => r.json()).then((j) => { const h = j && j.data && j.data.height; if (h) { heights.hx = h - 1; paint(); } }).catch(() => {});
 </script>
 </body>

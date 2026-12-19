@@ -1,0 +1,15 @@
+[Unit]
+Description=mempool backend de Bitcoin Knots (127.0.0.1:8998; la web en /knots/)
+Wants=bitcoind-knots.service electrs-knots.service
+After=bitcoind-knots.service electrs-knots.service
+
+[Service]
+Type=simple
+WorkingDirectory=${HOME_DIR}/mempool/backend
+Environment=MEMPOOL_CONFIG_FILE=${HOME_DIR}/mempool/backend/mempool-knots-config.json
+ExecStart=/usr/bin/node --max-old-space-size=2048 dist/index.js
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target
