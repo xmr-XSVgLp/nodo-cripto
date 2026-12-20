@@ -35,7 +35,7 @@
 
   function btc(clave, n, ref) {
     if (!n || n.error || n.blocks == null) return null;
-    const alto = Math.max(n.headers || 0, ref || 0);
+    const alto = Math.max(n.headers || 0, ref || 0, n.peerHeight || 0, n.presync || 0);
     if (!n.ibd && n.blocks >= n.headers && n.headers >= alto - 2) return { estado: 'ok', texto: tr('Sincronizado'), pct: 100 };
     if (n.peers && n.peers.total === 0) return { estado: 'espera', texto: tr('Buscando conexiones…'), pct: pc((n.progress || 0) * 100) };
     // 1ª pasada de las cabeceras: solo se comprueba su trabajo, aún no se guardan (headers sigue en 0)

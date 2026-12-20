@@ -204,6 +204,8 @@ async function bitcoin(rpc = btc) {
     // Antes de guardar las cabeceras, Bitcoin las descarga una vez solo para comprobar su trabajo (anti-DoS):
     // mientras tanto «headers» sigue en 0 y el avance está en presynced_headers de cada par
     presync: peers.reduce((m, p) => Math.max(m, p.presynced_headers ?? -1), -1),
+    // Altura que dicen tener los pares (referencia mientras aún no hay cabeceras propias)
+    peerHeight: peers.reduce((m, p) => Math.max(m, p.startingheight ?? -1), -1),
     sizeOnDisk: chain.size_on_disk, lastBlockTime: best ? best.time : chain.time,
     peers: { total: peers.length, in: peers.filter((p) => p.inbound).length, out: peers.filter((p) => !p.inbound).length,
       byNetwork: countBy(peers, (p) => p.network) },
