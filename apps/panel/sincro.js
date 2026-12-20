@@ -126,23 +126,35 @@
   if (window.I18N) I18N.add({
     'Conectado por Nym': 'Connected via Nym', 'IP de salida': 'Exit IP', 'Nodo': 'Node', 'Red': 'Network', 'Rendimiento': 'Performance',
     'Comprobado {t}': 'Checked {t}', 'hace {n} min': '{n} min ago', 'ahora mismo': 'just now',
-    'Ethereum, Knots por internet y Monero si sincroniza por internet salen con esta IP. Tor va por dentro.': 'Ethereum, Knots over the internet and Monero when syncing over the internet go out with this IP. Tor runs inside it.',
+    'Knots por internet y Monero si sincroniza por internet salen con la IP del nodo; Ethereum, con la de su LXC. Tor va por dentro.': 'Knots over the internet and Monero when syncing over the internet use the node\'s IP; Ethereum uses its LXC\'s. Tor runs inside it.',
+    'Nym: no todo sale por Nym': 'Nym: not everything goes through Nym', 'Nodo (este LXC)': 'Node (this LXC)', 'Ethereum (LXC aparte)': 'Ethereum (separate LXC)',
+    'comprobando su IP de salida…': 'checking its exit IP…', 'no se ha podido comprobar': 'could not check', 'NO sale por Nym': 'NOT going through Nym', 'Proveedor': 'Provider',
   });
   const bandera = (cc) => /^[A-Z]{2}$/.test(cc || '') ? String.fromCodePoint(...[...cc].map((c) => 0x1F1E6 + c.charCodeAt(0) - 65)) : '';
   function nym(el, n) {
     if (!el) return;
-    if (!n || !n.usa) { el.hidden = true; el.innerHTML = ''; return; }
-    let pais = n.codigo || '';
-    try { if (n.codigo) pais = new Intl.DisplayNames([window.I18N ? I18N.locale : 'es-ES'], { type: 'region' }).of(n.codigo); } catch { /* sin Intl */ }
-    const min = n.comprobado ? Math.round((Date.now() / 1000 - n.comprobado) / 60) : null;
+    const e = n && n.eth;   // LXC de Ethereum (si está)
+    if (!n || (!n.usa && !(e && e.usa))) { el.hidden = true; el.innerHTML = ''; return; }
+    const pais = (cc) => { try { return cc ? new Intl.DisplayNames([window.I18N ? I18N.locale : 'es-ES'], { type: 'region' }).of(cc) : ''; } catch { return cc || ''; } };
     const fila = (k, v) => v == null || v === '' ? '' : `<span>${esc(tr(k))}</span><span>${esc(v)}</span>`;
+    const bloque = (titulo, x) => {
+      if (!x) return '';
+      if (x.pendiente) return `<span class="nymico-s">${esc(titulo)}</span><span class="nymico-p">${esc(tr('comprobando su IP de salida…'))}${x.ip ? ` · ${esc(x.ip)}` : ''}</span>`;
+      if (x.error) return `<span class="nymico-s">${esc(titulo)}</span><span class="nymico-w">${esc(tr('no se ha podido comprobar'))}: ${esc(x.error)}</span>`;
+      if (!x.usa) return `<span class="nymico-s">${esc(titulo)}</span><span class="nymico-w">${esc(tr('NO sale por Nym'))}</span>
+        <span class="nymico-kv">${fila('IP de salida', x.ip)}${fila('Proveedor', x.proveedor)}</span>`;
+      return `<span class="nymico-s">${esc(titulo)}</span>${x.nombre ? `<span class="nymico-n">${esc(x.nombre)}</span>` : ''}
+        <span class="nymico-l">${esc(bandera(x.codigo))} ${esc([x.ciudad, pais(x.codigo)].filter(Boolean).join(', '))}</span>
+        <span class="nymico-kv">${fila('IP de salida', x.ip)}${fila('Nodo', [x.id, x.host].filter((v) => v != null && v !== '').join(' · '))}${fila('Red', x.red)}${fila('Rendimiento', x.rendimiento != null ? `${x.rendimiento} %` : null)}</span>`;
+    };
+    const todo = n.usa && (!e || e.usa || e.pendiente);
+    const min = n.comprobado ? Math.round((Date.now() / 1000 - n.comprobado) / 60) : null;
     el.hidden = false;
-    el.innerHTML = `<span class="nymico-b" tabindex="0" aria-label="${esc(tr('Conectado por Nym'))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 4 6v6c0 4.6 3.4 8.6 8 9.5 4.6-.9 8-4.9 8-9.5V6z"/><path d="M8.5 15.5v-7l7 7v-7"/></svg>Nym</span>
-      <span class="nymico-t" role="tooltip"><b>${esc(tr('Conectado por Nym'))}</b>
-        ${n.nombre ? `<span class="nymico-n">${esc(n.nombre)}</span>` : ''}
-        <span class="nymico-l">${esc(bandera(n.codigo))} ${esc([n.ciudad, pais].filter(Boolean).join(', '))}</span>
-        <span class="nymico-kv">${fila('IP de salida', n.ip)}${fila('Nodo', [n.id, n.host].filter((x) => x != null && x !== '').join(' · '))}${fila('Red', n.red)}${fila('Rendimiento', n.rendimiento != null ? `${n.rendimiento} %` : null)}</span>
-        <span class="nymico-p">${esc(tr('Ethereum, Knots por internet y Monero si sincroniza por internet salen con esta IP. Tor va por dentro.'))}</span>
+    el.classList.toggle('aviso', !todo);
+    el.innerHTML = `<span class="nymico-b" tabindex="0" aria-label="${esc(tr(todo ? 'Conectado por Nym' : 'Nym: no todo sale por Nym'))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 4 6v6c0 4.6 3.4 8.6 8 9.5 4.6-.9 8-4.9 8-9.5V6z"/><path d="M8.5 15.5v-7l7 7v-7"/></svg>Nym</span>
+      <span class="nymico-t" role="tooltip"><b>${esc(tr(todo ? 'Conectado por Nym' : 'Nym: no todo sale por Nym'))}</b>
+        ${bloque(tr('Nodo (este LXC)'), n)}${e ? bloque(tr('Ethereum (LXC aparte)'), e) : ''}
+        <span class="nymico-p">${esc(tr('Knots por internet y Monero si sincroniza por internet salen con la IP del nodo; Ethereum, con la de su LXC. Tor va por dentro.'))}</span>
         <span class="nymico-p">${esc(tr('Comprobado {t}', { t: min == null ? '—' : min < 1 ? tr('ahora mismo') : tr('hace {n} min', { n: min }) }))}</span></span>`;
   }
   css.textContent += `
@@ -150,6 +162,9 @@
 .nymico-b{display:inline-flex;align-items:center;gap:5px;padding:4px 9px 4px 7px;border-radius:999px;border:1px solid color-mix(in srgb,var(--ok,#3fb950) 60%,transparent);
   background:color-mix(in srgb,var(--ok,#3fb950) 14%,transparent);color:var(--ok,#3fb950);font-size:12px;font-weight:700;cursor:default;outline:none}
 .nymico-b svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.nymico.aviso .nymico-b{color:var(--warn,#d29922);border-color:color-mix(in srgb,var(--warn,#d29922) 60%,transparent);background:color-mix(in srgb,var(--warn,#d29922) 14%,transparent)}
+.nymico-s{margin-top:6px;padding-top:6px;border-top:1px solid var(--line,#262d38);color:var(--muted,#8b94a3);font-size:11.5px;text-transform:uppercase;letter-spacing:.4px}
+.nymico-w{color:var(--warn,#d29922);font-weight:600}
 .nymico-b:focus-visible{box-shadow:0 0 0 2px color-mix(in srgb,var(--ok,#3fb950) 50%,transparent)}
 .nymico-t{position:absolute;top:calc(100% + 8px);right:0;z-index:50;width:min(330px,88vw);display:none;flex-direction:column;gap:4px;padding:11px 13px;border-radius:10px;
   background:var(--panel,#161b22);border:1px solid var(--line,#262d38);box-shadow:0 12px 30px -10px rgb(0 0 0/.6);color:var(--text,#e6e9ee);font-size:12.5px;font-weight:400;text-align:left}

@@ -210,9 +210,21 @@ async function sondear() {
   catch (e) { ultimo = { ...ultimo, error: e.message, errorTs: Date.now() }; }
   finally { pidiendo = false; }
 }
+// IP con la que sale el LXC de Ethereum a internet (agente: «ip»), cada 10 min, para comprobar si sale por Nym
+let ipSalida = null;   // { ip, pais, codigo, proveedor, asn, ts } o { error, ts }
+async function pedirIp() {
+  if (E.fase !== 'instalado') { ipSalida = null; return; }
+  try { ipSalida = { ...(await ssh(['ip'], 40000)), ts: Date.now() }; }
+  catch (e) { ipSalida = { error: /orden no permitida/.test(e.message) ? 'el agente del LXC es antiguo: cópialo de nuevo (pct pull/push)' : e.message, ts: Date.now() }; }
+}
+
 // Lo arranca server.js (admin.js --hash también carga este módulo y no debe conectarse a nada)
 let sondeo = null;
-function iniciar() { if (!sondeo) { sondeo = setInterval(sondear, POLL_MS); sondear(); } }
+function iniciar() {
+  if (sondeo) return;
+  sondeo = setInterval(sondear, POLL_MS); sondear();
+  setTimeout(pedirIp, 5000); setInterval(pedirIp, 10 * 60 * 1000);
+}
 
 // Lo que va en /api/status (sin contraseñas ni claves)
 function snapshot() {
@@ -388,4 +400,11 @@ async function todos(parar) {
 }
 
 const instalado = () => E.fase === 'instalado';
-module.exports = { publico, admin, snapshot, logs, todos, instalado, iniciar, SERVICIOS, validar, generarScript };
+// Test de red completo dentro del LXC (agente: «test»): IP pública, fugas de DNS y resolv.conf
+async function testRed() {
+  if (E.fase !== 'instalado') return null;
+  try { return { ...(await ssh(['test'], 120000)), lxc: { ctid: E.lxc.ctid, ip: E.lxc.ip } }; }
+  catch (e) { return { error: /orden no permitida/.test(e.message) ? 'el agente del LXC es antiguo: cópialo de nuevo (pct pull/push)' : e.message, lxc: { ctid: E.lxc.ctid, ip: E.lxc.ip } }; }
+}
+
+module.exports = { publico, admin, snapshot, logs, todos, instalado, iniciar, SERVICIOS, validar, generarScript, ipSalida: () => ipSalida, testRed };

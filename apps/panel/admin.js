@@ -687,8 +687,20 @@ async function handle(req, res, url, services) {
       if (!fs.existsSync(bin)) return send(res, 409, { error: 'Falta nodo-red-test: actualiza nodo-cripto (Admin → Actualizaciones).' });
       if (redTestRunning) return send(res, 409, { error: 'El test ya está en marcha.' });
       redTestRunning = true;
-      try { await run(bin, [], 240000); } catch { /* el resultado (con sus errores) queda en el JSON */ } finally { redTestRunning = false; }
-      return send(res, 200, { test: readJson(path.join(CACHE, 'red-test.json')) });
+      try {
+        // El LXC de Ethereum hace su parte dentro (por SSH) y su IP se comprueba contra Nym junto a la del nodo
+        const ethT = await eth.testRed();
+        const ethIp = ethT && ethT.directa && ethT.directa.ip;
+        try { await run(bin, ethIp ? ['todo', ethIp] : [], 240000); } catch { /* el resultado (con sus errores) queda en el JSON */ }
+        const f = path.join(CACHE, 'red-test.json');
+        const test = readJson(f);
+        if (test && ethT) {
+          const o = (test.otras || []).find((x) => x.ip === ethIp);
+          test.lxcs = [{ nombre: 'Ethereum', ...ethT, nym: o ? { usa: o.usa, nodo: o.nodo } : (ethIp && test.nym && test.nym.error ? { error: test.nym.error } : null) }];
+          try { fs.writeFileSync(f, JSON.stringify(test), { mode: 0o600 }); } catch { /* solo no se guarda */ }
+        }
+        return send(res, 200, { test });
+      } finally { redTestRunning = false; }
     }
 
     // Nodos: activar, configurar o desactivar Bitcoin Knots y Monero (cambia nodo.conf y lo aplica install.sh)

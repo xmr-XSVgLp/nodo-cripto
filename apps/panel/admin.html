@@ -402,7 +402,7 @@
   <div data-sub-page="red-test">
     <section>
       <h2 data-i18n>Test de conexión</h2>
-      <p class="note" data-i18n>Mira con qué IP sale el nodo a internet, con cuál sale por Tor y qué servidores DNS resuelven de verdad sus consultas (como ipleak.net). Si la IP es la de un nodo de salida de Nym, lo indica con los datos de ese nodo. Usa ipleak.net, check.torproject.org, bash.ws y la API pública de Nym: esos servicios ven la IP del nodo, que es lo que se mide.</p>
+      <p class="note" data-i18n>Mira con qué IP sale el nodo a internet, con cuál sale por Tor y qué servidores DNS resuelven de verdad sus consultas (como ipleak.net), y lo mismo desde el LXC de Ethereum. Si la IP es la de un nodo de salida de Nym, lo indica con los datos de ese nodo. Usa ipleak.net, check.torproject.org, bash.ws y la API pública de Nym: esos servicios ven la IP del nodo, que es lo que se mide.</p>
       <div class="row" style="margin-top:0"><button class="primary" id="rtGo" data-i18n>Hacer el test</button><span class="msg" id="rtMsg"></span></div>
       <div class="cards" id="rtOut" style="margin-top:14px"></div>
     </section>
@@ -723,6 +723,9 @@
 <script>
 I18N.add({
   // Red por cadenas y test de conexión
+  "Nodo (LXC del panel)": "Node (panel LXC)", "DNS configurados:": "Configured DNS:",
+  "Es la IP que ven los nodos que se conectan sin Tor: Knots por internet y Monero si sincroniza por internet.": "It's the IP seen by nodes connecting without Tor: Knots over the internet and Monero if it syncs over the internet.",
+  "Es la IP que ven los nodos de Ethereum: Reth y Nimbus van siempre por internet.": "It's the IP Ethereum nodes see: Reth and Nimbus always go over the internet.",
   "Se aplicará": "Will apply", "todos los pasos (cambia el instalador o es la primera vez)": "all steps (the installer changed or it is the first time)", "nada: los cambios no afectan a lo instalado": "nothing: the changes don't affect what is installed",
   "General": "General", "Test de conexión": "Connection test", "desactivado. Actívalo en Admin → Cadenas → Nodos.": "turned off. Turn it on in Admin → Blockchains → Nodes.",
   "Sigue la cadena BLAKE2b (BIP110): solo se conecta a nodos de esa cadena, no a los de Bitcoin Core.": "It follows the BLAKE2b chain (BIP110): it only connects to nodes on that chain, not to Bitcoin Core ones.",
@@ -731,7 +734,7 @@ I18N.add({
   "Se aplica con install.sh en segundo plano: solo se reinicia lo que cambia (Bitcoin Core puede tardar varios minutos en parar).": "Applied with install.sh in the background: only what changes is restarted (Bitcoin Core can take several minutes to stop).",
   "Reth y Nimbus se conectan a la red de Ethereum directamente por internet (no admiten Tor): los demás nodos ven la IP pública de tu red. Puertos P2P: 30303 (Reth) y 9000 (Nimbus), solo salientes si no los abres en el router.": "Reth and Nimbus connect to the Ethereum network directly over the internet (they don't support Tor): other nodes see your network's public IP. P2P ports: 30303 (Reth) and 9000 (Nimbus), outbound only unless you open them on the router.",
   "{n} pares": "{n} peers", "puerto {p}": "port {p}", "(solo red local)": "(local network only)",
-  "Mira con qué IP sale el nodo a internet, con cuál sale por Tor y qué servidores DNS resuelven de verdad sus consultas (como ipleak.net). Si la IP es la de un nodo de salida de Nym, lo indica con los datos de ese nodo. Usa ipleak.net, check.torproject.org, bash.ws y la API pública de Nym: esos servicios ven la IP del nodo, que es lo que se mide.": "Shows which IP the node uses to reach the internet, which one it uses over Tor and which DNS servers actually resolve its queries (like ipleak.net). If the IP belongs to a Nym exit node, it says so with that node's details. It uses ipleak.net, check.torproject.org, bash.ws and Nym's public API: those services see the node's IP, which is what is being measured.",
+  "Mira con qué IP sale el nodo a internet, con cuál sale por Tor y qué servidores DNS resuelven de verdad sus consultas (como ipleak.net), y lo mismo desde el LXC de Ethereum. Si la IP es la de un nodo de salida de Nym, lo indica con los datos de ese nodo. Usa ipleak.net, check.torproject.org, bash.ws y la API pública de Nym: esos servicios ven la IP del nodo, que es lo que se mide.": "Shows which IP the node uses to reach the internet, which one it uses over Tor and which DNS servers actually resolve its queries (like ipleak.net). If the IP belongs to a Nym exit node, it says so with that node's details. It uses ipleak.net, check.torproject.org, bash.ws and Nym's public API: those services see the node's IP, which is what is being measured.",
   "Hacer el test": "Run the test", "Haciendo el test… (hasta 2 minutos)": "Running the test… (up to 2 minutes)", "Aún no se ha hecho ningún test.": "No test has been run yet.",
   "IP pública (sin Tor)": "Public IP (without Tor)", "salida por Nym": "exit via Nym", "Nodo de salida de Nym": "Nym exit node", "Nodo": "Node", "Identidad": "Identity", "Rendimiento": "Performance", "Funciones": "Roles",
   "Es la IP que ven los nodos que se conectan sin Tor: Ethereum, Knots por internet y Monero si sincroniza por internet.": "It's the IP seen by nodes connecting without Tor: Ethereum, Knots over the internet and Monero if it syncs over the internet.",
@@ -1826,39 +1829,51 @@ function renderTest(r, running) {
   if (!r) { $('rtOut').innerHTML = `<p class="st">${esc(t('Aún no se ha hecho ningún test.'))}</p>`; return; }
   const lugar = (x) => [x.pais, x.proveedor].filter(Boolean).map(esc).join(' · ');
   const fallo = (x) => `<span class="tag bad">${esc(t('sin respuesta'))}</span><div class="meta">${esc(x.error || '')}</div>`;
-  const d = r.directa || {}, tor = r.tor || {}, dns = r.dns || {}, nym = r.nym || {};
-  const nymTag = nym.usa ? ` <span class="tag ok">${esc(t('salida por Nym'))}</span>` : '';
-  const cards = [];
-  cards.push(`<div class="card"><b>${esc(t('IP pública (sin Tor)'))}</b>${nymTag}${d.error ? fallo(d) : `<div class="path" style="font-size:18px">${esc(d.ip)}</div><div class="meta">${lugar(d)}${d.asn ? ` · AS${esc(d.asn)}` : ''}</div>`}
-    <div class="meta" style="margin-top:6px">${esc(t('Es la IP que ven los nodos que se conectan sin Tor: Ethereum, Knots por internet y Monero si sincroniza por internet.'))}</div></div>`);
-  if (nym.usa) {
-    const n = nym.nodo || {};
-    // Bandera y nombre del país a partir del código ISO (en el idioma de la página)
-    const bandera = (cc) => /^[A-Z]{2}$/.test(cc || '') ? String.fromCodePoint(...[...cc].map((c) => 0x1F1E6 + c.charCodeAt(0) - 65)) : '';
-    let pais = n.codigo || '';
-    try { if (n.codigo) pais = new Intl.DisplayNames([I18N.locale], { type: 'region' }).of(n.codigo); } catch { /* sin Intl */ }
-    const sitio = [n.ciudad, pais].filter(Boolean).join(', ');
-    cards.push(`<div class="card"><b>${esc(t('Nodo de salida de Nym'))}</b> <span class="tag ok">NymVPN</span>
-      ${n.nombre ? `<div style="font-size:16px;font-weight:600;margin-top:8px">${esc(n.nombre)}</div>` : ''}
-      ${sitio || d.ip ? `<div class="meta" style="font-size:13.5px">${esc(bandera(n.codigo))} ${esc(sitio)}${sitio ? ' · ' : ''}${esc(d.ip || '')}</div>` : ''}
-      ${n.descripcion ? `<div class="meta" style="margin-top:4px">${esc(n.descripcion)}</div>` : ''}
-      <div class="kv"><span>${esc(t('Nodo'))}</span><span>${esc(n.id ?? '—')}${n.host ? ` · ${esc(n.host)}` : ''}</span>
-      ${n.red ? `<span>${esc(t('Red'))}</span><span>${esc(n.red)}</span>` : ''}
-      <span>${esc(t('Identidad'))}</span><span><code>${esc(n.identidad || '—')}</code></span>
-      <span>IPs</span><span>${esc((n.ips || []).join(', '))}</span>
-      <span>${esc(t('Rendimiento'))}</span><span>${n.rendimiento != null ? `${esc(n.rendimiento)} %` : '—'}</span>
-      <span>${esc(t('Funciones'))}</span><span>${esc((n.roles || []).join(', ') || '—')}</span></div></div>`);
-  } else {
-    cards.push(`<div class="card"><b>Nym</b> ${nym.error ? `<span class="tag warn">${esc(t('no se pudo comprobar'))}</span><div class="meta">${esc(nym.error)} · ${esc(t('¿tu DNS bloquea nymtech.net?'))}</div>`
-      : `<span class="tag">${esc(t('no sale por Nym'))}</span><div class="meta">${esc(t('La IP no es de ninguno de los {n} nodos de salida de Nym.', { n: nym.salidas ?? '—' }))}</div>`}</div>`);
+  const bandera = (cc) => /^[A-Z]{2}$/.test(cc || '') ? String.fromCodePoint(...[...cc].map((c) => 0x1F1E6 + c.charCodeAt(0) - 65)) : '';
+  const paisDe = (cc) => { try { return cc ? new Intl.DisplayNames([I18N.locale], { type: 'region' }).of(cc) : ''; } catch { return cc || ''; } };
+  // Tarjetas de una máquina: IP pública, Nym y DNS (y, en el nodo, Tor)
+  function tarjetas(src, nota) {
+    const d = src.directa || {}, dns = src.dns || {}, nym = src.nym || {};
+    const out = [];
+    const nymTag = nym.usa ? ` <span class="tag ok">${esc(t('salida por Nym'))}</span>` : '';
+    out.push(`<div class="card"><b>${esc(t('IP pública (sin Tor)'))}</b>${nymTag}${d.error ? fallo(d) : `<div class="path" style="font-size:18px">${esc(d.ip)}</div><div class="meta">${lugar(d)}${d.asn ? ` · AS${esc(d.asn)}` : ''}</div>`}
+      <div class="meta" style="margin-top:6px">${esc(nota)}</div></div>`);
+    if (nym.usa) {
+      const n = nym.nodo || {};
+      const sitio = [n.ciudad, paisDe(n.codigo)].filter(Boolean).join(', ');
+      out.push(`<div class="card"><b>${esc(t('Nodo de salida de Nym'))}</b> <span class="tag ok">NymVPN</span>
+        ${n.nombre ? `<div style="font-size:16px;font-weight:600;margin-top:8px">${esc(n.nombre)}</div>` : ''}
+        ${sitio || d.ip ? `<div class="meta" style="font-size:13.5px">${esc(bandera(n.codigo))} ${esc(sitio)}${sitio ? ' · ' : ''}${esc(d.ip || '')}</div>` : ''}
+        ${n.descripcion ? `<div class="meta" style="margin-top:4px">${esc(n.descripcion)}</div>` : ''}
+        <div class="kv"><span>${esc(t('Nodo'))}</span><span>${esc(n.id ?? '—')}${n.host ? ` · ${esc(n.host)}` : ''}</span>
+        ${n.red ? `<span>${esc(t('Red'))}</span><span>${esc(n.red)}</span>` : ''}
+        <span>${esc(t('Identidad'))}</span><span><code>${esc(n.identidad || '—')}</code></span>
+        <span>IPs</span><span>${esc((n.ips || []).join(', '))}</span>
+        <span>${esc(t('Rendimiento'))}</span><span>${n.rendimiento != null ? `${esc(n.rendimiento)} %` : '—'}</span>
+        <span>${esc(t('Funciones'))}</span><span>${esc((n.roles || []).join(', ') || '—')}</span></div></div>`);
+    } else {
+      out.push(`<div class="card"><b>Nym</b> ${nym.error ? `<span class="tag warn">${esc(t('no se pudo comprobar'))}</span><div class="meta">${esc(nym.error)} · ${esc(t('¿tu DNS bloquea nymtech.net?'))}</div>`
+        : `<span class="tag ${src.lxc ? 'bad' : ''}">${esc(t('no sale por Nym'))}</span><div class="meta">${esc(t('La IP no es de ninguno de los {n} nodos de salida de Nym.', { n: nym.salidas ?? (r.nym || {}).salidas ?? '—' }))}</div>`}</div>`);
+    }
+    if (src.tor) {
+      const tor = src.tor;
+      out.push(`<div class="card"><b>${esc(t('Por Tor'))}</b> ${tor.error ? fallo(tor) : `<span class="tag ${tor.esTor ? 'ok' : 'bad'}">${esc(t(tor.esTor ? 'es Tor' : 'no es Tor'))}</span>
+        <div class="path" style="font-size:18px">${esc(tor.ip)}</div><div class="meta">${lugar(tor)}</div>`}
+        <div class="meta" style="margin-top:6px">${esc(t('Es la IP que ven los servicios a los que el nodo llama por Tor (no la de casa).'))}</div></div>`);
+    }
+    out.push(`<div class="card"><b>${esc(t('Servidores DNS que resuelven'))}</b>${dns.error ? fallo(dns) : `<div class="kv">${(dns.servidores || []).map((x) => `<span><code>${esc(x.ip)}</code></span><span>${lugar(x)}</span>`).join('') || '<span>—</span><span></span>'}</div>
+      ${dns.conclusion ? `<div class="meta" style="margin-top:6px">${esc(dns.conclusion)}</div>` : ''}`}
+      <div class="meta" style="margin-top:6px">${esc(t('DNS configurados:'))} <code>${esc((src.resolv || []).join(', ') || '—')}</code></div></div>`);
+    return out.join('');
   }
-  cards.push(`<div class="card"><b>${esc(t('Por Tor'))}</b> ${tor.error ? fallo(tor) : `<span class="tag ${tor.esTor ? 'ok' : 'bad'}">${esc(t(tor.esTor ? 'es Tor' : 'no es Tor'))}</span>
-    <div class="path" style="font-size:18px">${esc(tor.ip)}</div><div class="meta">${lugar(tor)}</div>`}
-    <div class="meta" style="margin-top:6px">${esc(t('Es la IP que ven los servicios a los que el nodo llama por Tor (no la de casa).'))}</div></div>`);
-  cards.push(`<div class="card"><b>${esc(t('Servidores DNS que resuelven'))}</b>${dns.error ? fallo(dns) : `<div class="kv">${(dns.servidores || []).map((x) => `<span><code>${esc(x.ip)}</code></span><span>${lugar(x)}</span>`).join('') || `<span>—</span><span></span>`}</div>
-    ${dns.conclusion ? `<div class="meta" style="margin-top:6px">${esc(dns.conclusion)}</div>` : ''}`}
-    <div class="meta" style="margin-top:6px">${esc(t('DNS configurados en el nodo:'))} <code>${esc((r.resolv || []).join(', ') || '—')}</code></div></div>`);
-  $('rtOut').innerHTML = cards.join('');
+  let html = `<h3 style="grid-column:1/-1;margin:0">${esc(t('Nodo (LXC del panel)'))}</h3>`
+    + tarjetas(r, t('Es la IP que ven los nodos que se conectan sin Tor: Knots por internet y Monero si sincroniza por internet.'));
+  for (const x of r.lxcs || []) {
+    html += `<h3 style="grid-column:1/-1;margin:14px 0 0">${esc(x.nombre)}${x.lxc ? ` (LXC ${esc(x.lxc.ctid)} · ${esc(x.lxc.ip)})` : ''}</h3>`;
+    html += x.error ? `<div class="card"><span class="tag bad">${esc(t('sin respuesta'))}</span><div class="meta">${esc(x.error)}</div></div>`
+      : tarjetas(x, t('Es la IP que ven los nodos de Ethereum: Reth y Nimbus van siempre por internet.'));
+  }
+  $('rtOut').innerHTML = html;
   $('rtMsg').textContent = t('Último test: {h}', { h: new Date(r.hecho * 1000).toLocaleString(I18N.locale) });
   $('rtMsg').className = 'msg';
 }

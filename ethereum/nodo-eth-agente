@@ -8,6 +8,8 @@
 #   logs reth|nimbus N                       últimas N líneas del journal (JSON)
 #   actualizar reth VERSIÓN SHA256           (sudo nodo-eth-programas: descarga oficial + SHA-256)
 #   actualizar nimbus VERSIÓN ARCHIVO SHA256
+#   ip                                       IP pública con la que sale este LXC a internet (según ipleak.net)
+#   test                                     IP pública + test de fugas de DNS (bash.ws) + /etc/resolv.conf de este LXC
 # Nada de esto pasa por una shell: cada argumento se valida y se ejecuta un programa fijo.
 import json
 import os
@@ -161,6 +163,54 @@ def versiones():
     return v
 
 
+def ip_salida():
+    # Solo lo necesario: nada de coordenadas ni ciudad
+    salir(info_ip())
+
+
+def info_ip():
+    req = urllib.request.Request('https://ipleak.net/json/', headers={'User-Agent': 'nodo-cripto-test'})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        d = json.load(r)
+    return {'ip': d.get('ip'), 'pais': d.get('country_name'), 'codigo': d.get('country_code'),
+            'proveedor': d.get('isp_name'), 'asn': d.get('as_number')}
+
+
+def test_red():
+    import socket
+    out = {}
+    try:
+        out['directa'] = info_ip()
+    except Exception as e:
+        out['directa'] = {'error': str(e)[:200]}
+    # Fugas de DNS: nombres únicos <n>.<id>.bash.ws; bash.ws dice qué servidores se los han preguntado
+    try:
+        req = urllib.request.Request('https://bash.ws/id', headers={'User-Agent': 'nodo-cripto-test'})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            ide = r.read().decode().strip()
+        if not re.fullmatch(r'[0-9A-Za-z]{6,64}', ide):
+            raise RuntimeError('bash.ws no ha dado un identificador')
+        for i in range(1, 11):
+            try:
+                socket.getaddrinfo(f'{i}.{ide}.bash.ws', None)
+            except OSError:
+                pass
+        req = urllib.request.Request(f'https://bash.ws/dnsleak/test/{ide}?json', headers={'User-Agent': 'nodo-cripto-test'})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            dj = json.load(r)
+        out['dns'] = {'servidores': [{'ip': x.get('ip'), 'pais': x.get('country_name'), 'codigo': x.get('country'), 'proveedor': x.get('asn') or x.get('org')}
+                                     for x in dj if x.get('type') == 'dns'],
+                      'conclusion': next((x.get('ip') for x in dj if x.get('type') == 'conclusion'), None)}
+    except Exception as e:
+        out['dns'] = {'error': str(e)[:200]}
+    try:
+        with open('/etc/resolv.conf') as f:
+            out['resolv'] = [m.group(1) for m in (re.match(r'\s*nameserver\s+(\S+)', l) for l in f) if m]
+    except OSError:
+        out['resolv'] = []
+    salir(out)
+
+
 def estado():
     with open('/proc/uptime') as f:
         up = float(f.read().split()[0])
@@ -200,6 +250,13 @@ def main():
         salir({'ok': True, 'versions': versiones()})
     if o == 'estado' and not a:
         estado()
+    if o == 'test' and not a:
+        test_red()
+    if o == 'ip' and not a:
+        try:
+            ip_salida()
+        except Exception as e:
+            salir(error=f'no se pudo consultar ipleak.net: {e}'[:200])
     if o == 'servicio' and len(a) == 2 and a[0] in SERVICIOS and a[1] in ('start', 'stop', 'restart'):
         r = ejecutar(['sudo', '-n', '/usr/bin/systemctl', '--no-block', a[1], f'{a[0]}.service'])
         if r.returncode:

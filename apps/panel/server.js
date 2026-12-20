@@ -552,18 +552,27 @@ async function knots() {
 const RED_NYM = path.join(HOME, '.cache', 'nodo-cripto', 'red-nym.json');
 const RED_TEST = path.join(HOME, '.local', 'bin', 'nodo-red-test');
 let nymInfo = null;
+const datosNym = (n = {}) => ({ nombre: n.nombre || null, ciudad: n.ciudad || null, codigo: n.codigo || null, id: n.id ?? null,
+  host: n.host || null, red: n.red || null, rendimiento: n.rendimiento ?? null });
 function leerNym() {
   try {
     const j = JSON.parse(fs.readFileSync(RED_NYM, 'utf8'));
     const n = (j.nym && j.nym.nodo) || {};
+    // El LXC de Ethereum (si está): su IP la da su agente y aquí se ve si sale por Nym
+    const ei = eth.ipSalida();
+    const eo = ei && ei.ip ? (j.otras || []).find((x) => x.ip === ei.ip) : null;
+    const ethNym = !eth.instalado() ? null : !ei ? { pendiente: true } : ei.error ? { error: ei.error }
+      : !eo ? { ip: ei.ip, proveedor: ei.proveedor || null, pendiente: true }   // su IP aún no se ha comprobado contra Nym
+      : { ip: ei.ip, proveedor: ei.proveedor || null, usa: !!(eo && eo.usa), comprobado: eo ? j.hecho : null, ...datosNym(eo && eo.nodo) };
     nymInfo = { usa: !!(j.nym && j.nym.usa), error: (j.nym && j.nym.error) || null, comprobado: j.hecho, ip: (j.directa || {}).ip || null,
       proveedor: (j.directa || {}).proveedor || null, nombre: n.nombre || null, ciudad: n.ciudad || null, codigo: n.codigo || null,
-      id: n.id ?? null, host: n.host || null, red: n.red || null, rendimiento: n.rendimiento ?? null };
+      id: n.id ?? null, host: n.host || null, red: n.red || null, rendimiento: n.rendimiento ?? null, eth: ethNym };
   } catch { nymInfo = null; }
 }
 function comprobarNym() {
   if (!fs.existsSync(RED_TEST)) return;
-  execFile(RED_TEST, ['nym'], { timeout: 180000 }, () => leerNym());
+  const ei = eth.ipSalida();
+  execFile(RED_TEST, ['nym', ...(ei && ei.ip ? [ei.ip] : [])], { timeout: 180000 }, () => leerNym());
 }
 leerNym();
 setTimeout(comprobarNym, 20000);
@@ -601,6 +610,7 @@ http.createServer((req, res) => {
   const url = req.url.split('?')[0];
   if (url === '/api/status') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    if (nymInfo) leerNym();   // por si el agente de Ethereum ha dado su IP después de la última comprobación
     return res.end(JSON.stringify({ ...snapshot, ethereum: eth.snapshot(), nym: nymInfo }));
   }
   if (url === '/api/logs') {

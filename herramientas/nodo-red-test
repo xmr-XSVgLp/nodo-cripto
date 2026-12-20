@@ -11,9 +11,11 @@
 #             la app de NymVPN (nymvpn.com)
 # Ojo: esos servicios ven la IP del nodo (es lo que miden). No se manda nada más.
 #
-#   nodo-red-test        el test entero (botón «Hacer el test» del panel)
-#   nodo-red-test nym    solo IP directa + ¿Nym? → ~/.cache/nodo-cripto/red-nym.json (el panel lo hace cada 10 min
-#                        para el icono de Nym). Si la IP no ha cambiado, reutiliza los datos del nodo durante 6 h.
+#   nodo-red-test [todo IP…]  el test entero (botón «Hacer el test» del panel); con IPs de más (la del LXC de
+#                        Ethereum), también si esas salen por Nym («otras»)
+#   nodo-red-test nym [IP…]  solo IP directa + ¿Nym? → ~/.cache/nodo-cripto/red-nym.json (el panel lo hace cada 10 min
+#                        para el icono de Nym). Las IP de más (la del LXC de Ethereum) se comprueban igual, en «otras».
+#                        Si ninguna IP ha cambiado, reutiliza los datos de los nodos durante 6 h.
 set -uo pipefail
 MODO="${1:-todo}"
 CACHE="$HOME/.cache/nodo-cripto"; OUT="$CACHE/red-test.json"
@@ -45,9 +47,11 @@ fi
 fi
 
 # 4. ¿Sale por Nym? (en Python, abajo: lista pública de nodos de salida de Nym y directorio de NymVPN)
-python3 -I - "$T" "$OUT" "$MODO" <<'PY'
+shift || true
+python3 -I - "$T" "$OUT" "$MODO" "$@" <<'PY'
 import json, os, re, sys, time, urllib.request
 t, out, modo = sys.argv[1], sys.argv[2], sys.argv[3]
+otras_ips = [x for x in sys.argv[4:] if re.fullmatch(r'[0-9a-fA-F:.]{3,45}', x)]
 def get(url, timeout=60):
     req = urllib.request.Request(url, headers={'User-Agent': 'nodo-cripto-test'})
     with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -81,22 +85,16 @@ if modo != 'nym':
         r['dns'] = {'servidores': srv, 'conclusion': concl}
     else:
         r['dns'] = {'error': err('dns.err')}
-# Nym: ¿la IP directa es la de algún nodo de salida?
-# En modo «nym», si la IP no ha cambiado y los datos tienen menos de 6 h, se reutilizan (sin descargar nada más)
+# Nym: ¿la IP directa (y las de «otras») es la de algún nodo de salida?
+# En modo «nym», si ninguna IP ha cambiado y los datos tienen menos de 6 h, se reutilizan (sin descargar nada más)
 previo = None
 try:
     with open(out) as f: previo = json.load(f)
 except Exception: pass
 ip_ahora = (r.get('directa') or {}).get('ip')
 reusar = (modo == 'nym' and isinstance(previo, dict) and ip_ahora and (previo.get('directa') or {}).get('ip') == ip_ahora
+          and [o.get('ip') for o in previo.get('otras') or []] == otras_ips
           and isinstance(previo.get('nym'), dict) and 'error' not in previo['nym'] and time.time() - previo.get('nym_datos', 0) < 6 * 3600)
-nj = None
-if reusar:
-    r['nym'] = previo['nym']; r['nym_datos'] = previo.get('nym_datos')
-elif ip_ahora:
-    try: nj = get('https://validator.nymtech.net/api/v1/unstable/nym-nodes/skimmed/exit-gateways/all')
-    except Exception as e:
-        with open(os.path.join(t, 'nym.err'), 'w') as f: f.write(str(e)[:200])
 def lista_nodos(o):
     # La lista de nodos puede venir directa o dentro de otro objeto (p. ej. {"nodes": {"data": [...]}}):
     # se busca la primera lista de objetos con «ip_addresses»
@@ -112,42 +110,56 @@ def lista_nodos(o):
             l = lista_nodos(v)
             if l is not None: return l
     return None
-nodos = lista_nodos(nj) if not reusar else None
-if reusar: pass
-elif nodos is not None:
-    r['nym_datos'] = int(time.time())
-    ip = (r['directa'] or {}).get('ip')
-    nodo = next((n for n in nodos if ip and ip in (n.get('ip_addresses') or [])), None)
-    r['nym'] = {'usa': bool(nodo), 'salidas': len(nodos)}
-    if nodo:
-        roles = nodo.get('supported_roles') or {}
-        perf = nodo.get('performance')
-        try: perf = round(float(perf) * 100, 1)
-        except (TypeError, ValueError): perf = None
-        r['nym']['nodo'] = {
-            'id': nodo.get('node_id'), 'identidad': nodo.get('ed25519_identity_pubkey') or nodo.get('identity_key'), 'ips': nodo.get('ip_addresses'),
+def datos_nodo(nodo):
+    roles = nodo.get('supported_roles') or {}
+    perf = nodo.get('performance')
+    try: perf = round(float(perf) * 100, 1)
+    except (TypeError, ValueError): perf = None
+    return {'id': nodo.get('node_id'), 'identidad': nodo.get('ed25519_identity_pubkey') or nodo.get('identity_key'), 'ips': nodo.get('ip_addresses'),
             'host': (nodo.get('entry') or {}).get('hostname'), 'rendimiento': perf,
             'rol': nodo.get('role') if isinstance(nodo.get('role'), str) else json.dumps(nodo.get('role')),
-            'roles': [k for k, v in roles.items() if v is True],
-        }
-    if nodo and r['nym']['nodo'].get('identidad'):
-        try: dv = get('https://nymvpn.com/api/public/v1/directory/gateways?show_vpn_only=true', 90)
-        except Exception: dv = None
-        g = None
-        for x in (dv if isinstance(dv, list) else (lista_nodos(dv) or (dv or {}).get('gateways') or [] if isinstance(dv, dict) else [])):
-            if isinstance(x, dict) and x.get('identity_key') == r['nym']['nodo']['identidad']:
-                g = x; break
-        if g:
-            loc = g.get('location') or {}
-            r['nym']['nodo'].update({
-                'nombre': g.get('name'), 'ciudad': loc.get('city'), 'region': loc.get('region'),
-                'codigo': loc.get('two_letter_iso_country_code'),
-                'red': ((loc.get('asn') or {}).get('name')) or None,
-                'descripcion': (g.get('description') or '')[:300] or None,
-            })
+            'roles': [k for k, v in roles.items() if v is True]}
+directorio = None
+def enriquecer(d):
+    # Nombre, ciudad y país del directorio de la app de NymVPN (se descarga una sola vez)
+    global directorio
+    if not d.get('identidad'): return
+    if directorio is None:
+        try: directorio = get('https://nymvpn.com/api/public/v1/directory/gateways?show_vpn_only=true', 90)
+        except Exception: directorio = []
+    dv = directorio
+    for x in (dv if isinstance(dv, list) else ((dv.get('gateways') or []) if isinstance(dv, dict) else [])):
+        if isinstance(x, dict) and x.get('identity_key') == d['identidad']:
+            loc = x.get('location') or {}
+            d.update({'nombre': x.get('name'), 'ciudad': loc.get('city'), 'region': loc.get('region'),
+                      'codigo': loc.get('two_letter_iso_country_code'), 'red': ((loc.get('asn') or {}).get('name')) or None,
+                      'descripcion': (x.get('description') or '')[:300] or None})
+            return
+nj = None
+if reusar:
+    r['nym'] = previo['nym']; r['nym_datos'] = previo.get('nym_datos'); r['otras'] = previo.get('otras') or []
+elif ip_ahora or otras_ips:
+    try: nj = get('https://validator.nymtech.net/api/v1/unstable/nym-nodes/skimmed/exit-gateways/all')
+    except Exception as e:
+        with open(os.path.join(t, 'nym.err'), 'w') as f: f.write(str(e)[:200])
+    nodos = lista_nodos(nj)
+    if nodos is not None:
+        r['nym_datos'] = int(time.time())
+        def buscar(ip):
+            n = next((n for n in nodos if ip and ip in (n.get('ip_addresses') or [])), None)
+            if not n: return None
+            d = datos_nodo(n); enriquecer(d); return d
+        nodo = buscar(ip_ahora)
+        r['nym'] = {'usa': bool(nodo), 'salidas': len(nodos)}
+        if nodo: r['nym']['nodo'] = nodo
+        r['otras'] = []
+        for ip in otras_ips:
+            o = buscar(ip)
+            r['otras'].append({'ip': ip, 'usa': bool(o), **({'nodo': o} if o else {})})
+    else:
+        r['nym'] = {'error': ('la API de Nym ha respondido, pero sin una lista de nodos reconocible' if nj is not None else err('nym.err'))}
 else:
-    r['nym'] = {'error': ('la API de Nym ha respondido, pero sin una lista de nodos reconocible' if nj is not None
-                          else err('nym.err') if ip_ahora else 'sin IP pública: no se puede comprobar')}
+    r['nym'] = {'error': 'sin IP pública: no se puede comprobar'}
 if modo == 'nym':
     tmp = out + '.tmp'
     with open(tmp, 'w') as f: json.dump(r, f)
