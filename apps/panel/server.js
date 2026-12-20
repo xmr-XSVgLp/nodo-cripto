@@ -246,6 +246,7 @@ async function monero() {
   const zone = { 1: proxied ? 'clearnet vía Tor' : 'clearnet', 2: 'IPv6', 3: 'I2P', 4: 'Tor' };
   return {
     version: info.version, height: info.height, target: info.target_height,
+    pruned: moneroPruned(),
     synchronized: info.synchronized, busySyncing: info.busy_syncing,
     txPool: info.tx_pool_size, dbSize: info.database_size, nettype: info.nettype,
     out: info.outgoing_connections_count, in: info.incoming_connections_count,
@@ -523,6 +524,12 @@ async function priceLoop() {
 priceLoop();
 
 // Bitcoin Knots: el nodo, su electrs y su mempool
+// ¿Cadena de Monero podada? Lo dice el bitmonero.conf que escribe install.sh
+function moneroPruned() {
+  const c = readText(path.join(MONERO_DIR, 'bitmonero.conf'));
+  return c == null ? null : /^\s*prune-blockchain\s*=\s*1/m.test(c);
+}
+
 async function knots() {
   const [node, e, m] = await Promise.all([safe(() => bitcoin(knotsRpc)), safe(() => electrs(50011)), safe(() => mempoolApi(8998))]);
   delete node.list;
@@ -598,6 +605,10 @@ http.createServer((req, res) => {
   if (url === '/i18n.js') {
     res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' });
     return fs.createReadStream(path.join(__dirname, 'i18n.js')).pipe(res);
+  }
+  if (url === '/sincro.js') {
+    res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' });
+    return fs.createReadStream(path.join(__dirname, 'sincro.js')).pipe(res);
   }
   if (['/btc.svg', '/knots.svg', '/xmr.svg', '/eth.svg', '/favicon.svg'].includes(url)) {
     res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'max-age=86400' });

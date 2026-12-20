@@ -7,6 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <title>Admin · nodo</title>
 <script src="i18n.js"></script>
+<script src="sincro.js"></script>
 <style>
   :root {
     --bg: #0e1116; --panel: #161b22; --panel2: #1c222b; --line: #262d38;
@@ -495,6 +496,7 @@
     <section>
       <h2 data-i18n>Estado de Ethereum</h2>
       <p class="note" id="ethWhen"></p>
+      <div id="ethBar" style="margin-bottom:12px"></div>
       <div class="cards" id="ethCards"></div>
     </section>
     <section>
@@ -1306,12 +1308,9 @@ function renderNodes() {
   const N = NODES; if (!N) return;
   const S = lastStatus || {};
   const k = N.knots, x = N.monero;
-  const kc = S.knots && !S.knots.error ? S.knots : null;
-  const ref = Math.max((S.bitcoin && S.bitcoin.headers) || 0, (kc && kc.headers) || 0);   // altura de la cadena (la de tu Core)
-  const kLive = !kc ? '' : kc.ibd && kc.headers < ref - 6
-    ? t('descargando cabeceras: {h} de {t}', { h: num(kc.headers), t: num(ref) })
-    : t('bloque {h}', { h: num(kc.blocks) }) + (kc.ibd ? ` · ${t('sincronizando {p} %', { p: ((kc.progress || 0) * 100).toFixed(1) })}` : '');
-  const xLive = S.monero && !S.monero.error ? t('bloque {h}', { h: num(S.monero.height) }) : '';
+  // Barra de sincronización de cada nodo activado (sincro.js, la misma que en la página de estado)
+  const bar = (on, s) => on ? `<div style="margin-top:8px">${SINCRO.html(s)}</div>` : '';
+  const ethE = ETH && ETH.fase === 'instalado' && ETH.estado;
   const btns = (id, on) => nodeBusy ? '' : on
     ? `<button data-nopen="${id}">${esc(t('Configurar'))}</button><button class="danger" data-noff="${id}">${esc(t('Desactivar'))}</button>`
     : `<button class="primary" data-nopen="${id}">${esc(t('Activar…'))}</button>`;
@@ -1321,21 +1320,21 @@ function renderNodes() {
   $('nodeList').innerHTML = `
     <div class="node"><div class="head">${nodeLogo('btc.svg')}<div class="nm"><b>Bitcoin Core</b> <span class="tag ok">${esc(t('activado'))}</span>
       <span class="st">${esc(t('Siempre activado: es la base de electrs, mempool y Bitcoin Knots.'))} · <code>${esc(N.bitcoin.dir)}</code></span></div>
-      <div class="acts"><a href="#cadenas/carpetas" class="st">${esc(t('Mover o copiar su cadena'))}</a></div></div></div>
+      <div class="acts"><a href="#cadenas/carpetas" class="st">${esc(t('Mover o copiar su cadena'))}</a></div></div>${bar(true, SINCRO.btc('btc', S.bitcoin, S.bitcoin && S.bitcoin.headers))}</div>
 
     <div class="node ${k.enabled ? '' : 'off'}" id="nodeKnots"><div class="head">${nodeLogo('knots.svg')}<div class="nm"><b>Bitcoin Knots</b> ${tag(k.enabled)}
-      <span class="st">${k.enabled ? `<code>${esc(k.base)}</code>${kLive ? ` · ${esc(kLive)}` : ''} · ${esc(t(k.sync === 'local' ? 'sincroniza desde tu Bitcoin Core' : 'sincroniza por Tor'))}`
+      <span class="st">${k.enabled ? `<code>${esc(k.base)}</code> · ${esc(t(k.sync === 'local' ? 'sincroniza desde tu Bitcoin Core' : 'sincroniza por Tor'))}`
         : esc(t('Segunda cadena de Bitcoin, con su electrs (50011/50012) y su explorador en /knots/. Necesita unos 950 GB.'))}</span></div>
-      <div class="acts">${btns('knots', k.enabled)}</div></div>${nodeOpen === 'knots' ? knotsForm(k) : ''}</div>
+      <div class="acts">${btns('knots', k.enabled)}</div></div>${bar(k.enabled, SINCRO.btc('knots', S.knots, S.bitcoin && S.bitcoin.headers))}${nodeOpen === 'knots' ? knotsForm(k) : ''}</div>
 
     <div class="node ${x.enabled ? '' : 'off'}" id="nodeMonero"><div class="head">${nodeLogo('xmr.svg')}<div class="nm"><b>Monero</b> ${tag(x.enabled)}
-      <span class="st">${x.enabled ? `<code>${esc(x.dir)}</code> · ${esc(t(x.prune === '1' ? 'cadena podada' : 'cadena completa'))}${xLive ? ` · ${esc(xLive)}` : ''}`
+      <span class="st">${x.enabled ? `<code>${esc(x.dir)}</code> · ${esc(t(x.prune === '1' ? 'cadena podada' : 'cadena completa'))}`
         : esc(t('Nodo de Monero con su explorador de bloques y el RPC para carteras.'))}</span></div>
-      <div class="acts">${btns('monero', x.enabled)}</div></div>${nodeOpen === 'monero' ? moneroForm(x) : ''}</div>
+      <div class="acts">${btns('monero', x.enabled)}</div></div>${bar(x.enabled && S.monero, SINCRO.xmr('xmr', S.monero))}${nodeOpen === 'monero' ? moneroForm(x) : ''}</div>
 
     <div class="node ${E.fase === 'instalado' ? '' : 'off'}"><div class="head">${nodeLogo('eth.svg')}<div class="nm"><b>Ethereum</b> ${E.fase === 'instalado' ? `<span class="tag ok">${esc(t('activado'))}</span>` : `<span class="tag">${esc(t(ethTxt))}</span>`}
       <span class="st">${esc(t('En su propio contenedor LXC de Proxmox (Reth + Nimbus).'))}${E.lxc ? ` · LXC ${esc(E.lxc.ctid)} · ${esc(E.lxc.ip)}` : ''}</span></div>
-      <div class="acts"><a href="#cadenas/ethereum"><button>${esc(t(E.fase === 'instalado' ? 'Administrar' : 'Instalar…'))}</button></a></div></div></div>`;
+      <div class="acts"><a href="#cadenas/ethereum"><button>${esc(t(E.fase === 'instalado' ? 'Administrar' : 'Instalar…'))}</button></a></div></div>${bar(!!ethE, ethE && SINCRO.eth('eth', ethE.reth, ethE.nimbus))}</div>`;
   if (nodeOpen) nodeFormHelp();
 }
 
@@ -1528,6 +1527,7 @@ function renderEth() {
   if (f === 'instalado') {
     $('ethWhen').textContent = E.estadoTs ? `${t('Actualizado {t}', { t: ago(E.estadoTs) })}${E.error ? ` · ${E.error}` : ''}` : (E.error || '');
     $('ethCards').innerHTML = ethCards(E);
+    $('ethBar').innerHTML = E.estado ? SINCRO.html(SINCRO.eth('eth', E.estado.reth, E.estado.nimbus)) : '';
     $('ethSvc').innerHTML = ethSvcRows(false);
     $('ethRpc').innerHTML = t('RPC de Ethereum para las carteras de tu red local (red principal, chain ID 1): <code>http://{ip}:8545</code>. El nodo no guarda claves: solo consulta la cadena y reenvía las transacciones que firme tu cartera.', { ip: esc(E.lxc.ip) });
     $('ethVer').innerHTML = `<tr><th>${esc(t('Programa'))}</th><th>${esc(t('Instalada'))}</th><th>${esc(t('En el repositorio'))}</th><th></th></tr>` + ['reth', 'nimbus'].map((p) =>

@@ -6,6 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Panel · nodo</title>
 <script src="i18n.js"></script>
+<script src="sincro.js"></script>
 <style>
   :root {
     --bg: #0e1116; --panel: #161b22; --panel2: #1c222b; --line: #262d38;
@@ -130,7 +131,7 @@
 <script>
 I18N.add({
   // Ethereum
-  "Disco {p}": "Disk {p}", "Cabeceras": "Headers", "descargando: {h} de {t}": "downloading: {h} of {t}", "{h} · todas": "{h} · all", "Servicios": "Services", "desactivado": "disabled",
+  "Disco {p}": "Disk {p}", "{size} (completa)": "{size} (full)", "Cabeceras": "Headers", "descargando: {h} de {t}": "downloading: {h} of {t}", "{h} · todas": "{h} · all", "Servicios": "Services", "desactivado": "disabled",
   "Etapa": "Stage",
   "Reth no contesta": "Reth is not responding",
   "Sincronizando": "Syncing",
@@ -245,12 +246,6 @@ document.addEventListener('click', (e) => {
   else { const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); done(); }
 });
 
-// Cabeceras: primero se descargan todas (rápido) y luego los bloques. ref = altura conocida de la cadena.
-function hdrTxt(h, ref) {
-  if (h == null) return '—';
-  return ref && h < ref - 6 ? `${dot('warn')} ${t('descargando: {h} de {t}', { h: num(h), t: num(ref) })}` : `${dot('ok')} ${t('{h} · todas', { h: num(h) })}`;
-}
-
 function render(d) {
   const svcs = Array.isArray(d.services) ? d.services : [];
   const problems = [];
@@ -274,9 +269,8 @@ function render(d) {
       <div><div class="v">${ago(b.lastBlockTime)}</div><div class="l">${t('desde el último bloque')}</div></div>
       <div><div class="v">${b.peers ? b.peers.total : '—'}</div><div class="l">${t('conexiones')}</div></div>
     </div>
+    ${SINCRO.html(SINCRO.btc('btc', b, b.headers))}
     <div class="rows">
-      ${row(t('Estado'), `${dot(btcSynced ? 'ok' : 'warn')} ${btcSynced ? t('Sincronizado') : b.progress != null ? t('Sincronizando {p} %', { p: (b.progress * 100).toFixed(2) }) : '—'}`)}
-      ${b.ibd ? row(t('Cabeceras'), hdrTxt(b.headers, b.headers)) : ''}
       ${row(t('Conexiones'), b.peers ? t('{out} salientes · {in} entrantes', { out: b.peers.out, in: b.peers.in }) : '—')}
       ${row(t('Por red'), chips(b.peers && b.peers.byNetwork))}
       ${row(t('Redes permitidas'), esc((b.reachable || []).join(', ') || '—'))}
@@ -302,9 +296,8 @@ function render(d) {
         <div><div class="v">${ago(k.lastBlockTime)}</div><div class="l">${t('desde el último bloque')}</div></div>
         <div><div class="v">${k.peers ? k.peers.total : '—'}</div><div class="l">${t('conexiones')}</div></div>
       </div>
+      ${SINCRO.html(SINCRO.btc('knots', k, b.headers))}
       <div class="rows">
-        ${row(t('Estado'), `${dot(kSynced ? 'ok' : 'warn')} ${kSynced ? t('Sincronizado') : k.progress != null ? t('Sincronizando {p} %', { p: (k.progress * 100).toFixed(2) }) : '—'}`)}
-        ${k.ibd ? row(t('Cabeceras'), hdrTxt(k.headers, Math.max(k.headers || 0, b.headers || 0))) : ''}
         ${row(t('Sincroniza desde'), k.syncMode === 'local' ? t('tu Bitcoin Core (red interna); al terminar pasa a Tor') : t('la red, por Tor'))}
         ${row(t('Conexiones'), k.peers ? t('{out} salientes · {in} entrantes', { out: k.peers.out, in: k.peers.in }) : '—')}
         ${row(t('Por red'), chips(k.peers && k.peers.byNetwork))}
@@ -335,9 +328,8 @@ function render(d) {
         <div><div class="v">${r.blockTime && !sync ? ago(r.blockTime) : '—'}</div><div class="l">${t('desde el último bloque')}</div></div>
         <div><div class="v">${r.peers != null ? num(r.peers) : '—'}</div><div class="l">${t('conexiones')}</div></div>
       </div>
+      ${SINCRO.html(SINCRO.eth('eth', r, n))}
       <div class="rows">
-        ${row(t('Estado'), `${dot(ethOk ? 'ok' : 'warn')} ${r.error ? esc(t('Reth no contesta')) : sync ? (sync.highest ? t('Sincronizando {p} %', { p: (sync.current / sync.highest * 100).toFixed(2) }) : t('Sincronizando')) : t('Sincronizado')}`)}
-        ${sync && sync.stages && sync.stages.length ? row(t('Etapa'), esc((sync.stages.find((s) => sync.highest && s.block < sync.highest) || {}).name || '—')) : ''}
         ${row('Nimbus', n.error ? `${dot('bad')} ${esc(n.error)}` : `${dot(!n.isSyncing && !n.elOffline ? 'ok' : 'warn')} ${t('slot {s}', { s: num(n.headSlot) })}${n.syncDistance ? ` · ${t('faltan {n}', { n: num(n.syncDistance) })}` : ''} · ${t('{n} pares', { n: num(n.peers) })}`)}
         ${row(t('Servicios'), `${svc('reth', 'Reth')} &nbsp; ${svc('nimbus', 'Nimbus')}`)}
         ${row('LXC', `${esc(E.ctid || '')} · <span class="mono">${esc(E.ip || '')}</span> · RAM ${bytes(m.total && m.total - m.available)} / ${bytes(m.total)}`)}
@@ -361,12 +353,12 @@ function render(d) {
       <div><div class="v">${x.out == null ? '—' : x.out + x.in}</div><div class="l">${t('conexiones')}</div></div>
       <div><div class="v">${num(x.txPool)}</div><div class="l">${t('tx en mempool')}</div></div>
     </div>
+    ${SINCRO.html(SINCRO.xmr('xmr', x))}
     <div class="rows">
-      ${row(t('Estado'), `${dot(xmrOk ? 'ok' : 'warn')} ${x.error ? '—' : xmrOk ? t('Sincronizado') : x.target ? t('Sincronizando ({h} / {t})', { h: num(x.height), t: num(x.target) }) : t('Buscando nodos…')}`)}
       ${row(t('Conexiones'), x.out == null ? '—' : t('{out} salientes · {in} entrantes', { out: x.out, in: x.in }))}
       ${row(t('Por red'), chips(x.byZone))}
       ${row(t('Envío de tx'), `${dot(torZone ? 'ok' : 'warn')} Tor ${torZone} &nbsp; ${dot(i2pZone ? 'ok' : 'warn')} I2P ${i2pZone}`)}
-      ${row(t('Base de datos'), t('{size} (podada)', { size: bytes(x.dbSize) }))}
+      ${row(t('Base de datos'), x.pruned === false ? t('{size} (completa)', { size: bytes(x.dbSize) }) : t('{size} (podada)', { size: bytes(x.dbSize) }))}
       ${x.updateAvailable ? row(t('Actualización'), `<span style="color:var(--warn)">${t('hay una versión nueva')}</span>`) : ''}
     </div>`;
 
