@@ -122,5 +122,41 @@
 @media (prefers-reduced-motion:reduce){.sincro .sb i{animation:none;transition:none}}`;
   document.head.appendChild(css);
 
-  window.SINCRO = { btc, xmr, eth, html };
+  // ---------- Icono de Nym en la cabecera: verde si el nodo sale a internet por un nodo de salida de Nym ----------
+  if (window.I18N) I18N.add({
+    'Conectado por Nym': 'Connected via Nym', 'IP de salida': 'Exit IP', 'Nodo': 'Node', 'Red': 'Network', 'Rendimiento': 'Performance',
+    'Comprobado {t}': 'Checked {t}', 'hace {n} min': '{n} min ago', 'ahora mismo': 'just now',
+    'Ethereum, Knots por internet y Monero si sincroniza por internet salen con esta IP. Tor va por dentro.': 'Ethereum, Knots over the internet and Monero when syncing over the internet go out with this IP. Tor runs inside it.',
+  });
+  const bandera = (cc) => /^[A-Z]{2}$/.test(cc || '') ? String.fromCodePoint(...[...cc].map((c) => 0x1F1E6 + c.charCodeAt(0) - 65)) : '';
+  function nym(el, n) {
+    if (!el) return;
+    if (!n || !n.usa) { el.hidden = true; el.innerHTML = ''; return; }
+    let pais = n.codigo || '';
+    try { if (n.codigo) pais = new Intl.DisplayNames([window.I18N ? I18N.locale : 'es-ES'], { type: 'region' }).of(n.codigo); } catch { /* sin Intl */ }
+    const min = n.comprobado ? Math.round((Date.now() / 1000 - n.comprobado) / 60) : null;
+    const fila = (k, v) => v == null || v === '' ? '' : `<span>${esc(tr(k))}</span><span>${esc(v)}</span>`;
+    el.hidden = false;
+    el.innerHTML = `<span class="nymico-b" tabindex="0" aria-label="${esc(tr('Conectado por Nym'))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 4 6v6c0 4.6 3.4 8.6 8 9.5 4.6-.9 8-4.9 8-9.5V6z"/><path d="M8.5 15.5v-7l7 7v-7"/></svg>Nym</span>
+      <span class="nymico-t" role="tooltip"><b>${esc(tr('Conectado por Nym'))}</b>
+        ${n.nombre ? `<span class="nymico-n">${esc(n.nombre)}</span>` : ''}
+        <span class="nymico-l">${esc(bandera(n.codigo))} ${esc([n.ciudad, pais].filter(Boolean).join(', '))}</span>
+        <span class="nymico-kv">${fila('IP de salida', n.ip)}${fila('Nodo', [n.id, n.host].filter((x) => x != null && x !== '').join(' · '))}${fila('Red', n.red)}${fila('Rendimiento', n.rendimiento != null ? `${n.rendimiento} %` : null)}</span>
+        <span class="nymico-p">${esc(tr('Ethereum, Knots por internet y Monero si sincroniza por internet salen con esta IP. Tor va por dentro.'))}</span>
+        <span class="nymico-p">${esc(tr('Comprobado {t}', { t: min == null ? '—' : min < 1 ? tr('ahora mismo') : tr('hace {n} min', { n: min }) }))}</span></span>`;
+  }
+  css.textContent += `
+.nymico{position:relative;display:inline-flex;align-items:center}
+.nymico-b{display:inline-flex;align-items:center;gap:5px;padding:4px 9px 4px 7px;border-radius:999px;border:1px solid color-mix(in srgb,var(--ok,#3fb950) 60%,transparent);
+  background:color-mix(in srgb,var(--ok,#3fb950) 14%,transparent);color:var(--ok,#3fb950);font-size:12px;font-weight:700;cursor:default;outline:none}
+.nymico-b svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.nymico-b:focus-visible{box-shadow:0 0 0 2px color-mix(in srgb,var(--ok,#3fb950) 50%,transparent)}
+.nymico-t{position:absolute;top:calc(100% + 8px);right:0;z-index:50;width:min(330px,88vw);display:none;flex-direction:column;gap:4px;padding:11px 13px;border-radius:10px;
+  background:var(--panel,#161b22);border:1px solid var(--line,#262d38);box-shadow:0 12px 30px -10px rgb(0 0 0/.6);color:var(--text,#e6e9ee);font-size:12.5px;font-weight:400;text-align:left}
+.nymico:hover .nymico-t,.nymico-b:focus+.nymico-t{display:flex}
+.nymico-t b{color:var(--ok,#3fb950);font-size:12.5px}.nymico-n{font-size:15px;font-weight:650}.nymico-l{color:var(--muted,#8b94a3)}
+.nymico-kv{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin-top:4px}.nymico-kv span:nth-child(odd){color:var(--muted,#8b94a3)}
+.nymico-kv span:nth-child(even){word-break:break-all;font-variant-numeric:tabular-nums}.nymico-p{color:var(--dim,#5d6675);font-size:11.5px;margin-top:2px}`;
+
+  window.SINCRO = { btc, xmr, eth, html, nym };
 })();
