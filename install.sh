@@ -86,7 +86,9 @@ cargar_config() {
   : "${KNOTS_DIR:=/mnt/knots/Bitcoin}" "${KNOTS_ELECTRS_DIR:=/mnt/knots/electrs-db}"
   KNOTS_DATADIR="${KNOTS_DIR%/}"; KNOTS_ELECTRS_DIR="${KNOTS_ELECTRS_DIR%/}"
   [[ "$KNOTS_SYNC" =~ ^(local|tor|internet)$ ]] || fallo "KNOTS_SYNC debe ser tor, internet o local (en nodo.conf pone «$KNOTS_SYNC»)."
-  [[ "$KNOTS_SYNC" != tor ]] || si "$TOR_ON" || fallo "Con Tor desactivado, Knots no puede ir por Tor: pon KNOTS_SYNC=internet."
+  if si "$INSTALL_KNOTS" && [[ "$KNOTS_SYNC" == tor ]] && ! si "$TOR_ON"; then
+    fallo "Con Tor desactivado, Knots no puede ir por Tor. Elige «Por internet» en Admin → Cadenas → Nodos, o en nodo.conf: KNOTS_SYNC=internet"
+  fi
   [[ "$KNOTS_DBCACHE" =~ ^[0-9]{3,5}$ ]] || fallo "KNOTS_DBCACHE tiene que ser un número de MB."
   [[ "$KNOTS_VERSION" =~ ^[0-9]+\.[0-9.]+knots[0-9]+$ ]] || fallo "KNOTS_VERSION no parece una versión de Knots (p. ej. 29.5.1.knots20260508)."
   if si "$INSTALL_KNOTS"; then
