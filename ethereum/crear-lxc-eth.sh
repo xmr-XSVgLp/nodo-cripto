@@ -158,6 +158,8 @@ ok "contenedor en marcha y con red"
 # --- 5. Debian ---------------------------------------------------------------------------------
 paso "Preparar Debian (paquetes, usuario eth, SSH)"
 dentro bash -c 'export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get -y -qq full-upgrade >/dev/null && apt-get install -y -qq ca-certificates curl python3 openssh-server sudo >/dev/null'
+# Si la red no tiene IPv6, que los programas prueben antes IPv4 (Nimbus solo prueba la primera dirección)
+dentro bash -c 'grep -q "^precedence ::ffff:0:0/96" /etc/gai.conf 2>/dev/null || echo "precedence ::ffff:0:0/96  100" >> /etc/gai.conf'
 dentro bash -c 'getent passwd eth >/dev/null || { groupadd -g 1000 eth && useradd -m -u 1000 -g 1000 -s /bin/bash eth; }; usermod -aG systemd-journal eth'
 dentro bash -c 'install -d -o eth -g eth /mnt/eth; chown eth:eth /mnt/eth; [[ -d /mnt/eth-historial ]] && chown eth:eth /mnt/eth-historial || true'
 dentro bash -c 'cat > /etc/ssh/sshd_config.d/nodo-eth.conf <<EOF
@@ -210,8 +212,10 @@ ok "servicios reth y nimbus; el panel ($PANEL_IP) entra solo con su clave y solo
 
 # --- 8. Checkpoint de Nimbus -------------------------------------------------------------------
 paso "Punto de partida de la cadena de consenso (checkpoint)"
-if dentro test -d /mnt/eth/nimbus/db; then ok "Nimbus ya tiene su base de datos"
+if dentro test -f /mnt/eth/nimbus/.checkpoint-ok; then ok "Nimbus ya parte de un checkpoint"
 else
+  # Un intento anterior que falló puede haber dejado la base de datos a medias: se empieza de cero
+  dentro rm -rf /mnt/eth/nimbus/db
   dentro install -d -m 700 -o eth -g eth /mnt/eth/nimbus
   raiz=""
   # Los servidores pueden ir una época (~6 min) por detrás uno del otro: se reintenta hasta ~10 min
@@ -234,7 +238,8 @@ PY
   ok "bloque final $raiz (igual en ${CHECKPOINT1#https://} y ${CHECKPOINT2#https://})"
   dentro runuser -u eth -- /usr/local/bin/nimbus_beacon_node trustedNodeSync --network=mainnet \
     --data-dir=/mnt/eth/nimbus --trusted-node-url="$CHECKPOINT1" --trusted-block-root="$raiz" --backfill=false \
-    || fallo "Nimbus no pudo arrancar desde el checkpoint (mira el mensaje de arriba)."
+    || fallo "Nimbus no pudo arrancar desde el checkpoint (mira el mensaje de arriba). Vuelve a ejecutar el mismo comando."
+  dentro touch /mnt/eth/nimbus/.checkpoint-ok
   ok "Nimbus parte del checkpoint verificado"
 fi
 
