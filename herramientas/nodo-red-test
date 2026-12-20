@@ -80,7 +80,9 @@ def lista_nodos(o):
             l = lista_nodos(x)
             if l is not None: return l
     elif isinstance(o, dict):
-        for v in o.values():
+        vs = list(o.values())
+        if vs and all(isinstance(x, dict) for x in vs) and any('ip_addresses' in x for x in vs): return vs   # {id: nodo, …}
+        for v in vs:
             l = lista_nodos(v)
             if l is not None: return l
     return None
