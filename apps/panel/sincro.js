@@ -74,6 +74,11 @@
     if (r.error) return { estado: 'mal', texto: tr('Reth no contesta'), pct: 0 };
     const s = r.syncing;
     if (s && Array.isArray(s.stages)) s.stages = [...s.stages].sort((a, b) => pos(a && a.name) - pos(b && b.name));
+    // Reth no siempre da el bloque objetivo (highestBlock = 0): cuando la etapa Headers ha terminado, su altura lo es
+    if (s && !s.highest && Array.isArray(s.stages)) {
+      const h = s.stages.find((x) => x && x.name === 'Headers');
+      if (h && h.block > 0) s.highest = h.block;
+    }
     if (!s) {
       if (n && n.elOffline) return { estado: 'espera', texto: tr('Nimbus sin conexión con Reth'), pct: 100 };
       if (n && n.isSyncing && n.syncDistance > 0) return { estado: 'sync', texto: tr('Nimbus: faltan {n} slots', { n: num(n.syncDistance) }), pct: 99 };
