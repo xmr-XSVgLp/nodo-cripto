@@ -673,7 +673,7 @@ I18N.add({
   "Activar…": "Turn on…",
   "activado": "on",
   "desactivado": "off",
-  "bloque {h}": "block {h}",
+  "bloque {h}": "block {h}", "descargando cabeceras: {h} de {t}": "downloading headers: {h} of {t}",
   "sincronizando {p} %": "syncing {p} %",
   "Siempre activado: es la base de electrs, mempool y Bitcoin Knots.": "Always on: electrs, mempool and Bitcoin Knots depend on it.",
   "Mover o copiar su cadena": "Move or copy its chain",
@@ -1306,7 +1306,11 @@ function renderNodes() {
   const N = NODES; if (!N) return;
   const S = lastStatus || {};
   const k = N.knots, x = N.monero;
-  const kLive = S.knots && !S.knots.error ? t('bloque {h}', { h: num(S.knots.blocks) }) + (S.knots.ibd ? ` · ${t('sincronizando {p} %', { p: ((S.knots.progress || 0) * 100).toFixed(1) })}` : '') : '';
+  const kc = S.knots && !S.knots.error ? S.knots : null;
+  const ref = Math.max((S.bitcoin && S.bitcoin.headers) || 0, (kc && kc.headers) || 0);   // altura de la cadena (la de tu Core)
+  const kLive = !kc ? '' : kc.ibd && kc.headers < ref - 6
+    ? t('descargando cabeceras: {h} de {t}', { h: num(kc.headers), t: num(ref) })
+    : t('bloque {h}', { h: num(kc.blocks) }) + (kc.ibd ? ` · ${t('sincronizando {p} %', { p: ((kc.progress || 0) * 100).toFixed(1) })}` : '');
   const xLive = S.monero && !S.monero.error ? t('bloque {h}', { h: num(S.monero.height) }) : '';
   const btns = (id, on) => nodeBusy ? '' : on
     ? `<button data-nopen="${id}">${esc(t('Configurar'))}</button><button class="danger" data-noff="${id}">${esc(t('Desactivar'))}</button>`
