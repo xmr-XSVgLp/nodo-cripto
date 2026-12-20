@@ -11,6 +11,7 @@
     'Cabeceras': 'Headers', 'Bloques': 'Blocks', 'Comprobando cabeceras': 'Checking headers', '{h} de {t}': '{h} of {t}', 'bloque {b} de {h}': 'block {b} of {h}', 'Etapa {s}': 'Stage {s}', 'quedan ~{t}': '~{t} left', 'calculando el tiempo…': 'estimating time…', 'aún sin estimación del tiempo': 'no time estimate yet',
     'Esperando a Nimbus (la capa de consenso)…': 'Waiting for Nimbus (the consensus layer)…', 'descargando las cabeceras (hacia atrás); el porcentaje sale al terminar esta etapa': 'downloading headers (backwards); the percentage shows when this stage ends',
     'cabeceras: bajando hacia atrás, van por el bloque {b} (desde el {t})': 'headers: going backwards, at block {b} (from {t})',
+    'todas las cabeceras descargadas ({t}); guardándolas en disco antes de la etapa Bodies': 'all headers downloaded ({t}); writing them to disk before the Bodies stage',
     'Nimbus: faltan {n} slots': 'Nimbus: {n} slots behind', 'Nimbus sin conexión con Reth': 'Nimbus not connected to Reth',
     'Reth no contesta': 'Reth is not responding', 'sin datos': 'no data', '{d} d {h} h': '{d} d {h} h', '{h} h {m} min': '{h} h {m} min', '{m} min': '{m} min',
   });
@@ -87,6 +88,7 @@
       const cab = r.cabeceras;
       if (cab && cab.tope && cab.hasta != null && (!cur0 || cur0.name === 'Headers')) {
         const p = pc((cab.tope - cab.hasta) / cab.tope * 100);
+        if (cab.hasta <= 1) return { estado: 'sync', fase: tr('Etapa {s}', { s: 'Headers' }), texto: tr('todas las cabeceras descargadas ({t}); guardándolas en disco antes de la etapa Bodies', { t: num(cab.tope) }), pct: 100 };
         return { estado: 'sync', fase: tr('Etapa {s}', { s: 'Headers' }), texto: tr('cabeceras: bajando hacia atrás, van por el bloque {b} (desde el {t})', { b: num(cab.hasta), t: num(cab.tope) }), pct: p, resta: resta(`${clave}:cab`, p) };
       }
       if (n && !n.error && !n.isSyncing && cur0) return { estado: 'sync', fase: tr('Etapa {s}', { s: cur0.name }), texto: tr('descargando las cabeceras (hacia atrás); el porcentaje sale al terminar esta etapa'), pct: 0 };
@@ -103,7 +105,7 @@
 
   function html(s) {
     if (!s) return `<div class="sincro"><div class="sl"><span>${esc(tr('sin datos'))}</span></div></div>`;
-    const der = s.estado === 'ok' ? '' : `${s.pct.toFixed(s.pct < 1 ? 3 : s.pct < 10 ? 2 : 1)} %${s.estado === 'sync' ? ` · ${esc(s.resta ? tr('quedan ~{t}', { t: durTxt(s.resta) }) : tr(s.pct < 2 ? 'aún sin estimación del tiempo' : 'calculando el tiempo…'))}` : ''}`;
+    const der = s.estado === 'ok' ? '' : `${s.pct.toFixed(s.pct < 1 ? 3 : s.pct < 10 ? 2 : 1)} %${s.estado === 'sync' && s.pct < 99.95 ? ` · ${esc(s.resta ? tr('quedan ~{t}', { t: durTxt(s.resta) }) : tr(s.pct < 2 ? 'aún sin estimación del tiempo' : 'calculando el tiempo…'))}` : ''}`;
     return `<div class="sincro ${s.estado}"><div class="sl"><span>${s.fase ? `<b>${esc(s.fase)}</b> · ` : ''}${esc(s.texto)}</span><span class="sr">${der}</span></div>
       <div class="sb"><i style="width:${s.pct.toFixed(2)}%"></i></div></div>`;
   }
