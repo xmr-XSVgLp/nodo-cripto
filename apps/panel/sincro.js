@@ -9,7 +9,7 @@
   if (window.I18N) I18N.add({
     'Sincronizado': 'Synced', 'Buscando conexiones…': 'Looking for peers…', 'Buscando nodos…': 'Looking for nodes…',
     'Cabeceras': 'Headers', 'Bloques': 'Blocks', 'Comprobando cabeceras': 'Checking headers', '{h} de {t}': '{h} of {t}', 'bloque {b} de {h}': 'block {b} of {h}', 'Etapa {s}': 'Stage {s}', 'quedan ~{t}': '~{t} left', 'calculando el tiempo…': 'estimating time…', 'aún sin estimación del tiempo': 'no time estimate yet',
-    'Esperando a Nimbus (la capa de consenso)…': 'Waiting for Nimbus (the consensus layer)…',
+    'Esperando a Nimbus (la capa de consenso)…': 'Waiting for Nimbus (the consensus layer)…', 'descargando las cabeceras (hacia atrás); el porcentaje sale al terminar esta etapa': 'downloading headers (backwards); the percentage shows when this stage ends',
     'Nimbus: faltan {n} slots': 'Nimbus: {n} slots behind', 'Nimbus sin conexión con Reth': 'Nimbus not connected to Reth',
     'Reth no contesta': 'Reth is not responding', 'sin datos': 'no data', '{d} d {h} h': '{d} d {h} h', '{h} h {m} min': '{h} h {m} min', '{m} min': '{m} min',
   });
@@ -71,7 +71,13 @@
       if (n && n.isSyncing && n.syncDistance > 0) return { estado: 'sync', texto: tr('Nimbus: faltan {n} slots', { n: num(n.syncDistance) }), pct: 99 };
       return { estado: 'ok', texto: tr('Sincronizado'), pct: 100 };
     }
-    if (!s.highest) return { estado: 'espera', texto: tr('Esperando a Nimbus (la capa de consenso)…'), pct: 0 };
+    if (!s.highest) {
+      // Sin objetivo todavía: o Nimbus aún no está al día, o Reth está bajando las cabeceras (lo hace hacia
+      // atrás, desde el último bloque, y hasta terminar esa etapa no dice su objetivo ni su avance)
+      const cur0 = (s.stages || []).find((x) => x && x.name && !x.block);
+      if (n && !n.error && !n.isSyncing && cur0) return { estado: 'sync', fase: tr('Etapa {s}', { s: cur0.name }), texto: tr('descargando las cabeceras (hacia atrás); el porcentaje sale al terminar esta etapa'), pct: 0 };
+      return { estado: 'espera', texto: tr('Esperando a Nimbus (la capa de consenso)…'), pct: 0 };
+    }
     // Reth sincroniza por etapas (cabeceras, cuerpos, ejecución…): el avance es la media de todas
     const st = (s.stages || []).filter((x) => x && x.name);
     const p = pc(st.length ? st.reduce((a, x) => a + Math.min(1, (x.block || 0) / s.highest), 0) / st.length * 100 : (s.current || 0) / s.highest * 100);
