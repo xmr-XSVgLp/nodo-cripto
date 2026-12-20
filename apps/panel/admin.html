@@ -684,7 +684,7 @@ I18N.add({
   "desactivado": "off",
   "bloque {h}": "block {h}", "descargando cabeceras: {h} de {t}": "downloading headers: {h} of {t}",
   "sincronizando {p} %": "syncing {p} %",
-  "Siempre activado: es la base de electrs, mempool y Bitcoin Knots.": "Always on: electrs, mempool and Bitcoin Knots depend on it.",
+  "Siempre activado: electrs y el explorador mempool funcionan sobre él.": "Always on: electrs and the mempool explorer run on it.",
   "Mover o copiar su cadena": "Move or copy its chain",
   "sincroniza desde tu Bitcoin Core": "syncs from your Bitcoin Core",
   "sincroniza por Tor": "syncs over Tor",
@@ -1339,7 +1339,7 @@ function renderNodes() {
   const ethTxt = { sin: 'sin instalar', preparado: 'preparado', instalando: 'instalándose…', error: 'instalación con error', instalado: 'instalado' }[E.fase || 'sin'];
   $('nodeList').innerHTML = `
     <div class="node"><div class="head">${nodeLogo('btc.svg')}<div class="nm"><b>Bitcoin Core</b> <span class="tag ok">${esc(t('activado'))}</span>
-      <span class="st">${esc(t('Siempre activado: es la base de electrs, mempool y Bitcoin Knots.'))} · <code>${esc(N.bitcoin.dir)}</code> · <a href="#cadenas/carpetas">${esc(t('Mover o copiar su cadena'))}</a></span></div>
+      <span class="st">${esc(t('Siempre activado: electrs y el explorador mempool funcionan sobre él.'))} · <code>${esc(N.bitcoin.dir)}</code> · <a href="#cadenas/carpetas">${esc(t('Mover o copiar su cadena'))}</a></span></div>
       <div class="acts">${nodeBusy ? '' : `${svc('bitcoind', 'Bitcoin Core')}${gear('data-ngo="#ajustes"', 'Bitcoin Core')}`}</div></div>${bar(true, SINCRO.btc('btc', S.bitcoin, S.bitcoin && S.bitcoin.headers))}</div>
 
     <div class="node ${k.enabled ? '' : 'off'}" id="nodeKnots"><div class="head">${nodeLogo('knots.svg')}<div class="nm"><b>Bitcoin Knots</b> ${tag(k.enabled)}
