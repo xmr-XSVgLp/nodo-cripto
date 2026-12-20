@@ -71,23 +71,38 @@ else:
     r['dns'] = {'error': err('dns.err')}
 # Nym: ¿la IP directa es la de algún nodo de salida?
 nj = leer('nym.json')
-if isinstance(nj, dict) and isinstance(nj.get('nodes'), list):
+def lista_nodos(o):
+    # La lista de nodos puede venir directa o dentro de otro objeto (p. ej. {"nodes": {"data": [...]}}):
+    # se busca la primera lista de objetos con «ip_addresses»
+    if isinstance(o, list):
+        if o and all(isinstance(x, dict) for x in o) and any('ip_addresses' in x for x in o): return o
+        for x in o:
+            l = lista_nodos(x)
+            if l is not None: return l
+    elif isinstance(o, dict):
+        for v in o.values():
+            l = lista_nodos(v)
+            if l is not None: return l
+    return None
+nodos = lista_nodos(nj)
+if nodos is not None:
     ip = (r['directa'] or {}).get('ip')
-    nodo = next((n for n in nj['nodes'] if ip and ip in (n.get('ip_addresses') or [])), None)
-    r['nym'] = {'usa': bool(nodo), 'salidas': len(nj['nodes'])}
+    nodo = next((n for n in nodos if ip and ip in (n.get('ip_addresses') or [])), None)
+    r['nym'] = {'usa': bool(nodo), 'salidas': len(nodos)}
     if nodo:
         roles = nodo.get('supported_roles') or {}
         perf = nodo.get('performance')
         try: perf = round(float(perf) * 100, 1)
         except (TypeError, ValueError): perf = None
         r['nym']['nodo'] = {
-            'id': nodo.get('node_id'), 'identidad': nodo.get('ed25519_identity_pubkey'), 'ips': nodo.get('ip_addresses'),
+            'id': nodo.get('node_id'), 'identidad': nodo.get('ed25519_identity_pubkey') or nodo.get('identity_key'), 'ips': nodo.get('ip_addresses'),
             'host': (nodo.get('entry') or {}).get('hostname'), 'rendimiento': perf,
             'rol': nodo.get('role') if isinstance(nodo.get('role'), str) else json.dumps(nodo.get('role')),
             'roles': [k for k, v in roles.items() if v is True],
         }
 else:
-    r['nym'] = {'error': err('nym.err') if os.path.exists(os.path.join(t, 'nym.err')) else 'respuesta no válida de la API de Nym'}
+    e = err('nym.err')
+    r['nym'] = {'error': ('la API de Nym ha respondido, pero sin una lista de nodos reconocible' if nj is not None else e)}
 ns = []
 try:
     with open('/etc/resolv.conf') as f:
