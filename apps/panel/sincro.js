@@ -100,7 +100,8 @@
       return { estado: 'espera', texto: tr('Esperando a Nimbus (la capa de consenso)…'), pct: 0 };
     }
     // Reth sincroniza por etapas (cabeceras, cuerpos, ejecución…): el avance es la media de todas
-    const st = (s.stages || []).filter((x) => x && x.name);
+    // La etapa Era (importar archivos ERA) no se usa aquí: ni cuenta para el avance ni es «la etapa actual»
+    const st = (s.stages || []).filter((x) => x && x.name && x.name !== 'Era');
     const p = pc(st.length ? st.reduce((a, x) => a + Math.min(1, (x.block || 0) / s.highest), 0) / st.length * 100 : (s.current || 0) / s.highest * 100);
     const cur = st.find((x) => (x.block || 0) < s.highest);
     return { estado: 'sync', fase: cur ? tr('Etapa {s}', { s: cur.name }) : tr('Bloques'),
