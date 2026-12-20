@@ -55,6 +55,9 @@ const knotsRpc = async (method, ...params) => JSON.parse(await run(KNOTS_CLI, [`
 const KNOTS_ON = SERVICES.some(([u]) => u === 'bitcoind-knots');
 // Monero e I2P se pueden desactivar desde Admin: entonces no se consultan
 const MONERO_ON = SERVICES.some(([u]) => u === 'monerod');
+const BTC_ON = SERVICES.some(([u]) => u === 'bitcoind');
+const ELECTRS_ON = SERVICES.some(([u]) => u === 'electrs');
+const MEMPOOL_ON = SERVICES.some(([u]) => u === 'mempool-backend');
 const I2P_ON = SERVICES.some(([u]) => u === 'i2pd-nodo');
 
 const RPC_AGENT = new http.Agent({ keepAlive: true, maxSockets: 1 });
@@ -333,7 +336,7 @@ function system() {
     disks: { system: disk('/'), data: dataDisks(disk) },
     nodeName: NODE_NAME, allowIps: ALLOW_IPS, xmrExplorerPort: SERVICES.some(([u]) => u === 'xmr-explorer') ? XMR_EXPLORER_PORT : null,
     temp,
-    explorers: { btc: SERVICES.some(([u]) => u === 'mempool-frontend'), knots: SERVICES.some(([u]) => u === 'mempool-knots-backend'), xmr: SERVICES.some(([u]) => u === 'xmr-explorer') },
+    explorers: { btc: SERVICES.some(([u]) => u === 'mempool-backend'), knots: SERVICES.some(([u]) => u === 'mempool-knots-backend'), xmr: SERVICES.some(([u]) => u === 'xmr-explorer') },
     lanIp: process.env.LAN_IP || (() => { for (const l of Object.values(os.networkInterfaces())) for (const a of l || []) if (a.family === 'IPv4' && !a.internal) return a.address; return null; })(),
   };
 }
@@ -550,7 +553,7 @@ async function refresh() {
   if (busy) return;
   busy = true;
   try {
-    const [svc, b, e, m, x, i, k] = await Promise.all([safe(services), safe(bitcoin), safe(electrs), safe(mempoolApi), MONERO_ON ? safe(monero) : null, I2P_ON ? safe(i2p) : null, KNOTS_ON ? safe(knots) : null]);
+    const [svc, b, e, m, x, i, k] = await Promise.all([safe(services), BTC_ON ? safe(bitcoin) : null, ELECTRS_ON ? safe(electrs) : null, MEMPOOL_ON ? safe(mempoolApi) : null, MONERO_ON ? safe(monero) : null, I2P_ON ? safe(i2p) : null, KNOTS_ON ? safe(knots) : null]);
     snapshot = { updatedAt: Date.now(), services: svc, bitcoin: b, electrs: e, mempool: m, monero: x, i2p: i, knots: k, tor: tor(), system: system(), cert: certInfo() };
   } finally { busy = false; }
 }

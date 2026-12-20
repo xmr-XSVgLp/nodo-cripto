@@ -257,10 +257,12 @@ function render(d) {
     return `<div class="svc">${dot(cls)}<div style="min-width:0"><div class="n">${esc(s.name)}</div><div class="s">${s.active === 'active' ? t('activo · {d}', { d: dur(s.uptimeSec) }) : esc(s.active)}${s.restarts ? ` · ${t('{n} reinicios', { n: s.restarts })}` : ''}</div></div></div>`;
   }).join('') || err(d.services);
 
-  // Bitcoin
+  // Bitcoin (null si Bitcoin Core está desactivado en Admin → Cadenas → Nodos)
+  $('c-btc').hidden = d.bitcoin === null;
+  $('c-svc').hidden = d.electrs === null && d.mempool === null;
   const b = d.bitcoin || {};
   const btcSynced = !b.error && !b.ibd && b.blocks === b.headers;
-  if (b.error || !btcSynced) problems.push('Bitcoin');
+  if (d.bitcoin !== null && (b.error || !btcSynced)) problems.push('Bitcoin');
   $('c-btc').innerHTML = `
     <h2><span class="logo img" style="background:var(--btc)"><img src="btc.svg" alt="₿"></span>Bitcoin Core <span class="tag">${esc((b.version || '').replace(/\//g, ''))}</span></h2>
     ${err(b)}
@@ -367,7 +369,7 @@ function render(d) {
   // Servicios Bitcoin (electrs + mempool)
   const e = d.electrs || {}, m = d.mempool || {};
   const eOk = !e.error && e.height === b.blocks, mOk = !m.error && m.height === b.blocks;
-  if (!eOk) problems.push('electrs'); if (!mOk) problems.push('mempool');
+  if (d.electrs !== null && !eOk) problems.push('electrs'); if (d.mempool !== null && !mOk) problems.push('mempool');
   const f = m.fees || {};
   $('c-svc').innerHTML = `
     <h2><span class="logo" style="background:var(--info)">⚡</span>${t('electrs y mempool')}</h2>

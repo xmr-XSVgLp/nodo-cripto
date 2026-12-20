@@ -393,7 +393,7 @@ async function mountList() {
 // Se cambia nodo.conf y se aplica con install.sh, que al desactivar para y quita sus servicios (las cadenas se quedan).
 const NODE_KEYS = ['INSTALL_BITCOIN', 'INSTALL_ELECTRS', 'INSTALL_MEMPOOL', 'INSTALL_KNOTS', 'KNOTS_DIR', 'KNOTS_ELECTRS_DIR', 'KNOTS_DBCACHE',
   'KNOTS_SYNC', 'KNOTS_VERSION', 'KNOTS_EXPLORADOR', 'TOR_ACTIVO', 'INSTALL_MONERO', 'MONERO_PRUNE', 'INSTALL_XMR_EXPLORER', 'INSTALL_MONERO_RPC_PROXY', 'INSTALL_I2P', 'BITCOIN_BLOCKSDIR'];
-const NODE_STEPS = { knots: ['knots', 'electrs', 'mempool', 'panel'], monero: ['tor', 'i2p', 'monero', 'rpcproxy', 'explorador', 'mempool', 'panel'] };
+const NODE_STEPS = { bitcoin: ['tor', 'bitcoin', 'knots', 'electrs', 'mempool', 'panel'], knots: ['knots', 'electrs', 'mempool', 'panel'], monero: ['tor', 'i2p', 'monero', 'rpcproxy', 'explorador', 'mempool', 'panel'] };
 const NEED_GB = { knots: 950, moneroPruned: 140, moneroFull: 300 };
 const noSlash = (v) => String(v || '').replace(/\/+$/, '');
 const overlaps = (a, b) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
@@ -421,7 +421,7 @@ async function nodesState() {
   const web = c.INSTALL_MEMPOOL !== '0' && c.INSTALL_ELECTRS !== '0';
   const kweb = web && c.KNOTS_EXPLORADOR === '1';   // electrs y mempool de Knots (no entienden la cadena BLAKE2b)
   return {
-    bitcoin: { dir: chainDir('bitcoin'), electrs: c.INSTALL_ELECTRS !== '0', mempool: web },
+    bitcoin: { enabled: c.INSTALL_BITCOIN !== '0', dir: chainDir('bitcoin'), electrs: c.INSTALL_ELECTRS !== '0', mempool: web, has: hasChain('bitcoin', chainDir('bitcoin')) },
     knots: { enabled: c.INSTALL_KNOTS === '1', dir: kd, electrsDir: ke, base: path.dirname(kd), dbcache: c.KNOTS_DBCACHE || '2048',
       sync: c.KNOTS_SYNC || 'tor', version: c.KNOTS_VERSION || '', web: kweb, has: hasChain('bitcoin', kd), fs: await dfInfo(kd),
       dbReady: kweb ? await dbExists('mempool_knots') : true, helperDb: await helperDb(), tor: c.TOR_ACTIVO !== '0' },
@@ -437,9 +437,20 @@ async function nodesState() {
 async function nodeChanges(b) {
   const st = await nodesState();
   const { nodo, accion } = b;
-  if (!['knots', 'monero'].includes(nodo)) return { error: 'Nodo no válido.' };
+  if (!['bitcoin', 'knots', 'monero'].includes(nodo)) return { error: 'Nodo no válido.' };
   const n = st[nodo];
   if (!['activar', 'guardar', 'desactivar'].includes(accion)) return { error: 'Acción no válida.' };
+  // Bitcoin Core: solo activar o desactivar (su carpeta se cambia en «Carpetas»)
+  if (nodo === 'bitcoin') {
+    if (accion === 'guardar') return { error: 'Acción no válida.' };
+    if (accion === 'desactivar') {
+      if (!n.enabled) return { error: 'Ya está desactivado.' };
+      if (st.knots.enabled && st.knots.sync === 'local') return { error: 'Knots está sincronizando desde tu Bitcoin Core: cámbialo antes a «por internet» o «por Tor».' };
+      return { changes: { INSTALL_BITCOIN: '0' }, aviso: `Se paran y se quitan Bitcoin Core, su electrs y el explorador /btc/. La cadena se queda en ${n.dir}: si lo vuelves a activar, sigue desde ahí.` };
+    }
+    if (n.enabled) return { error: 'Ya está activado.' };
+    return { changes: { INSTALL_BITCOIN: '1' }, aviso: n.has ? `Sigue desde la cadena que hay en ${n.dir}.` : `En ${n.dir} no hay cadena: se descargará desde cero (unos 800 GB).` };
+  }
   if (accion === 'desactivar') {
     if (!n.enabled) return { error: 'Ya está desactivado.' };
     return { changes: { [nodo === 'knots' ? 'INSTALL_KNOTS' : 'INSTALL_MONERO']: '0' },
@@ -455,7 +466,7 @@ async function nodeChanges(b) {
     const base = noSlash(String(b.carpeta || '').trim());
     if (!RUTA(base)) return { error: 'Pon una ruta absoluta sin espacios (p. ej. /mnt/disco2/knots).' };
     const kd = `${base}/Bitcoin`, ke = `${base}/electrs-db`;
-    const otras = [chainDir('bitcoin'), chainDir('electrs'), ...(st.monero.enabled ? [st.monero.dir] : []), blocks].filter(Boolean);
+    const otras = [...(st.bitcoin.enabled ? [chainDir('bitcoin'), chainDir('electrs')] : []), ...(st.monero.enabled ? [st.monero.dir] : []), blocks].filter(Boolean);
     for (const o of otras) if (overlaps(kd, o) || overlaps(ke, o) || overlaps(base, o)) return { error: `Se solapa con ${o}: Knots necesita su propia carpeta.` };
     if (!['internet', 'tor'].includes(b.sync)) return { error: 'Elige por dónde sincroniza.' };
     if (b.sync === 'tor' && !n.tor) return { error: 'Tor está desactivado (Admin → Red): elige «por internet» o activa Tor.' };

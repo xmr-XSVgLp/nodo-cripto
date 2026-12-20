@@ -92,7 +92,7 @@ cargar_config() {
   [[ "$KNOTS_DBCACHE" =~ ^[0-9]{3,5}$ ]] || fallo "KNOTS_DBCACHE tiene que ser un número de MB."
   [[ "$KNOTS_VERSION" =~ ^[0-9]+\.[0-9.]+knots[0-9]+$ ]] || fallo "KNOTS_VERSION no parece una versión de Knots (p. ej. 29.5.1.knots20260508)."
   if si "$INSTALL_KNOTS"; then
-    si "$INSTALL_BITCOIN" || fallo "Bitcoin Knots va junto a Bitcoin Core (INSTALL_BITCOIN=1)."
+    [[ "$KNOTS_SYNC" != local ]] || si "$INSTALL_BITCOIN" || fallo "Con KNOTS_SYNC=local, Knots sincroniza desde tu Bitcoin Core: actívalo (INSTALL_BITCOIN=1) o usa KNOTS_SYNC=internet o tor."
     for a in "$KNOTS_DATADIR" "$KNOTS_ELECTRS_DIR"; do
       [[ "$a" == /* ]] || fallo "Las carpetas de Knots tienen que ser rutas absolutas («$a» no lo es)."
       for b in "$BTC_DATADIR" "$ELECTRS_DIR" "$MONERO_DIR" ${BITCOIN_BLOCKSDIR:+"$BITCOIN_BLOCKSDIR"}; do
@@ -116,7 +116,9 @@ cargar_config() {
     fallo "PANEL_PORT=$PANEL_PORT lo usa otro servicio del nodo: elige otro (p. ej. 8090)." ;; esac
   [[ "$PANEL_PORT" != "$XMR_EXPLORER_PORT" ]] || fallo "PANEL_PORT no puede ser el puerto del explorador de Monero."
   XMR_WEB=0; if si "$INSTALL_XMR_EXPLORER" && si "$INSTALL_MONERO"; then XMR_WEB=1; fi
-  export PANEL_PORT XMR_WEB
+  # Explorador de Bitcoin (/btc/): Core + electrs + mempool. Sin Core, la web del puerto 80 sigue para Monero
+  BTC_WEB=0; if si "$INSTALL_BITCOIN" && si "$INSTALL_ELECTRS" && si "$INSTALL_MEMPOOL"; then BTC_WEB=1; fi
+  export PANEL_PORT XMR_WEB BTC_WEB
 
   # Copias de seguridad
   : "${BACKUP_DESTINO:=}" "${BACKUP_FRECUENCIA:=diaria}" "${BACKUP_HORA:=03:30}" "${BACKUP_CIFRAR:=1}"
@@ -480,7 +482,7 @@ instalar_bitcoin_core() {
 }
 
 paso_bitcoin() {
-  si "$INSTALL_BITCOIN" || { info "Bitcoin desactivado en nodo.conf"; return 0; }
+  si "$INSTALL_BITCOIN" || { info "Bitcoin Core desactivado en nodo.conf (INSTALL_BITCOIN=0)"; quitar bitcoind.service; return 0; }
   titulo "Bitcoin Core $BITCOIN_VERSION"
   instalar_bitcoin_core
   mkdir -p "$BTC_DATADIR"
@@ -631,7 +633,7 @@ clonar() { # repo carpeta etiqueta [--recursive]
 }
 
 paso_electrs() {
-  si "$INSTALL_ELECTRS" && si "$INSTALL_BITCOIN" || { info "electrs desactivado en nodo.conf"; return 0; }
+  si "$INSTALL_ELECTRS" && si "$INSTALL_BITCOIN" || { info "electrs desactivado (o Bitcoin Core desactivado)"; quitar electrs-ssl.service electrs.service; return 0; }
   titulo "electrs $ELECTRS_VERSION (servidor Electrum)"
   local d="$HOME/electrs"
   clonar https://github.com/romanz/electrs.git "$d" "$ELECTRS_VERSION"
@@ -736,9 +738,14 @@ SQL
   for w in serve-frontend.js inicio.html; do
     if ! cmp -s "$REPO/apps/mempool/$w" "$d/$w"; then install -m 644 "$REPO/apps/mempool/$w" "$d/$w"; f=1; fi
   done
-  servicio mempool-backend && c=1 || true
   servicio mempool-frontend && f=1 || true
-  arrancar mempool-backend "$c"
+  if si "$BTC_WEB"; then
+    servicio mempool-backend && c=1 || true
+    arrancar mempool-backend "$c"
+  else
+    info "Bitcoin Core desactivado: sin explorador de Bitcoin (/btc/); la web sigue para lo demás"
+    quitar mempool-backend.service
+  fi
   arrancar mempool-frontend "$f"
   # mempool de Bitcoin Knots: el mismo programa con otro archivo de configuración, otra base de datos y la web en /knots/
   if si "$KNOTS_WEB"; then

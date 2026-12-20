@@ -668,6 +668,9 @@
 <script>
 I18N.add({
   // Nodos
+  "electrs y el explorador /btc/ funcionan sobre él.": "electrs and the /btc/ explorer run on it.", "Activar": "Turn on",
+  "¿Desactivar Bitcoin Core? También se paran su electrs (Electrum, Sparrow, Trezor…) y el explorador /btc/. La cadena se queda en su carpeta, por si lo vuelves a activar.": "Turn off Bitcoin Core? Its electrs (Electrum, Sparrow, Trezor…) and the /btc/ explorer stop too. The chain stays in its folder in case you turn it on again.",
+  "Knots está sincronizando desde tu Bitcoin Core: cámbialo antes a «por internet» o «por Tor».": "Knots is syncing from your Bitcoin Core: switch it to \"over the internet\" or \"over Tor\" first.",
   "sin datos": "no data",
   "Conexión a la red": "Network connection", "Por internet": "Over the internet", "Por Tor": "Over Tor", "por internet": "over the internet", "por Tor": "over Tor", "cadena BLAKE2b": "BLAKE2b chain",
   "Esta versión de Knots sigue la cadena BLAKE2b (BIP110), que se separó de Bitcoin en el bloque 961.631: no puede sincronizar desde tu Bitcoin Core, solo desde otros nodos de esa cadena. Por internet es más rápido, pero esos nodos ven tu IP; por Tor no la ven.": "This Knots version follows the BLAKE2b chain (BIP110), which split from Bitcoin at block 961,631: it cannot sync from your Bitcoin Core, only from other nodes on that chain. Over the internet is faster, but those nodes see your IP; over Tor they don't.",
@@ -1338,9 +1341,11 @@ function renderNodes() {
   const E = ETH || {};
   const ethTxt = { sin: 'sin instalar', preparado: 'preparado', instalando: 'instalándose…', error: 'instalación con error', instalado: 'instalado' }[E.fase || 'sin'];
   $('nodeList').innerHTML = `
-    <div class="node"><div class="head">${nodeLogo('btc.svg')}<div class="nm"><b>Bitcoin Core</b> <span class="tag ok">${esc(t('activado'))}</span>
-      <span class="st">${esc(t('Siempre activado: electrs y el explorador mempool funcionan sobre él.'))} · <code>${esc(N.bitcoin.dir)}</code> · <a href="#cadenas/carpetas">${esc(t('Mover o copiar su cadena'))}</a></span></div>
-      <div class="acts">${nodeBusy ? '' : `${svc('bitcoind', 'Bitcoin Core')}${gear('data-ngo="#ajustes"', 'Bitcoin Core')}`}</div></div>${bar(true, SINCRO.btc('btc', S.bitcoin, S.bitcoin && S.bitcoin.headers))}</div>
+    <div class="node ${N.bitcoin.enabled ? '' : 'off'}"><div class="head">${nodeLogo('btc.svg')}<div class="nm"><b>Bitcoin Core</b> ${tag(N.bitcoin.enabled)}
+      <span class="st">${esc(t('electrs y el explorador /btc/ funcionan sobre él.'))} · <code>${esc(N.bitcoin.dir)}</code>${N.bitcoin.enabled ? ` · <a href="#cadenas/carpetas">${esc(t('Mover o copiar su cadena'))}</a>` : ''}</span></div>
+      <div class="acts">${nodeBusy ? '' : N.bitcoin.enabled
+        ? `${svc('bitcoind', 'Bitcoin Core')}${gear('data-ngo="#ajustes"', 'Bitcoin Core')}<button class="danger" data-noff="bitcoin">${esc(t('Desactivar'))}</button>`
+        : `<button class="primary" data-non="bitcoin">${esc(t('Activar'))}</button>`}</div></div>${bar(N.bitcoin.enabled, SINCRO.btc('btc', S.bitcoin, S.bitcoin && S.bitcoin.headers))}</div>
 
     <div class="node ${k.enabled ? '' : 'off'}" id="nodeKnots"><div class="head">${nodeLogo('knots.svg')}<div class="nm"><b>Bitcoin Knots</b> ${tag(k.enabled)}
       <span class="st">${k.enabled ? `<code>${esc(k.base)}</code> · ${esc(t('cadena BLAKE2b'))} · ${esc(t(k.sync === 'local' ? 'sincroniza desde tu Bitcoin Core' : k.sync === 'internet' ? 'por internet' : 'por Tor'))}`
@@ -1432,9 +1437,14 @@ $('nodeList').addEventListener('click', async (e) => {
   const open = e.target.closest('button[data-nopen]'), off = e.target.closest('button[data-noff]');
   if (open) { nodeOpen = nodeOpen === open.dataset.nopen ? null : open.dataset.nopen; $('nodeMsg').textContent = ''; renderNodes(); if (nodeOpen) $('nfDir').focus(); return; }
   if (e.target.closest('#nfCancel')) { nodeOpen = null; renderNodes(); return; }
+  const on = e.target.closest('button[data-non]');
+  if (on) return nodeSend({ nodo: on.dataset.non, accion: 'activar' });
   if (off) {
-    const name = off.dataset.noff === 'knots' ? 'Bitcoin Knots' : 'Monero';
-    if (!confirm(t('¿Desactivar {n}? Se paran y se quitan sus servicios (y su explorador). La cadena se queda en su carpeta, por si lo vuelves a activar.', { n: name }))) return;
+    const name = { bitcoin: 'Bitcoin Core', knots: 'Bitcoin Knots', monero: 'Monero' }[off.dataset.noff];
+    const q = off.dataset.noff === 'bitcoin'
+      ? '¿Desactivar Bitcoin Core? También se paran su electrs (Electrum, Sparrow, Trezor…) y el explorador /btc/. La cadena se queda en su carpeta, por si lo vuelves a activar.'
+      : '¿Desactivar {n}? Se paran y se quitan sus servicios (y su explorador). La cadena se queda en su carpeta, por si lo vuelves a activar.';
+    if (!confirm(t(q, { n: name }))) return;
     return nodeSend({ nodo: off.dataset.noff, accion: 'desactivar' });
   }
   if (e.target.closest('#nfGo')) {

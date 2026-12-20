@@ -153,6 +153,8 @@ function monero(req, res) {
 const KNOTS_PREFIX = '/knots';
 const KNOTS_BACKEND_PORT = 8998;
 const KNOTS_ON = process.env.KNOTS === '1';
+// Explorador de Bitcoin: no, si Bitcoin Core está desactivado (BTC=0)
+const BTC_ON = process.env.BTC !== '0';
 const KNOTS_SHIM = `<script>(function(){var P='${KNOTS_PREFIX}';
 function fix(u){try{var a=new URL(u,location.href);if(a.host===location.host&&/^\\/(api(\\/|$)|ws(\\?|$))/.test(a.pathname)){a.pathname=P+a.pathname;return a.href}}catch(e){}return u}
 var o=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){arguments[1]=fix(u);return o.apply(this,arguments)};
@@ -201,10 +203,11 @@ function inicio(req, res) {
     const html = fs.readFileSync(INICIO, 'utf8')
       .replace('__PANEL__', local && ip ? `http://${host}:${PANEL_PORT}/` : '')
       .replace('__XMR__', process.env.XMR_EXPLORER === '0' ? '0' : '1')
-      .replace('__KNOTS__', KNOTS_ON ? '1' : '0');
+      .replace('__KNOTS__', KNOTS_ON ? '1' : '0')
+      .replace('__BTC__', BTC_ON ? '1' : '0');
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
     res.end(html);
-  } catch { res.writeHead(302, { Location: '/btc/' }); res.end(); }
+  } catch { res.writeHead(302, { Location: BTC_ON ? '/btc/' : '/xmr/' }); res.end(); }
 }
 
 function api(req, res) {
@@ -229,6 +232,11 @@ function handler(req, res) {
     if (u === KNOTS_PREFIX) { res.writeHead(301, { Location: `${KNOTS_PREFIX}/` }); return res.end(); }
     if (knotsApi(req, res)) return;
     return serveStatic(req, res, KNOTS_PREFIX);
+  }
+  if (!BTC_ON) {
+    // Sin Bitcoin Core: lo que sería del explorador de Bitcoin vuelve a la página de inicio
+    if (u === '/btc' || u.startsWith('/btc/') || u.startsWith('/api/')) { res.writeHead(302, { Location: '/' }); return res.end(); }
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('No encontrado');
   }
   if (u === '/btc') { res.writeHead(301, { Location: '/btc/' }); return res.end(); }
   if (u.startsWith('/btc/')) return serveStatic(req, res, '/btc');
