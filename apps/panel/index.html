@@ -130,7 +130,7 @@
 <script>
 I18N.add({
   // Ethereum
-  "Disco {p}": "Disk {p}", "Servicios": "Services",
+  "Disco {p}": "Disk {p}", "Servicios": "Services", "desactivado": "disabled",
   "Etapa": "Stage",
   "Reth no contesta": "Reth is not responding",
   "Sincronizando": "Syncing",
@@ -338,10 +338,11 @@ function render(d) {
       </div>`;
   }
 
-  // Monero
+  // Monero (null si está desactivado en Admin → Cadenas → Nodos)
+  $('c-xmr').hidden = d.monero === null;
   const x = d.monero || {};
   const xmrOk = !x.error && x.synchronized && (!x.target || x.height >= x.target);
-  if (x.error || !xmrOk) problems.push('Monero');
+  if (d.monero !== null && (x.error || !xmrOk)) problems.push('Monero');
   const torZone = Object.entries(x.byZone || {}).filter(([k]) => k.startsWith('Tor')).reduce((a, [, v]) => a + v, 0);
   const i2pZone = Object.entries(x.byZone || {}).filter(([k]) => k.startsWith('I2P')).reduce((a, [, v]) => a + v, 0);
   $('c-xmr').innerHTML = `
@@ -394,9 +395,9 @@ function render(d) {
   $('c-priv').innerHTML = `
     <h2><span class="logo" style="background:#7d4698">◎</span>${t('Tor e I2P')}</h2>
     <div class="rows">
-      ${row('I2P', i.error ? `${dot('bad')} ${esc(i.error)}` : `${dot(i2pState)} ${esc(i2pText)}`)}
-      ${i.error ? '' : row(t('Túneles I2P'), t('{c} cliente · {tr} tránsito · éxito {s}', { c: esc(i.clientTunnels ?? '—'), tr: esc(i.transitTunnels ?? '—'), s: esc(i.tunnelSuccess ?? '—') }))}
-      ${i.error ? '' : row(t('Routers conocidos'), num(i.routers))}
+      ${d.i2p === null ? row('I2P', `${dot('')} ${t('desactivado')}`) : row('I2P', i.error ? `${dot('bad')} ${esc(i.error)}` : `${dot(i2pState)} ${esc(i2pText)}`)}
+      ${i.error || d.i2p === null ? '' : row(t('Túneles I2P'), t('{c} cliente · {tr} tránsito · éxito {s}', { c: esc(i.clientTunnels ?? '—'), tr: esc(i.transitTunnels ?? '—'), s: esc(i.tunnelSuccess ?? '—') }))}
+      ${i.error || d.i2p === null ? '' : row(t('Routers conocidos'), num(i.routers))}
     </div>
     <hr>
     <div class="l" style="color:var(--muted);font-size:12px">${t('Direcciones onion')}</div>

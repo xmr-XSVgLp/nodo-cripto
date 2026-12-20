@@ -368,7 +368,12 @@ async function chainsState() {
     const exists = fs.existsSync(dir);
     chains.push({ id: c, dir, exists, has: exists && hasChain(c, dir), bytes: exists ? await dirSize(dir) : null, fs: await dfInfo(dir) });
   }
-  // Discos montados donde podría ir una cadena (para sugerir destinos)
+  const blocks = readConf(['BITCOIN_BLOCKSDIR']).BITCOIN_BLOCKSDIR || '';
+  return { chains, mounts: await mountList(), blocksDir: blocks };
+}
+
+// Discos montados donde podría ir una cadena (para sugerir destinos)
+async function mountList() {
   const seen = new Set(); const mounts = [];
   let txt = ''; try { txt = fs.readFileSync('/proc/self/mounts', 'utf8'); } catch { /* nada */ }
   for (const line of txt.split('\n')) {
@@ -381,8 +386,102 @@ async function chainsState() {
     let writable = false; try { fs.accessSync(t, fs.constants.W_OK); writable = true; } catch { /* no */ }
     if (info) mounts.push({ path: t, type, total: info.total, free: info.free, writable, system: t === '/' });
   }
-  const blocks = readConf(['BITCOIN_BLOCKSDIR']).BITCOIN_BLOCKSDIR || '';
-  return { chains, mounts, blocksDir: blocks };
+  return mounts;
+}
+
+// ---------- nodos: activar, configurar y desactivar Bitcoin Knots y Monero ----------
+// Se cambia nodo.conf y se aplica con install.sh, que al desactivar para y quita sus servicios (las cadenas se quedan).
+const NODE_KEYS = ['INSTALL_BITCOIN', 'INSTALL_ELECTRS', 'INSTALL_MEMPOOL', 'INSTALL_KNOTS', 'KNOTS_DIR', 'KNOTS_ELECTRS_DIR', 'KNOTS_DBCACHE',
+  'KNOTS_SYNC', 'KNOTS_VERSION', 'INSTALL_MONERO', 'MONERO_PRUNE', 'INSTALL_XMR_EXPLORER', 'INSTALL_MONERO_RPC_PROXY', 'INSTALL_I2P', 'BITCOIN_BLOCKSDIR'];
+const NODE_STEPS = { knots: ['knots', 'electrs', 'mempool', 'panel'], monero: ['tor', 'i2p', 'monero', 'rpcproxy', 'explorador', 'mempool', 'panel'] };
+const NEED_GB = { knots: 950, moneroPruned: 140, moneroFull: 300 };
+const noSlash = (v) => String(v || '').replace(/\/+$/, '');
+const overlaps = (a, b) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+
+// ¿La cadena de Monero de esa carpeta está podada? (lo dice el bitmonero.conf que deja install.sh)
+function moneroPruned(dir) {
+  try { return /^\s*prune-blockchain\s*=\s*1/m.test(fs.readFileSync(path.join(dir, 'bitmonero.conf'), 'utf8')); } catch { return null; }
+}
+// ¿Existe ya la base de datos de mempool de Knots? (con el usuario y la contraseña de mempool)
+function dbExists(db) {
+  const pass = readSecret('DB_PASS');
+  if (!pass) return Promise.resolve(false);
+  return new Promise((resolve) => execFile('mariadb', ['-u', 'mempool', '-h', '127.0.0.1', '-e', `USE \`${db}\``],
+    { timeout: 5000, env: { ...process.env, MYSQL_PWD: pass } }, (err) => resolve(!err)));
+}
+// El ayudante de root sabe crear esa base de datos (versión nueva, instalada con ./install.sh sistema)
+async function helperDb() {
+  try { return fs.readFileSync(HELPER, 'utf8').includes('mempool-db-knots') && await helperOk(); } catch { return false; }
+}
+
+async function nodesState() {
+  const c = readConf(NODE_KEYS);
+  const kd = noSlash(c.KNOTS_DIR) || '/mnt/knots/Bitcoin', ke = noSlash(c.KNOTS_ELECTRS_DIR) || '/mnt/knots/electrs-db';
+  const md = chainDir('monero');
+  const web = c.INSTALL_MEMPOOL !== '0' && c.INSTALL_ELECTRS !== '0';
+  return {
+    bitcoin: { dir: chainDir('bitcoin'), electrs: c.INSTALL_ELECTRS !== '0', mempool: web },
+    knots: { enabled: c.INSTALL_KNOTS === '1', dir: kd, electrsDir: ke, base: path.dirname(kd), dbcache: c.KNOTS_DBCACHE || '2048',
+      sync: c.KNOTS_SYNC || 'local', version: c.KNOTS_VERSION || '', web, has: hasChain('bitcoin', kd), fs: await dfInfo(kd),
+      dbReady: web ? await dbExists('mempool_knots') : true, helperDb: await helperDb() },
+    monero: { enabled: c.INSTALL_MONERO !== '0', dir: md, prune: c.MONERO_PRUNE || '1', explorer: c.INSTALL_XMR_EXPLORER !== '0',
+      rpcproxy: c.INSTALL_MONERO_RPC_PROXY !== '0', has: hasChain('monero', md), pruned: moneroPruned(md), fs: await dfInfo(md) },
+    mounts: await mountList(),
+    maxDbcache: Math.min(16384, Math.floor(os.totalmem() / 1048576 / 2)),
+    need: NEED_GB,
+  };
+}
+
+// Devuelve { changes, aviso } o { error }
+async function nodeChanges(b) {
+  const st = await nodesState();
+  const { nodo, accion } = b;
+  if (!['knots', 'monero'].includes(nodo)) return { error: 'Nodo no válido.' };
+  const n = st[nodo];
+  if (!['activar', 'guardar', 'desactivar'].includes(accion)) return { error: 'Acción no válida.' };
+  if (accion === 'desactivar') {
+    if (!n.enabled) return { error: 'Ya está desactivado.' };
+    return { changes: { [nodo === 'knots' ? 'INSTALL_KNOTS' : 'INSTALL_MONERO']: '0' },
+      aviso: `Se paran y se quitan sus servicios. La cadena se queda en ${n.dir}: si la vuelves a activar con esa carpeta, sigue desde ahí.` };
+  }
+  if (accion === 'activar' && n.enabled) return { error: 'Ya está activado.' };
+  if (accion === 'guardar' && !n.enabled) return { error: 'Primero actívalo.' };
+  const blocks = noSlash(readConf(['BITCOIN_BLOCKSDIR']).BITCOIN_BLOCKSDIR);
+  const avisos = [];
+  const libre = async (dir, gb) => { const f = await dfInfo(dir); if (f && f.free < gb * 1e9) avisos.push(`En ese disco quedan ${Math.round(f.free / 1e9)} GB libres y hacen falta unos ${gb} GB.`); };
+
+  if (nodo === 'knots') {
+    const base = noSlash(String(b.carpeta || '').trim());
+    if (!RUTA(base)) return { error: 'Pon una ruta absoluta sin espacios (p. ej. /mnt/disco2/knots).' };
+    const kd = `${base}/Bitcoin`, ke = `${base}/electrs-db`;
+    const otras = [chainDir('bitcoin'), chainDir('electrs'), ...(st.monero.enabled ? [st.monero.dir] : []), blocks].filter(Boolean);
+    for (const o of otras) if (overlaps(kd, o) || overlaps(ke, o) || overlaps(base, o)) return { error: `Se solapa con ${o}: Knots necesita su propia carpeta.` };
+    if (!['local', 'tor'].includes(b.sync)) return { error: 'Elige de dónde sincroniza.' };
+    const db = String(b.dbcache || '');
+    if (!/^\d{3,5}$/.test(db) || +db < 300 || +db > st.maxDbcache) return { error: `La caché tiene que estar entre 300 y ${st.maxDbcache} MB.` };
+    if (n.enabled && kd !== n.dir && n.has) return { error: `La cadena de Knots ya tiene datos en ${n.dir}: no se cambia de carpeta desde aquí (cópiala tú a la nueva con Knots parado, o desactívalo y actívalo con la carpeta nueva para empezar de cero).` };
+    if (n.web && !n.dbReady && !n.helperDb) return { error: 'El explorador de Knots necesita su base de datos y crearla pide permisos de root. Una sola vez, en una terminal del nodo: cd ~/nodo-cripto && ./install.sh sistema   (instala el ayudante nuevo del panel). Después vuelve aquí.' };
+    if (!n.enabled && !hasChain('bitcoin', kd)) await libre(base, NEED_GB.knots);
+    return { changes: { INSTALL_KNOTS: '1', KNOTS_DIR: kd, KNOTS_ELECTRS_DIR: ke, KNOTS_SYNC: b.sync, KNOTS_DBCACHE: db }, aviso: avisos.join(' ') };
+  }
+
+  // Monero
+  const dir = noSlash(String(b.carpeta || '').trim());
+  if (!RUTA(dir)) return { error: 'Pon una ruta absoluta sin espacios (p. ej. /mnt/disco2/Monero).' };
+  if (!['0', '1'].includes(b.prune) || !['0', '1'].includes(b.explorer) || !['0', '1'].includes(b.rpcproxy)) return { error: 'Valores no válidos.' };
+  const otras = [chainDir('bitcoin'), chainDir('electrs'), ...(st.knots.enabled ? [st.knots.dir, st.knots.electrsDir] : []), blocks].filter(Boolean);
+  for (const o of otras) if (overlaps(dir, o)) return { error: `Se solapa con ${o}: Monero necesita su propia carpeta.` };
+  const tiene = hasChain('monero', dir);
+  const podada = tiene ? moneroPruned(dir) : null;
+  if (podada !== null && String(+podada) !== b.prune) {
+    return { error: `En ${dir} hay una cadena de Monero ${podada ? 'podada' : 'completa'}: una cadena podada no se puede convertir en completa (ni al revés). Elige una carpeta vacía y se descargará de nuevo.` };
+  }
+  if (n.enabled && dir !== n.dir && n.has) avisos.push(`La cadena de ahora se queda en ${n.dir}: bórrala cuando ya no la necesites.`);
+  if (!tiene) {
+    avisos.push(`Monero descargará la cadena ${b.prune === '1' ? 'podada' : 'completa'} desde cero en ${dir}: tarda días, y mientras tanto el explorador no estará al día.`);
+    await libre(dir, b.prune === '1' ? NEED_GB.moneroPruned : NEED_GB.moneroFull);
+  }
+  return { changes: { INSTALL_MONERO: '1', MONERO_DIR: dir, MONERO_PRUNE: b.prune, INSTALL_XMR_EXPLORER: b.explorer, INSTALL_MONERO_RPC_PROXY: b.rpcproxy }, aviso: avisos.join(' ') };
 }
 
 // Servicios de los nodos y la web de los exploradores, en orden de parada
@@ -562,6 +661,22 @@ async function handle(req, res, url, services) {
     if (req.method === 'GET' && route === 'job') return send(res, 200, { job: await jobState() });
 
     if (req.method === 'GET' && route === 'chains') return send(res, 200, await chainsState());
+
+    // Nodos: activar, configurar o desactivar Bitcoin Knots y Monero (cambia nodo.conf y lo aplica install.sh)
+    if (req.method === 'GET' && route === 'nodos') return send(res, 200, await nodesState());
+    if (req.method === 'POST' && route === 'nodo') {
+      if (!CONF || !fs.existsSync(CONF)) return send(res, 409, { error: 'No encuentro nodo.conf (NODO_REPO).' });
+      const b = await readBody(req);
+      if (await busy()) return send(res, 409, { error: 'Ya hay una tarea en marcha: espera a que termine.' });
+      const r = await nodeChanges(b);
+      if (r.error) return send(res, 400, { error: r.error });
+      const cur = readConf(Object.keys(r.changes));
+      const diff = Object.fromEntries(Object.entries(r.changes).filter(([k, v]) => (cur[k] ?? '') !== v));
+      if (!Object.keys(diff).length) return send(res, 200, { ok: true, unchanged: true });
+      writeConf(diff);
+      const j = await startJob(NODE_STEPS[b.nodo]);
+      return send(res, 200, { ok: true, changed: diff, aviso: r.aviso || '', job: j.unit });
+    }
 
     // Todos los nodos a la vez (bitcoind, monerod, electrs, mempool, explorador)
     if (req.method === 'POST' && route === 'nodes') {

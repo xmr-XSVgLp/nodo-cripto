@@ -51,6 +51,9 @@ function run(cmd, args, timeout = 8000) {
 const btc = async (method, ...params) => JSON.parse(await run(BITCOIN_CLI, [`-datadir=${BTC_DATADIR}`, method, ...params]));
 const knotsRpc = async (method, ...params) => JSON.parse(await run(KNOTS_CLI, [`-datadir=${KNOTS_DATADIR}`, method, ...params]));
 const KNOTS_ON = SERVICES.some(([u]) => u === 'bitcoind-knots');
+// Monero e I2P se pueden desactivar desde Admin: entonces no se consultan
+const MONERO_ON = SERVICES.some(([u]) => u === 'monerod');
+const I2P_ON = SERVICES.some(([u]) => u === 'i2pd-nodo');
 
 const RPC_AGENT = new http.Agent({ keepAlive: true, maxSockets: 1 });
 // Petición HTTP que devuelve JSON. Con `auth` ("usuario:contraseña") responde a un reto Digest (RPC de monerod).
@@ -533,7 +536,7 @@ async function refresh() {
   if (busy) return;
   busy = true;
   try {
-    const [svc, b, e, m, x, i, k] = await Promise.all([safe(services), safe(bitcoin), safe(electrs), safe(mempoolApi), safe(monero), safe(i2p), KNOTS_ON ? safe(knots) : null]);
+    const [svc, b, e, m, x, i, k] = await Promise.all([safe(services), safe(bitcoin), safe(electrs), safe(mempoolApi), MONERO_ON ? safe(monero) : null, I2P_ON ? safe(i2p) : null, KNOTS_ON ? safe(knots) : null]);
     snapshot = { updatedAt: Date.now(), services: svc, bitcoin: b, electrs: e, mempool: m, monero: x, i2p: i, knots: k, tor: tor(), system: system(), cert: certInfo() };
   } finally { busy = false; }
 }

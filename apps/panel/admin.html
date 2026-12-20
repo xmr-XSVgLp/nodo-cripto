@@ -163,6 +163,17 @@
     filter: drop-shadow(0 .04em 0 rgb(0 0 0 / .35)); transition: filter .5s; }
   .psw[aria-checked="true"] svg { filter: drop-shadow(0 0 .12em rgb(255 255 255 / .9)); }
   [data-page], [data-sub-page] { display: grid; gap: 18px; align-content: start; }
+  .nodes { display: grid; gap: 12px; margin-top: 6px; }
+  .node { border: 1px solid var(--line); border-radius: 9px; background: var(--panel2); padding: 12px 14px; }
+  .node.off { opacity: .85; }
+  .node .head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .node .head img { width: 28px; height: 28px; display: block; }
+  .node .head .nm { flex: 1 1 220px; }
+  .node .head .nm b { font-size: 14.5px; }
+  .node .head .nm .st { display: block; margin-top: 2px; }
+  .node .head .acts { display: flex; gap: 6px; flex-wrap: wrap; }
+  .node form { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .node .warnbox { margin-top: 10px; font-size: 12.5px; color: var(--warn); }
   .subtabs { display: flex; gap: 6px; flex-wrap: wrap; }
   .subtabs a { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
     color: var(--muted); text-decoration: none; font-size: 13.5px; }
@@ -366,9 +377,18 @@
   <!-- ============ Cadenas ============ -->
   <div data-page="cadenas">
     <nav class="subtabs" id="chainSub">
-      <a href="#cadenas" data-sub="btcxmr"><img src="btc.svg" alt=""><span data-i18n>Bitcoin y Monero</span></a>
+      <a href="#cadenas" data-sub="nodos"><span data-i18n>Nodos</span></a>
+      <a href="#cadenas/carpetas" data-sub="btcxmr"><span data-i18n>Carpetas</span></a>
       <a href="#cadenas/ethereum" data-sub="ethereum"><img src="eth.svg" alt=""><span data-i18n>Blockchain Ethereum</span></a>
     </nav>
+  <div data-sub-page="nodos">
+    <section>
+      <h2 data-i18n>Nodos</h2>
+      <p class="note" data-i18n>Activa o desactiva cada nodo y elige dónde va su cadena. Al guardar se aplica con install.sh en segundo plano: el progreso sale abajo, en «Última tarea». Al desactivar un nodo se paran y se quitan sus servicios; su cadena se queda en la carpeta, por si lo vuelves a activar.</p>
+      <div id="nodeList" class="nodes"><p class="st" data-i18n>Cargando…</p></div>
+      <span class="msg" id="nodeMsg"></span>
+    </section>
+  </div>
   <div data-sub-page="btcxmr">
     <section>
       <h2 data-i18n>Dónde están las cadenas</h2>
@@ -644,6 +664,71 @@
 
 <script>
 I18N.add({
+  // Nodos
+  "Nodos": "Nodes",
+  "Carpetas": "Folders",
+  "Activa o desactiva cada nodo y elige dónde va su cadena. Al guardar se aplica con install.sh en segundo plano: el progreso sale abajo, en «Última tarea». Al desactivar un nodo se paran y se quitan sus servicios; su cadena se queda en la carpeta, por si lo vuelves a activar.": "Turn each node on or off and choose where its chain goes. Saving applies it with install.sh in the background: progress shows below, under \"Last task\". Turning a node off stops and removes its services; its chain stays in its folder in case you turn it on again.",
+  "Configurar": "Configure",
+  "Desactivar": "Turn off",
+  "Activar…": "Turn on…",
+  "activado": "on",
+  "desactivado": "off",
+  "bloque {h}": "block {h}",
+  "sincronizando {p} %": "syncing {p} %",
+  "Siempre activado: es la base de electrs, mempool y Bitcoin Knots.": "Always on: electrs, mempool and Bitcoin Knots depend on it.",
+  "Mover o copiar su cadena": "Move or copy its chain",
+  "sincroniza desde tu Bitcoin Core": "syncs from your Bitcoin Core",
+  "sincroniza por Tor": "syncs over Tor",
+  "Segunda cadena de Bitcoin, con su electrs (50011/50012) y su explorador en /knots/. Necesita unos 950 GB.": "A second Bitcoin chain, with its own electrs (50011/50012) and explorer at /knots/. Needs about 950 GB.",
+  "cadena podada": "pruned chain",
+  "cadena completa": "full chain",
+  "Nodo de Monero con su explorador de bloques y el RPC para carteras.": "Monero node with its block explorer and the RPC for wallets.",
+  "sin instalar": "not installed",
+  "preparado": "prepared",
+  "instalándose…": "installing…",
+  "instalación con error": "installation failed",
+  "instalado": "installed",
+  "En su propio contenedor LXC de Proxmox (Reth + Nimbus).": "In its own Proxmox LXC container (Reth + Nimbus).",
+  "Administrar": "Manage",
+  "Instalar…": "Install…",
+  "Carpeta": "Folder",
+  "Primera sincronización": "First sync",
+  "Desde tu Bitcoin Core": "From your Bitcoin Core",
+  "Por Tor, desde la red": "Over Tor, from the network",
+  "Desde tu Bitcoin Core: copia la cadena por la red interna, sin internet, y al terminar pasa solo a Tor. Es lo más rápido.": "From your Bitcoin Core: it copies the chain over the internal network, without internet, and switches to Tor by itself when done. It is the fastest.",
+  "Caché (MB)": "Cache (MB)",
+  "Más caché acelera la primera sincronización, pero usa más RAM (hasta {max} MB).": "More cache speeds up the first sync but uses more RAM (up to {max} MB).",
+  "El explorador de Knots necesita una base de datos nueva y crearla pide permisos de root. Una sola vez, en una terminal del nodo: <code>cd ~/nodo-cripto &amp;&amp; ./install.sh sistema</code>. Después podrás activarlo desde aquí.": "The Knots explorer needs a new database and creating it requires root. Once, in a terminal on the node: <code>cd ~/nodo-cripto &amp;&amp; ./install.sh sistema</code>. Then you can turn it on from here.",
+  "mempool o electrs están desactivados: Knots no tendrá explorador.": "mempool or electrs are off: Knots will have no explorer.",
+  "Guardar y aplicar": "Save and apply",
+  "Activar Bitcoin Knots": "Turn on Bitcoin Knots",
+  "Activar Monero": "Turn on Monero",
+  "Cancelar": "Cancel",
+  "Cadena": "Chain",
+  "Podada (~110 GB)": "Pruned (~110 GB)",
+  "Completa (~260 GB)": "Full (~260 GB)",
+  "Explorador de bloques": "Block explorer",
+  "En http://IP/xmr/ (la primera vez se compila: tarda un rato)": "At http://IP/xmr/ (built the first time: takes a while)",
+  "RPC para carteras": "RPC for wallets",
+  "Puertos 18081 y 18089 en la red local (Feather, Cake Wallet…)": "Ports 18081 and 18089 on the local network (Feather, Cake Wallet…)",
+  "Dentro se crean Bitcoin/ (la cadena) y electrs-db/ (su índice).": "Bitcoin/ (the chain) and electrs-db/ (its index) are created inside.",
+  "Disco {d}: {f} libres de {t}": "Disk {d}: {f} free of {t}",
+  "hacen falta unos {n} GB": "about {n} GB needed",
+  "es el disco del sistema": "it is the system disk",
+  "Podada: guarda ~1/3 de la cadena; el explorador puede no enseñar algunos detalles de transacciones antiguas. Completa: toda la cadena.": "Pruned: keeps ~1/3 of the chain; the explorer may not show some details of old transactions. Full: the whole chain.",
+  "Una cadena podada no se puede convertir en completa (ni al revés): cambia también la carpeta por una vacía y se descargará de nuevo. La de ahora se queda donde está.": "A pruned chain cannot be turned into a full one (or the other way round): also change the folder to an empty one and it will download again. The current one stays where it is.",
+  "La cadena de ahora se queda en {d}: Monero empezará en la carpeta nueva (si está vacía, desde cero).": "The current chain stays in {d}: Monero will start in the new folder (from scratch if it is empty).",
+  "¿Desactivar {n}? Se paran y se quitan sus servicios (y su explorador). La cadena se queda en su carpeta, por si lo vuelves a activar.": "Turn off {n}? Its services (and explorer) are stopped and removed. The chain stays in its folder in case you turn it on again.",
+  "No hay cambios.": "No changes.",
+  "Guardado: aplicándolo (mira «Última tarea» abajo).": "Saved: applying it (see \"Last task\" below).",
+  "Ya está desactivado.": "It is already off.",
+  "Ya está activado.": "It is already on.",
+  "Primero actívalo.": "Turn it on first.",
+  "Elige de dónde sincroniza.": "Choose where it syncs from.",
+  "Pon una ruta absoluta sin espacios (p. ej. /mnt/disco2/knots).": "Enter an absolute path with no spaces (e.g. /mnt/disco2/knots).",
+  "Pon una ruta absoluta sin espacios (p. ej. /mnt/disco2/Monero).": "Enter an absolute path with no spaces (e.g. /mnt/disco2/Monero).",
+  "Valores no válidos.": "Invalid values.",
+  "Nodo no válido.": "Invalid node.",
   // Ethereum
   "Bitcoin y Monero": "Bitcoin and Monero",
   "Blockchain Ethereum": "Ethereum blockchain",
@@ -988,13 +1073,14 @@ let tab = 'servicios', sub = 'btcxmr';
 function showTab() {
   const [h, s2] = location.hash.slice(1).split('/');
   tab = TABS.includes(h) ? h : 'servicios';
-  sub = tab === 'cadenas' && s2 === 'ethereum' ? 'ethereum' : 'btcxmr';
+  sub = tab !== 'cadenas' ? 'nodos' : s2 === 'ethereum' ? 'ethereum' : s2 === 'carpetas' ? 'btcxmr' : 'nodos';
   document.querySelectorAll('[data-page]').forEach((d) => { d.hidden = d.dataset.page !== tab; });
   document.querySelectorAll('[data-sub-page]').forEach((d) => { d.hidden = d.dataset.subPage !== sub; });
   document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
   document.querySelectorAll('#chainSub a').forEach((a) => a.classList.toggle('on', a.dataset.sub === sub));
   if (tab === 'cadenas' && sub === 'btcxmr' && !chainsLoaded) loadChains();
   if (tab === 'cadenas' && sub === 'ethereum') { ethFilled = false; renderEth(); }
+  if (tab === 'cadenas' && sub === 'nodos') loadNodes();
 }
 window.addEventListener('hashchange', showTab);
 
@@ -1027,6 +1113,8 @@ async function load(fillForms) {
   const wasRunning = lastJobRunning;
   showJob(st.job);
   if (wasRunning && st.job && !st.job.running && chainsLoaded) loadChains();
+  if (wasRunning && st.job && !st.job.running && tab === 'cadenas' && sub === 'nodos') loadNodes();
+  else if (tab === 'cadenas' && sub === 'nodos' && NODES && !nodeOpen) renderNodes();   // con un formulario abierto no se repinta
 }
 
 function renderServices() {
@@ -1192,6 +1280,142 @@ function powerClick(on) {
     try { await api('nodes', { action: next ? 'start-all' : 'stop-all' }); setTimeout(() => load(false).catch(() => {}), 1500); }
     catch (err) { powerTarget = null; renderPower(); alert(err.message); }
   });
+}
+
+// ---------- Nodos: activar, configurar y desactivar Knots y Monero ----------
+let NODES = null, nodeOpen = null, nodeBusy = false;
+async function loadNodes() {
+  try { NODES = await api('nodos'); } catch (err) { $('nodeList').innerHTML = `<p class="msg err">${esc(err.message)}</p>`; return; }
+  if (!nodeOpen) renderNodes();
+}
+// Disco (punto de montaje) donde caería una carpeta, para enseñar el espacio libre
+function diskFor(p) {
+  const ms = (NODES && NODES.mounts) || [];
+  return ms.filter((m) => p === m.path || p.startsWith(m.path === '/' ? '/' : `${m.path}/`)).sort((a, b) => b.path.length - a.path.length)[0] || null;
+}
+function freeTxt(p, needGb) {
+  const m = diskFor(p);
+  if (!m) return '';
+  const low = needGb && m.free < needGb * 1e9;
+  return `<span style="${low ? 'color:var(--warn)' : ''}">${esc(t('Disco {d}: {f} libres de {t}', { d: m.path, f: gb(m.free), t: gb(m.total) }))}${low ? ` · ${esc(t('hacen falta unos {n} GB', { n: needGb }))}` : ''}</span>`
+    + (m.system ? ` · <span style="color:var(--warn)">${esc(t('es el disco del sistema'))}</span>` : '');
+}
+const nodeLogo = (img, bg) => img ? `<img src="${img}" alt="">` : `<span class="logo" style="background:${bg};width:28px;height:28px;border-radius:50%;display:inline-block"></span>`;
+
+function renderNodes() {
+  const N = NODES; if (!N) return;
+  const S = lastStatus || {};
+  const k = N.knots, x = N.monero;
+  const kLive = S.knots && !S.knots.error ? t('bloque {h}', { h: num(S.knots.blocks) }) + (S.knots.ibd ? ` · ${t('sincronizando {p} %', { p: ((S.knots.progress || 0) * 100).toFixed(1) })}` : '') : '';
+  const xLive = S.monero && !S.monero.error ? t('bloque {h}', { h: num(S.monero.height) }) : '';
+  const btns = (id, on) => nodeBusy ? '' : on
+    ? `<button data-nopen="${id}">${esc(t('Configurar'))}</button><button class="danger" data-noff="${id}">${esc(t('Desactivar'))}</button>`
+    : `<button class="primary" data-nopen="${id}">${esc(t('Activar…'))}</button>`;
+  const tag = (on) => on ? `<span class="tag ok">${esc(t('activado'))}</span>` : `<span class="tag">${esc(t('desactivado'))}</span>`;
+  const E = ETH || {};
+  const ethTxt = { sin: 'sin instalar', preparado: 'preparado', instalando: 'instalándose…', error: 'instalación con error', instalado: 'instalado' }[E.fase || 'sin'];
+  $('nodeList').innerHTML = `
+    <div class="node"><div class="head">${nodeLogo('btc.svg')}<div class="nm"><b>Bitcoin Core</b> <span class="tag ok">${esc(t('activado'))}</span>
+      <span class="st">${esc(t('Siempre activado: es la base de electrs, mempool y Bitcoin Knots.'))} · <code>${esc(N.bitcoin.dir)}</code></span></div>
+      <div class="acts"><a href="#cadenas/carpetas" class="st">${esc(t('Mover o copiar su cadena'))}</a></div></div></div>
+
+    <div class="node ${k.enabled ? '' : 'off'}" id="nodeKnots"><div class="head">${nodeLogo('knots.svg')}<div class="nm"><b>Bitcoin Knots</b> ${tag(k.enabled)}
+      <span class="st">${k.enabled ? `<code>${esc(k.base)}</code>${kLive ? ` · ${esc(kLive)}` : ''} · ${esc(t(k.sync === 'local' ? 'sincroniza desde tu Bitcoin Core' : 'sincroniza por Tor'))}`
+        : esc(t('Segunda cadena de Bitcoin, con su electrs (50011/50012) y su explorador en /knots/. Necesita unos 950 GB.'))}</span></div>
+      <div class="acts">${btns('knots', k.enabled)}</div></div>${nodeOpen === 'knots' ? knotsForm(k) : ''}</div>
+
+    <div class="node ${x.enabled ? '' : 'off'}" id="nodeMonero"><div class="head">${nodeLogo('xmr.svg')}<div class="nm"><b>Monero</b> ${tag(x.enabled)}
+      <span class="st">${x.enabled ? `<code>${esc(x.dir)}</code> · ${esc(t(x.prune === '1' ? 'cadena podada' : 'cadena completa'))}${xLive ? ` · ${esc(xLive)}` : ''}`
+        : esc(t('Nodo de Monero con su explorador de bloques y el RPC para carteras.'))}</span></div>
+      <div class="acts">${btns('monero', x.enabled)}</div></div>${nodeOpen === 'monero' ? moneroForm(x) : ''}</div>
+
+    <div class="node ${E.fase === 'instalado' ? '' : 'off'}"><div class="head">${nodeLogo('eth.svg')}<div class="nm"><b>Ethereum</b> ${E.fase === 'instalado' ? `<span class="tag ok">${esc(t('activado'))}</span>` : `<span class="tag">${esc(t(ethTxt))}</span>`}
+      <span class="st">${esc(t('En su propio contenedor LXC de Proxmox (Reth + Nimbus).'))}${E.lxc ? ` · LXC ${esc(E.lxc.ctid)} · ${esc(E.lxc.ip)}` : ''}</span></div>
+      <div class="acts"><a href="#cadenas/ethereum"><button>${esc(t(E.fase === 'instalado' ? 'Administrar' : 'Instalar…'))}</button></a></div></div></div>`;
+  if (nodeOpen) nodeFormHelp();
+}
+
+function knotsForm(k) {
+  const opts = NODES.mounts.filter((m) => !m.system).map((m) => `<option value="${esc(`${m.path}/knots`)}"></option>`).join('');
+  return `<form class="grid" id="nodeForm" data-nodo="knots" onsubmit="return false">
+    <label for="nfDir">${esc(t('Carpeta'))}</label>
+    <input type="text" id="nfDir" class="wide" list="nfDirList" spellcheck="false" value="${esc(k.base)}" placeholder="/mnt/disco2/knots"><datalist id="nfDirList">${opts}</datalist>
+    <div class="help" id="nfDirHelp"></div>
+    <span class="lbl">${esc(t('Primera sincronización'))}</span>
+    <div class="seg"><input type="radio" name="nfSync" id="nfSyncL" value="local" ${k.sync === 'local' ? 'checked' : ''}><label for="nfSyncL">${esc(t('Desde tu Bitcoin Core'))}</label>
+      <input type="radio" name="nfSync" id="nfSyncT" value="tor" ${k.sync === 'tor' ? 'checked' : ''}><label for="nfSyncT">${esc(t('Por Tor, desde la red'))}</label></div>
+    <div class="help">${esc(t('Desde tu Bitcoin Core: copia la cadena por la red interna, sin internet, y al terminar pasa solo a Tor. Es lo más rápido.'))}</div>
+    <label for="nfCache">${esc(t('Caché (MB)'))}</label>
+    <input type="number" id="nfCache" min="300" max="${NODES.maxDbcache}" step="256" value="${esc(k.dbcache)}">
+    <div class="help">${esc(t('Más caché acelera la primera sincronización, pero usa más RAM (hasta {max} MB).', { max: NODES.maxDbcache }))}</div>
+  </form>
+  ${k.web && !k.dbReady && !k.helperDb ? `<div class="warnbox">${t('El explorador de Knots necesita una base de datos nueva y crearla pide permisos de root. Una sola vez, en una terminal del nodo: <code>cd ~/nodo-cripto &amp;&amp; ./install.sh sistema</code>. Después podrás activarlo desde aquí.')}</div>` : ''}
+  ${k.web ? '' : `<div class="warnbox">${esc(t('mempool o electrs están desactivados: Knots no tendrá explorador.'))}</div>`}
+  <div class="row"><button class="primary" id="nfGo">${esc(t(k.enabled ? 'Guardar y aplicar' : 'Activar Bitcoin Knots'))}</button><button id="nfCancel">${esc(t('Cancelar'))}</button></div>`;
+}
+
+function moneroForm(x) {
+  const opts = NODES.mounts.filter((m) => !m.system).map((m) => `<option value="${esc(`${m.path}/Monero`)}"></option>`).join('');
+  return `<form class="grid" id="nodeForm" data-nodo="monero" onsubmit="return false">
+    <label for="nfDir">${esc(t('Carpeta'))}</label>
+    <input type="text" id="nfDir" class="wide" list="nfDirList" spellcheck="false" value="${esc(x.dir)}" placeholder="/mnt/disco2/Monero"><datalist id="nfDirList">${opts}</datalist>
+    <div class="help" id="nfDirHelp"></div>
+    <span class="lbl">${esc(t('Cadena'))}</span>
+    <div class="seg"><input type="radio" name="nfPrune" id="nfPrune1" value="1" ${x.prune === '1' ? 'checked' : ''}><label for="nfPrune1">${esc(t('Podada (~110 GB)'))}</label>
+      <input type="radio" name="nfPrune" id="nfPrune0" value="0" ${x.prune === '0' ? 'checked' : ''}><label for="nfPrune0">${esc(t('Completa (~260 GB)'))}</label></div>
+    <div class="help" id="nfPruneHelp"></div>
+    <span class="lbl">${esc(t('Explorador de bloques'))}</span>
+    <label class="row" style="margin:0;gap:8px;color:var(--text)"><input type="checkbox" id="nfExp" ${x.explorer ? 'checked' : ''}> <span>${esc(t('En http://IP/xmr/ (la primera vez se compila: tarda un rato)'))}</span></label>
+    <span class="lbl">${esc(t('RPC para carteras'))}</span>
+    <label class="row" style="margin:0;gap:8px;color:var(--text)"><input type="checkbox" id="nfRpc" ${x.rpcproxy ? 'checked' : ''}> <span>${esc(t('Puertos 18081 y 18089 en la red local (Feather, Cake Wallet…)'))}</span></label>
+  </form>
+  <div class="row"><button class="primary" id="nfGo">${esc(t(x.enabled ? 'Guardar y aplicar' : 'Activar Monero'))}</button><button id="nfCancel">${esc(t('Cancelar'))}</button></div>`;
+}
+
+function nodeFormHelp() {
+  const f = $('nodeForm'); if (!f || !NODES) return;
+  const dir = $('nfDir').value.trim().replace(/\/+$/, '');
+  if (f.dataset.nodo === 'knots') {
+    $('nfDirHelp').innerHTML = `${esc(t('Dentro se crean Bitcoin/ (la cadena) y electrs-db/ (su índice).'))} ${dir.startsWith('/') ? freeTxt(dir, NODES.knots.enabled ? 0 : NODES.need.knots) : ''}`;
+  } else {
+    const x = NODES.monero; const p = radio('nfPrune');
+    $('nfDirHelp').innerHTML = dir.startsWith('/') ? freeTxt(dir, p === '1' ? NODES.need.moneroPruned : NODES.need.moneroFull) : '';
+    let h = t('Podada: guarda ~1/3 de la cadena; el explorador puede no enseñar algunos detalles de transacciones antiguas. Completa: toda la cadena.');
+    if (x.enabled && x.has && dir === x.dir && p !== x.prune) h = t('Una cadena podada no se puede convertir en completa (ni al revés): cambia también la carpeta por una vacía y se descargará de nuevo. La de ahora se queda donde está.');
+    else if (x.enabled && x.has && dir !== x.dir) h += ` ${t('La cadena de ahora se queda en {d}: Monero empezará en la carpeta nueva (si está vacía, desde cero).', { d: x.dir })}`;
+    $('nfPruneHelp').textContent = h;
+  }
+}
+
+$('nodeList').addEventListener('input', (e) => { if (e.target.closest('#nodeForm')) nodeFormHelp(); });
+$('nodeList').addEventListener('change', (e) => { if (e.target.closest('#nodeForm')) nodeFormHelp(); });
+$('nodeList').addEventListener('click', async (e) => {
+  const open = e.target.closest('button[data-nopen]'), off = e.target.closest('button[data-noff]');
+  if (open) { nodeOpen = nodeOpen === open.dataset.nopen ? null : open.dataset.nopen; $('nodeMsg').textContent = ''; renderNodes(); if (nodeOpen) $('nfDir').focus(); return; }
+  if (e.target.closest('#nfCancel')) { nodeOpen = null; renderNodes(); return; }
+  if (off) {
+    const name = off.dataset.noff === 'knots' ? 'Bitcoin Knots' : 'Monero';
+    if (!confirm(t('¿Desactivar {n}? Se paran y se quitan sus servicios (y su explorador). La cadena se queda en su carpeta, por si lo vuelves a activar.', { n: name }))) return;
+    return nodeSend({ nodo: off.dataset.noff, accion: 'desactivar' });
+  }
+  if (e.target.closest('#nfGo')) {
+    const nodo = $('nodeForm').dataset.nodo; const on = NODES[nodo].enabled;
+    const body = { nodo, accion: on ? 'guardar' : 'activar', carpeta: $('nfDir').value.trim() };
+    if (nodo === 'knots') Object.assign(body, { sync: radio('nfSync'), dbcache: $('nfCache').value.trim() });
+    else Object.assign(body, { prune: radio('nfPrune'), explorer: $('nfExp').checked ? '1' : '0', rpcproxy: $('nfRpc').checked ? '1' : '0' });
+    return nodeSend(body);
+  }
+});
+async function nodeSend(body) {
+  nodeBusy = true; document.querySelectorAll('#nodeList button').forEach((b) => { b.disabled = true; });
+  $('nodeMsg').textContent = '';
+  try {
+    const r = await api('nodo', body);
+    nodeOpen = null;
+    msg($('nodeMsg'), r.unchanged ? t('No hay cambios.') : `${t('Guardado: aplicándolo (mira «Última tarea» abajo).')}${r.aviso ? ` ${t(r.aviso)}` : ''}`, true);
+    await load(false);
+  } catch (err) { msg($('nodeMsg'), err.message, false); }
+  finally { nodeBusy = false; await loadNodes(); renderNodes(); }
 }
 
 // ---------- Ethereum (su LXC, por SSH) ----------

@@ -402,7 +402,7 @@ paso_tor() {
 
 # ---------------------------------------------------------------------------------------------
 paso_i2p() {
-  si "$INSTALL_I2P" && si "$INSTALL_MONERO" || { info "I2P desactivado en nodo.conf"; return 0; }
+  si "$INSTALL_I2P" && si "$INSTALL_MONERO" || { info "I2P desactivado en nodo.conf (solo lo usa Monero)"; quitar i2pd-nodo.service; return 0; }
   if ! si "$I2P_ON"; then
     titulo "I2P (desactivado: I2P_ACTIVO=0)"
     if [[ -f "$UNIT_DIR/i2pd-nodo.service" ]]; then systemctl --user disable --now i2pd-nodo.service >/dev/null 2>&1 || true; ok "I2P parado"; fi
@@ -551,14 +551,22 @@ instalar_knots() {
 }
 
 # Carpeta nueva de Knots (en su volumen): si es de root, la crea sudo para el usuario
-carpeta_knots() { # carpeta
+# Crea la carpeta de una cadena: como el usuario, con el ayudante del panel (sin contraseña) o con sudo
+carpeta_cadena() { # carpeta
   mkdir -p "$1" 2>/dev/null || sudo -n /usr/local/sbin/nodo-root preparar-carpeta "$1" 2>/dev/null \
-    || sudo install -d -o "$USER" -g "$(id -gn)" "$1" 2>/dev/null || true
-  [[ -d "$1" && -w "$1" ]] || fallo "No se puede escribir en $1. ¿Está montado el volumen de Knots? En el host Proxmox: pct set <ID> -mp1 local-lvm:1100,mp=/mnt/knots,backup=0 (y reinicia el contenedor)."
+    || { [[ -t 0 ]] && sudo install -d -o "$USER" -g "$(id -gn)" "$1" 2>/dev/null; } || true
+  [[ -d "$1" && -w "$1" ]]
+}
+carpeta_knots() { # carpeta
+  carpeta_cadena "$1" || fallo "No se puede escribir en $1. ¿Está montado el disco? En Proxmox, pásalo al contenedor (pct set <ID> -mpN /ruta/en/el/host,mp=/mnt/disco) y dale permiso al usuario del nodo."
 }
 
 paso_knots() {
-  si "$INSTALL_KNOTS" || { info "Bitcoin Knots desactivado en nodo.conf (INSTALL_KNOTS=0)"; return 0; }
+  if ! si "$INSTALL_KNOTS"; then
+    info "Bitcoin Knots desactivado en nodo.conf (INSTALL_KNOTS=0)"
+    quitar nodo-knots.timer nodo-knots.service bitcoind-knots.service
+    return 0
+  fi
   titulo "Bitcoin Knots $KNOTS_VERSION (segunda cadena de Bitcoin)"
   instalar_knots
   carpeta_knots "$KNOTS_DATADIR"
@@ -646,6 +654,8 @@ paso_electrs() {
     servicio electrs-knots-ssl && ks=1 || true
     arrancar electrs-knots-ssl "$ks"
     ok "electrs de Knots en los puertos 50011 / 50012 (SSL)"
+  else
+    quitar electrs-knots-ssl.service electrs-knots.service
   fi
 }
 
@@ -681,6 +691,8 @@ SQL
   ok "base de datos MariaDB 'mempool' lista"
   fi
   if si "$KNOTS_WEB" && db_ok mempool_knots; then ok "base de datos MariaDB 'mempool_knots' ya lista"
+  elif si "$KNOTS_WEB" && sudo -n /usr/local/sbin/nodo-root mempool-db-knots 2>/dev/null && db_ok mempool_knots; then
+    ok "base de datos MariaDB 'mempool_knots' lista (con el ayudante del panel)"
   elif si "$KNOTS_WEB"; then
     necesita_sudo "crear la base de datos del explorador de Knots"
     sudo mariadb <<SQL
@@ -728,6 +740,8 @@ SQL
     servicio mempool-knots-backend && kc=1 || true
     arrancar mempool-knots-backend "$kc"
     ok "mempool de Knots en http://$LAN_IP/knots/"
+  else
+    quitar mempool-knots-backend.service
   fi
 }
 
@@ -759,12 +773,12 @@ instalar_monerod() {
 }
 
 paso_monero() {
-  si "$INSTALL_MONERO" || { info "Monero desactivado en nodo.conf"; return 0; }
+  si "$INSTALL_MONERO" || { info "Monero desactivado en nodo.conf"; quitar monerod.service; return 0; }
   titulo "Monero $MONERO_VERSION (sincroniza por $XMR_SYNC, transacciones por $XMR_TX)"
   if si "$TOR_ON" && [[ ! -s "$HOME/.tor-nodo/hs-monero/hostname" ]]; then fallo "Falta la dirección onion de Monero: ejecuta antes el paso tor"; fi
   if si "$I2P_ON" && [[ ! -s "$HOME/.i2pd/monero-p2p.dat" ]]; then fallo "Faltan las claves I2P de Monero: ejecuta antes el paso i2p"; fi
   instalar_monerod
-  mkdir -p "$MONERO_DIR"
+  carpeta_cadena "$MONERO_DIR" || fallo "No se puede escribir en $MONERO_DIR. ¿Está montado el disco y es del usuario del nodo?"
   XMR_ONION=""; XMR_I2P=""
   if si "$TOR_ON"; then XMR_ONION="$(cat "$HOME/.tor-nodo/hs-monero/hostname")"; fi
   if si "$I2P_ON"; then XMR_I2P="$(i2p_b32 "$HOME/.i2pd/monero-p2p.dat")"; fi
@@ -814,7 +828,7 @@ paso_monero() {
 
 # ---------------------------------------------------------------------------------------------
 paso_rpcproxy() {
-  si "$INSTALL_MONERO_RPC_PROXY" && si "$INSTALL_MONERO" || { info "Proxy RPC de Monero desactivado en nodo.conf"; return 0; }
+  si "$INSTALL_MONERO_RPC_PROXY" && si "$INSTALL_MONERO" || { info "Proxy RPC de Monero desactivado en nodo.conf"; quitar monero-rpc-auth.service; return 0; }
   titulo "RPC de Monero en la red local ($LAN_IP:18081 y :18089)"
   mkdir -p "$HOME/monero-rpc-auth"
   local c=0
@@ -831,7 +845,11 @@ paso_rpcproxy() {
 
 # ---------------------------------------------------------------------------------------------
 paso_explorador() {
-  si "$INSTALL_XMR_EXPLORER" && si "$INSTALL_MONERO" || { info "Explorador de Monero desactivado en nodo.conf"; return 0; }
+  if ! { si "$INSTALL_XMR_EXPLORER" && si "$INSTALL_MONERO"; }; then
+    info "Explorador de Monero desactivado en nodo.conf"
+    quitar xmr-explorer-vigilante.timer xmr-explorer-vigilante.service xmr-explorer-ssl.service xmr-explorer.service
+    return 0
+  fi
   titulo "Explorador de bloques de Monero (onion-monero-blockchain-explorer)"
   local m="$HOME/monero-src" e="$HOME/onion-monero-blockchain-explorer" tag="v$XMR_EXPLORER_MONERO_SRC"
   if [[ "$(cat "$m/.nodo-version" 2>/dev/null)" != "$tag" ]]; then

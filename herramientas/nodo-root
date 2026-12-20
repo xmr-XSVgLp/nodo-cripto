@@ -7,6 +7,7 @@
 #   nas-montar smb SERVIDOR RECURSO      (usuario, contraseña y dominio por la entrada estándar, una línea cada uno)
 #   nas-desmontar                        lo desmonta
 #   preparar-carpeta RUTA                crea RUTA (bajo /mnt, /media o /srv) y la da al usuario
+#   mempool-db-knots                     crea la base de datos del explorador de Bitcoin Knots (para activarlo desde el panel)
 set -euo pipefail
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 umask 077
@@ -99,9 +100,21 @@ preparar_carpeta() {
   fi
 }
 
+# La base de datos de mempool para Knots: siempre el mismo nombre y para el usuario mempool que ya creó install.sh
+mempool_db_knots() {
+  command -v mariadb >/dev/null || fallo "no está instalado MariaDB"
+  mariadb <<'SQL' || fallo "no se pudo crear la base de datos mempool_knots"
+CREATE DATABASE IF NOT EXISTS mempool_knots;
+GRANT ALL PRIVILEGES ON mempool_knots.* TO 'mempool'@'localhost';
+GRANT ALL PRIVILEGES ON mempool_knots.* TO 'mempool'@'127.0.0.1';
+FLUSH PRIVILEGES;
+SQL
+}
+
 case "${1:-}" in
   nas-montar) shift; nas_montar "$@" ;;
   nas-desmontar) nas_desmontar ;;
   preparar-carpeta) preparar_carpeta "${2:-}" ;;
-  *) fallo "orden desconocida (nas-montar, nas-desmontar, preparar-carpeta)" ;;
+  mempool-db-knots) mempool_db_knots ;;
+  *) fallo "orden desconocida (nas-montar, nas-desmontar, preparar-carpeta, mempool-db-knots)" ;;
 esac

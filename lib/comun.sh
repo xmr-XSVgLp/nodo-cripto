@@ -83,6 +83,18 @@ generar() { # plantilla destino [permisos]
 # Instala un servicio de usuario desde plantillas/systemd. Devuelve 0 si ha cambiado.
 servicio() { generar "systemd/$1.service" "$UNIT_DIR/$1.service"; }
 
+# Para, desactiva y borra unidades de usuario (al desactivar algo en nodo.conf, p. ej. desde el panel).
+# Las cadenas y la configuración se quedan donde están.
+quitar() { # unidad.service|unidad.timer…
+  local u q=()
+  for u in "$@"; do [[ -f "$UNIT_DIR/$u" ]] && q+=("$u"); done
+  (( ${#q[@]} )) || return 0
+  systemctl --user disable --now "${q[@]}" >/dev/null 2>&1 || true
+  for u in "${q[@]}"; do rm -f "$UNIT_DIR/$u"; done
+  systemctl --user daemon-reload
+  ok "parado y quitado: ${q[*]}"
+}
+
 # Activa un servicio y lo arranca; si su configuración ha cambiado (2º argumento = 1), lo reinicia.
 arrancar() { # unidad cambiado
   systemctl --user daemon-reload
