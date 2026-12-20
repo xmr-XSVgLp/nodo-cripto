@@ -236,9 +236,18 @@ PY
   done
   [[ -n "$raiz" ]] || fallo "Los dos servidores de checkpoint no dan el mismo bloque final (o no contestan). Vuelve a probar en unos minutos."
   ok "bloque final $raiz (igual en ${CHECKPOINT1#https://} y ${CHECKPOINT2#https://})"
+  # El cliente HTTP de Nimbus prueba solo la primera dirección del servidor y, si es IPv6 y la red no lo tiene,
+  # falla («Network is unreachable»). Mientras dura, se fija su IPv4 en /etc/hosts del LXC.
+  cp_host="${CHECKPOINT1#https://}"; cp_host="${cp_host%%/*}"
+  cp_ip="$(dentro getent ahostsv4 "$cp_host" | awk 'NR==1 {print $1}')"
+  if [[ "$cp_ip" =~ ^[0-9.]+$ ]]; then
+    dentro bash -c "sed -i '/# nodo-eth checkpoint\$/d' /etc/hosts; echo '$cp_ip $cp_host # nodo-eth checkpoint' >> /etc/hosts"
+  fi
+  cp_ok=0
   dentro runuser -u eth -- /usr/local/bin/nimbus_beacon_node trustedNodeSync --network=mainnet \
-    --data-dir=/mnt/eth/nimbus --trusted-node-url="$CHECKPOINT1" --trusted-block-root="$raiz" --backfill=false \
-    || fallo "Nimbus no pudo arrancar desde el checkpoint (mira el mensaje de arriba). Vuelve a ejecutar el mismo comando."
+    --data-dir=/mnt/eth/nimbus --trusted-node-url="$CHECKPOINT1" --trusted-block-root="$raiz" --backfill=false && cp_ok=1
+  dentro sed -i '/# nodo-eth checkpoint$/d' /etc/hosts
+  (( cp_ok )) || fallo "Nimbus no pudo arrancar desde el checkpoint (mira el mensaje de arriba). Vuelve a ejecutar el mismo comando."
   dentro touch /mnt/eth/nimbus/.checkpoint-ok
   ok "Nimbus parte del checkpoint verificado"
 fi
