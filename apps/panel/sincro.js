@@ -8,7 +8,7 @@
 (() => {
   if (window.I18N) I18N.add({
     'Sincronizado': 'Synced', 'Buscando conexiones…': 'Looking for peers…', 'Buscando nodos…': 'Looking for nodes…',
-    'Cabeceras': 'Headers', 'Bloques': 'Blocks', 'Comprobando cabeceras': 'Checking headers', '{h} de {t}': '{h} of {t}', 'bloque {b} de {h}': 'block {b} of {h}', 'Etapa {s}': 'Stage {s}', 'quedan ~{t}': '~{t} left', 'calculando el tiempo…': 'estimating time…',
+    'Cabeceras': 'Headers', 'Bloques': 'Blocks', 'Comprobando cabeceras': 'Checking headers', '{h} de {t}': '{h} of {t}', 'bloque {b} de {h}': 'block {b} of {h}', 'Etapa {s}': 'Stage {s}', 'quedan ~{t}': '~{t} left', 'calculando el tiempo…': 'estimating time…', 'aún sin estimación del tiempo': 'no time estimate yet',
     'Esperando a Nimbus (la capa de consenso)…': 'Waiting for Nimbus (the consensus layer)…',
     'Nimbus: faltan {n} slots': 'Nimbus: {n} slots behind', 'Nimbus sin conexión con Reth': 'Nimbus not connected to Reth',
     'Reth no contesta': 'Reth is not responding', 'sin datos': 'no data', '{d} d {h} h': '{d} d {h} h', '{h} h {m} min': '{h} h {m} min', '{m} min': '{m} min',
@@ -24,7 +24,9 @@
     if (!h.length || now - h[h.length - 1].t > 4000) h.push({ t: now, p: pct });
     while (h.length > 2 && now - h[0].t > 20 * 60 * 1000) h.shift();
     const a = h[0];
-    if (h.length < 3 || now - a.t < 90 * 1000 || pct <= a.p) return null;
+    // Por debajo del 2 % no se estima: al principio (bloques de 2009–2011, casi sin transacciones) el
+    // porcentaje, que cuenta transacciones, apenas se mueve y el cálculo sale de cientos de días
+    if (pct < 2 || h.length < 3 || now - a.t < 90 * 1000 || pct <= a.p) return null;
     return Math.round((100 - pct) / ((pct - a.p) / (now - a.t)) / 1000);
   }
   function durTxt(s) {
@@ -81,7 +83,7 @@
 
   function html(s) {
     if (!s) return `<div class="sincro"><div class="sl"><span>${esc(tr('sin datos'))}</span></div></div>`;
-    const der = s.estado === 'ok' ? '' : `${s.pct.toFixed(s.pct < 10 ? 2 : 1)} %${s.estado === 'sync' ? ` · ${esc(s.resta ? tr('quedan ~{t}', { t: durTxt(s.resta) }) : tr('calculando el tiempo…'))}` : ''}`;
+    const der = s.estado === 'ok' ? '' : `${s.pct.toFixed(s.pct < 1 ? 3 : s.pct < 10 ? 2 : 1)} %${s.estado === 'sync' ? ` · ${esc(s.resta ? tr('quedan ~{t}', { t: durTxt(s.resta) }) : tr(s.pct < 2 ? 'aún sin estimación del tiempo' : 'calculando el tiempo…'))}` : ''}`;
     return `<div class="sincro ${s.estado}"><div class="sl"><span>${s.fase ? `<b>${esc(s.fase)}</b> · ` : ''}${esc(s.texto)}</span><span class="sr">${der}</span></div>
       <div class="sb"><i style="width:${s.pct.toFixed(2)}%"></i></div></div>`;
   }
