@@ -174,6 +174,7 @@
   .node .head .nm .st { display: block; margin-top: 2px; }
   .node .head .acts { display: flex; gap: 6px; flex-wrap: wrap; }
   .node form { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .node .st a { color: var(--info); text-decoration: none; } .node .st a:hover { text-decoration: underline; }
   .node .warnbox { margin-top: 10px; font-size: 12.5px; color: var(--warn); }
   .subtabs { display: flex; gap: 6px; flex-wrap: wrap; }
   .subtabs a { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
@@ -667,6 +668,7 @@
 <script>
 I18N.add({
   // Nodos
+  "sin datos": "no data",
   "Conexión a la red": "Network connection", "Por internet": "Over the internet", "Por Tor": "Over Tor", "por internet": "over the internet", "por Tor": "over Tor", "cadena BLAKE2b": "BLAKE2b chain",
   "Esta versión de Knots sigue la cadena BLAKE2b (BIP110), que se separó de Bitcoin en el bloque 961.631: no puede sincronizar desde tu Bitcoin Core, solo desde otros nodos de esa cadena. Por internet es más rápido, pero esos nodos ven tu IP; por Tor no la ven.": "This Knots version follows the BLAKE2b chain (BIP110), which split from Bitcoin at block 961,631: it cannot sync from your Bitcoin Core, only from other nodes on that chain. Over the internet is faster, but those nodes see your IP; over Tor they don't.",
   "Sin electrs ni explorador: los de nodo-cripto no entienden las cabeceras de 164 bytes de la cadena BLAKE2b.": "No electrs or explorer: nodo-cripto's do not understand the BLAKE2b chain's 164-byte headers.",
@@ -1049,6 +1051,8 @@ const ICON = {
   restart: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>',
   stop: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>',
   start: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>',
+  // Engranaje (Feather Icons «settings», MIT)
+  config: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
 };
 const CHAIN_NAME = { bitcoin: 'Bitcoin Core', electrs: 'electrs', monero: 'Monero' };
 const CHAIN_STD = { bitcoin: 'Bitcoin', electrs: 'electrs-db', monero: 'Monero' };
@@ -1316,30 +1320,41 @@ function renderNodes() {
   // Barra de sincronización de cada nodo activado (sincro.js, la misma que en la página de estado)
   const bar = (on, s) => on ? `<div style="margin-top:8px">${SINCRO.html(s)}</div>` : '';
   const ethE = ETH && ETH.fase === 'instalado' && ETH.estado;
-  const btns = (id, on) => nodeBusy ? '' : on
-    ? `<button data-nopen="${id}">${esc(t('Configurar'))}</button><button class="danger" data-noff="${id}">${esc(t('Desactivar'))}</button>`
+  // Estado del servicio principal de cada nodo y sus botones (como en Servicios)
+  const live = Object.fromEntries((Array.isArray(S.services) ? S.services : []).map((v) => [v.id, v.active]));
+  const ethSv = (ETH && ETH.estado && ETH.estado.services) || {};
+  const stOf = (u) => u === 'eth' ? ((ethSv.reth || {}).active || 'unknown') : (live[u] || 'unknown');
+  const ib = (attr, act, cls, name) => `<button class="ico-btn ${cls}" ${attr} data-a="${act}" title="${esc(t(VERB[act] || 'Configurar'))}" aria-label="${esc(`${t(VERB[act] || 'Configurar')} ${name}`)}">${ICON[act]}</button>`;
+  const svc = (u, name) => {
+    const a = stOf(u), on = a === 'active' || a === 'activating';
+    return `<span class="st" style="margin-right:4px"><span class="dot ${esc(a)}"></span>${esc(t(STATE_TXT[a] || (a === 'unknown' ? 'sin datos' : a)))}</span>`
+      + ib(`data-nsvc="${u}"`, 'restart', 'rs', name) + (on ? ib(`data-nsvc="${u}"`, 'stop', 'danger', name) : ib(`data-nsvc="${u}"`, 'start', 'go', name));
+  };
+  const gear = (attr, name) => ib(attr, 'config', '', name);
+  const btns = (id, on, unit, name) => nodeBusy ? '' : on
+    ? `${svc(unit, name)}${gear(`data-nopen="${id}"`, name)}<button class="danger" data-noff="${id}">${esc(t('Desactivar'))}</button>`
     : `<button class="primary" data-nopen="${id}">${esc(t('Activar…'))}</button>`;
   const tag = (on) => on ? `<span class="tag ok">${esc(t('activado'))}</span>` : `<span class="tag">${esc(t('desactivado'))}</span>`;
   const E = ETH || {};
   const ethTxt = { sin: 'sin instalar', preparado: 'preparado', instalando: 'instalándose…', error: 'instalación con error', instalado: 'instalado' }[E.fase || 'sin'];
   $('nodeList').innerHTML = `
     <div class="node"><div class="head">${nodeLogo('btc.svg')}<div class="nm"><b>Bitcoin Core</b> <span class="tag ok">${esc(t('activado'))}</span>
-      <span class="st">${esc(t('Siempre activado: es la base de electrs, mempool y Bitcoin Knots.'))} · <code>${esc(N.bitcoin.dir)}</code></span></div>
-      <div class="acts"><a href="#cadenas/carpetas" class="st">${esc(t('Mover o copiar su cadena'))}</a></div></div>${bar(true, SINCRO.btc('btc', S.bitcoin, S.bitcoin && S.bitcoin.headers))}</div>
+      <span class="st">${esc(t('Siempre activado: es la base de electrs, mempool y Bitcoin Knots.'))} · <code>${esc(N.bitcoin.dir)}</code> · <a href="#cadenas/carpetas">${esc(t('Mover o copiar su cadena'))}</a></span></div>
+      <div class="acts">${nodeBusy ? '' : `${svc('bitcoind', 'Bitcoin Core')}${gear('data-ngo="#ajustes"', 'Bitcoin Core')}`}</div></div>${bar(true, SINCRO.btc('btc', S.bitcoin, S.bitcoin && S.bitcoin.headers))}</div>
 
     <div class="node ${k.enabled ? '' : 'off'}" id="nodeKnots"><div class="head">${nodeLogo('knots.svg')}<div class="nm"><b>Bitcoin Knots</b> ${tag(k.enabled)}
       <span class="st">${k.enabled ? `<code>${esc(k.base)}</code> · ${esc(t('cadena BLAKE2b'))} · ${esc(t(k.sync === 'local' ? 'sincroniza desde tu Bitcoin Core' : k.sync === 'internet' ? 'por internet' : 'por Tor'))}`
         : esc(t('Nodo Bitcoin Knots: sigue la cadena BLAKE2b (BIP110), separada de Bitcoin desde el bloque 961.631. Necesita unos 950 GB.'))}</span></div>
-      <div class="acts">${btns('knots', k.enabled)}</div></div>${bar(k.enabled, SINCRO.btc('knots', S.knots, null))}${nodeOpen === 'knots' ? knotsForm(k) : ''}</div>
+      <div class="acts">${btns('knots', k.enabled, 'bitcoind-knots', 'Bitcoin Knots')}</div></div>${bar(k.enabled, SINCRO.btc('knots', S.knots, null))}${nodeOpen === 'knots' ? knotsForm(k) : ''}</div>
 
     <div class="node ${x.enabled ? '' : 'off'}" id="nodeMonero"><div class="head">${nodeLogo('xmr.svg')}<div class="nm"><b>Monero</b> ${tag(x.enabled)}
       <span class="st">${x.enabled ? `<code>${esc(x.dir)}</code> · ${esc(t(x.prune === '1' ? 'cadena podada' : 'cadena completa'))}`
         : esc(t('Nodo de Monero con su explorador de bloques y el RPC para carteras.'))}</span></div>
-      <div class="acts">${btns('monero', x.enabled)}</div></div>${bar(x.enabled && S.monero, SINCRO.xmr('xmr', S.monero))}${nodeOpen === 'monero' ? moneroForm(x) : ''}</div>
+      <div class="acts">${btns('monero', x.enabled, 'monerod', 'Monero')}</div></div>${bar(x.enabled && S.monero, SINCRO.xmr('xmr', S.monero))}${nodeOpen === 'monero' ? moneroForm(x) : ''}</div>
 
     <div class="node ${E.fase === 'instalado' ? '' : 'off'}"><div class="head">${nodeLogo('eth.svg')}<div class="nm"><b>Ethereum</b> ${E.fase === 'instalado' ? `<span class="tag ok">${esc(t('activado'))}</span>` : `<span class="tag">${esc(t(ethTxt))}</span>`}
       <span class="st">${esc(t('En su propio contenedor LXC de Proxmox (Reth + Nimbus).'))}${E.lxc ? ` · LXC ${esc(E.lxc.ctid)} · ${esc(E.lxc.ip)}` : ''}</span></div>
-      <div class="acts"><a href="#cadenas/ethereum"><button>${esc(t(E.fase === 'instalado' ? 'Administrar' : 'Instalar…'))}</button></a></div></div>${bar(!!ethE, ethE && SINCRO.eth('eth', ethE.reth, ethE.nimbus))}</div>`;
+      <div class="acts">${E.fase === 'instalado' ? (nodeBusy ? '' : `${svc('eth', 'Ethereum')}${gear('data-ngo="#cadenas/ethereum"', 'Ethereum')}`) : `<a href="#cadenas/ethereum"><button>${esc(t('Instalar…'))}</button></a>`}</div></div>${bar(!!ethE, ethE && SINCRO.eth('eth', ethE.reth, ethE.nimbus))}</div>`;
   if (nodeOpen) nodeFormHelp();
 }
 
@@ -1398,6 +1413,22 @@ function nodeFormHelp() {
 $('nodeList').addEventListener('input', (e) => { if (e.target.closest('#nodeForm')) nodeFormHelp(); });
 $('nodeList').addEventListener('change', (e) => { if (e.target.closest('#nodeForm')) nodeFormHelp(); });
 $('nodeList').addEventListener('click', async (e) => {
+  const go = e.target.closest('button[data-ngo]');
+  if (go) { location.hash = go.dataset.ngo; return; }
+  const sv = e.target.closest('button[data-nsvc]');
+  if (sv) {
+    const name = sv.getAttribute('aria-label').replace(/^\S+\s/, ''), act = sv.dataset.a;
+    if (act !== 'start' && !confirm(t('¿{verb} {name}?', { verb: t(VERB[act]), name }))) return;
+    sv.disabled = true;
+    try {
+      if (sv.dataset.nsvc === 'eth') {
+        // Ethereum: Reth y Nimbus juntos (para parar, primero Nimbus; para arrancar, primero Reth)
+        for (const p of act === 'stop' ? ['nimbus', 'reth'] : ['reth', 'nimbus']) await api('eth/servicio', { svc: p, accion: act });
+      } else await api('service', { unit: sv.dataset.nsvc, action: act });
+      setTimeout(() => load(false).then(renderNodes).catch(() => {}), 2000);
+    } catch (err) { alert(err.message); sv.disabled = false; }
+    return;
+  }
   const open = e.target.closest('button[data-nopen]'), off = e.target.closest('button[data-noff]');
   if (open) { nodeOpen = nodeOpen === open.dataset.nopen ? null : open.dataset.nopen; $('nodeMsg').textContent = ''; renderNodes(); if (nodeOpen) $('nfDir').focus(); return; }
   if (e.target.closest('#nfCancel')) { nodeOpen = null; renderNodes(); return; }
