@@ -62,10 +62,16 @@
     return { estado: 'sync', fase: tr('Bloques'), texto: tr('bloque {b} de {h}', { b: num(x.height), h: num(meta) }), pct: p, resta: resta(`${clave}:b`, p) };
   }
 
+  // Orden en que Reth ejecuta sus etapas (eth_syncing las da por orden alfabético)
+  const ORDEN_RETH = ['Era', 'Headers', 'Bodies', 'SenderRecovery', 'Execution', 'PruneSenderRecovery', 'MerkleUnwind', 'AccountHashing',
+    'StorageHashing', 'MerkleExecute', 'TransactionLookup', 'IndexStorageHistory', 'IndexAccountHistory', 'Prune', 'Finish'];
+  const pos = (nm) => { const i = ORDEN_RETH.indexOf(nm); return i < 0 ? 99 : i; };
+
   function eth(clave, r, n) {
     if (!r) return null;
     if (r.error) return { estado: 'mal', texto: tr('Reth no contesta'), pct: 0 };
     const s = r.syncing;
+    if (s && Array.isArray(s.stages)) s.stages = [...s.stages].sort((a, b) => pos(a && a.name) - pos(b && b.name));
     if (!s) {
       if (n && n.elOffline) return { estado: 'espera', texto: tr('Nimbus sin conexión con Reth'), pct: 100 };
       if (n && n.isSyncing && n.syncDistance > 0) return { estado: 'sync', texto: tr('Nimbus: faltan {n} slots', { n: num(n.syncDistance) }), pct: 99 };
