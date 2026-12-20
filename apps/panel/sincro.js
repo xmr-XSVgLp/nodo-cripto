@@ -80,7 +80,8 @@
     if (!s.highest) {
       // Sin objetivo todavía: o Nimbus aún no está al día, o Reth está bajando las cabeceras (lo hace hacia
       // atrás, desde el último bloque, y hasta terminar esa etapa no dice su objetivo ni su avance)
-      const cur0 = (s.stages || []).find((x) => x && x.name && !x.block);
+      // (la etapa Era solo importa archivos ERA si se activa con --era.enable, que aquí no se usa)
+      const cur0 = (s.stages || []).find((x) => x && x.name && x.name !== 'Era' && !x.block);
       if (n && !n.error && !n.isSyncing && cur0) return { estado: 'sync', fase: tr('Etapa {s}', { s: cur0.name }), texto: tr('descargando las cabeceras (hacia atrás); el porcentaje sale al terminar esta etapa'), pct: 0 };
       return { estado: 'espera', texto: tr('Esperando a Nimbus (la capa de consenso)…'), pct: 0 };
     }
