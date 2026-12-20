@@ -31,6 +31,8 @@ const KNOTS_CLI = path.join(HOME, '.local/knots/bin/bitcoin-cli');
 const KNOTS_DATADIR = process.env.KNOTS_DATADIR || '/mnt/knots/Bitcoin';
 const KNOTS_ELECTRS_DIR = process.env.KNOTS_ELECTRS_DIR || '/mnt/knots/electrs-db';
 const KNOTS_SYNC = process.env.KNOTS_SYNC || 'tor';
+// electrs y mempool de Knots (KNOTS_EXPLORADOR=1); sin ellos solo se consulta el nodo
+const KNOTS_WEB = process.env.KNOTS_WEB === '1';
 const SERVICES = [
   ['bitcoind', 'Bitcoin Core'], ['electrs', 'electrs'], ['electrs-ssl', 'electrs SSL'],
   ['mempool-backend', 'mempool backend'], ['mempool-frontend', 'mempool web'],
@@ -301,7 +303,7 @@ function dataDisks(disk) {
   const sys = (() => { try { return fs.statSync('/').dev; } catch { return null; } })();
   const out = new Map();
   const dirs = [['Bitcoin', BTC_DATADIR], ['bloques', BLOCKS_DIR], ['electrs', ELECTRS_DIR], ['Monero', MONERO_DIR]];
-  if (KNOTS_ON) dirs.push(['Knots', KNOTS_DATADIR], ['electrs Knots', KNOTS_ELECTRS_DIR]);
+  if (KNOTS_ON) dirs.push(['Knots', KNOTS_DATADIR], ...(KNOTS_WEB ? [['electrs Knots', KNOTS_ELECTRS_DIR]] : []));
   for (const [label, dir] of dirs) {
     if (!dir) continue;
     let dev; try { dev = fs.statSync(dir).dev; } catch { continue; }
@@ -534,7 +536,7 @@ function moneroPruned() {
 }
 
 async function knots() {
-  const [node, e, m] = await Promise.all([safe(() => bitcoin(knotsRpc)), safe(() => electrs(50011)), safe(() => mempoolApi(8998))]);
+  const [node, e, m] = await Promise.all([safe(() => bitcoin(knotsRpc)), KNOTS_WEB ? safe(() => electrs(50011)) : null, KNOTS_WEB ? safe(() => mempoolApi(8998)) : null]);
   delete node.list;
   return { ...node, syncMode: KNOTS_SYNC, electrs: e, mempool: m };
 }

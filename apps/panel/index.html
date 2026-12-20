@@ -138,7 +138,7 @@ I18N.add({
   "faltan {n}": "{n} behind",
   "slot {s}": "slot {s}",
   "{n} pares": "{n} peers",
-  'Sincroniza desde': 'Syncs from', 'tu Bitcoin Core (red interna); al terminar pasa a Tor': 'your Bitcoin Core (internal network); switches to Tor when done', 'la red, por Tor': 'the network, over Tor',
+  'Sincroniza desde': 'Syncs from', 'la red, por internet directo': 'the network, directly over the internet', 'sin explorador (no entienden las cabeceras BLAKE2b de esta cadena)': 'no explorer (they do not understand this chain\'s BLAKE2b headers)', 'tu Bitcoin Core (red interna); al terminar pasa a Tor': 'your Bitcoin Core (internal network); switches to Tor when done', 'la red, por Tor': 'the network, over Tor',
   'Explorador de Bitcoin Knots (mempool)': 'Bitcoin Knots explorer (mempool)',
   'Panel · nodo': 'Panel · node',
   'Se actualiza cada 10 s · solo lectura · <a href="/">explorador mempool</a>': 'Updates every 10 s · read-only · <a href="/">mempool explorer</a>',
@@ -285,7 +285,7 @@ function render(d) {
   if (k) {
     const kSynced = !k.error && !k.ibd && k.blocks === k.headers;
     if (k.error || !kSynced) problems.push('Knots');
-    const ke = k.electrs || {}, km = k.mempool || {};
+    const ke = k.electrs || {}, km = k.mempool || {}, kweb = !!(k.electrs || k.mempool);
     const keOk = !ke.error && ke.height === k.blocks, kmOk = !km.error && km.height === k.blocks;
     const ip = esc(nodeHost(d));
     $('c-knots').innerHTML = `
@@ -296,16 +296,18 @@ function render(d) {
         <div><div class="v">${ago(k.lastBlockTime)}</div><div class="l">${t('desde el último bloque')}</div></div>
         <div><div class="v">${k.peers ? k.peers.total : '—'}</div><div class="l">${t('conexiones')}</div></div>
       </div>
-      ${SINCRO.html(SINCRO.btc('knots', k, b.headers))}
+      ${SINCRO.html(SINCRO.btc('knots', k, null))}
       <div class="rows">
-        ${row(t('Sincroniza desde'), k.syncMode === 'local' ? t('tu Bitcoin Core (red interna); al terminar pasa a Tor') : t('la red, por Tor'))}
+        ${row(t('Sincroniza desde'), k.syncMode === 'local' ? t('tu Bitcoin Core (red interna); al terminar pasa a Tor') : k.syncMode === 'internet' ? t('la red, por internet directo') : t('la red, por Tor'))}
         ${row(t('Conexiones'), k.peers ? t('{out} salientes · {in} entrantes', { out: k.peers.out, in: k.peers.in }) : '—')}
         ${row(t('Por red'), chips(k.peers && k.peers.byNetwork))}
         ${row(t('Tamaño en disco'), bytes(k.sizeOnDisk))}
-        ${row('electrs', ke.error ? `${dot('bad')} ${esc(ke.error)}` : `${dot(keOk ? 'ok' : 'warn')} ${t('bloque {h} · {v}', { h: num(ke.height), v: esc(ke.version || '') })}`)}
-        ${row('mempool', km.error ? `${dot('bad')} ${esc(km.error)}` : `${dot(kmOk ? 'ok' : 'warn')} ${t('bloque {h} · {n} tx pendientes', { h: num(km.height), n: num(km.count) })}`)}
-        ${row('Trezor / Electrum', `<span class="mono">${ip}:50012:s</span>`)}
-        ${row(t('Explorador'), `<a href="http://${ip}/knots/" target="_blank" rel="noopener">http://${ip}/knots/</a>`)}
+        ${kweb ? [
+          row('electrs', ke.error ? `${dot('bad')} ${esc(ke.error)}` : `${dot(keOk ? 'ok' : 'warn')} ${t('bloque {h} · {v}', { h: num(ke.height), v: esc(ke.version || '') })}`),
+          row('mempool', km.error ? `${dot('bad')} ${esc(km.error)}` : `${dot(kmOk ? 'ok' : 'warn')} ${t('bloque {h} · {n} tx pendientes', { h: num(km.height), n: num(km.count) })}`),
+          row('Trezor / Electrum', `<span class="mono">${ip}:50012:s</span>`),
+          row(t('Explorador'), `<a href="http://${ip}/knots/" target="_blank" rel="noopener">http://${ip}/knots/</a>`),
+        ].join('') : row('electrs / mempool', t('sin explorador (no entienden las cabeceras BLAKE2b de esta cadena)'))}
         ${k.warnings && k.warnings.length ? row(t('Avisos'), `<span style="color:var(--warn)">${esc([].concat(k.warnings).join(' · '))}</span>`) : ''}
       </div>`;
   }

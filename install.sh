@@ -82,10 +82,11 @@ cargar_config() {
   export BTC_UNIDADES_RED XMR_UNIDADES_RED
 
   # Bitcoin Knots (segunda cadena de Bitcoin, opcional)
-  : "${INSTALL_KNOTS:=0}" "${KNOTS_VERSION:=29.5.1.knots20260508}" "${KNOTS_MIN_SIGS:=3}" "${KNOTS_DBCACHE:=2048}" "${KNOTS_SYNC:=local}"
+  : "${INSTALL_KNOTS:=0}" "${KNOTS_VERSION:=29.5.1.knots20260508}" "${KNOTS_MIN_SIGS:=3}" "${KNOTS_DBCACHE:=2048}" "${KNOTS_SYNC:=tor}" "${KNOTS_EXPLORADOR:=0}"
   : "${KNOTS_DIR:=/mnt/knots/Bitcoin}" "${KNOTS_ELECTRS_DIR:=/mnt/knots/electrs-db}"
   KNOTS_DATADIR="${KNOTS_DIR%/}"; KNOTS_ELECTRS_DIR="${KNOTS_ELECTRS_DIR%/}"
-  [[ "$KNOTS_SYNC" == local || "$KNOTS_SYNC" == tor ]] || fallo "KNOTS_SYNC debe ser local o tor (en nodo.conf pone «$KNOTS_SYNC»)."
+  [[ "$KNOTS_SYNC" =~ ^(local|tor|internet)$ ]] || fallo "KNOTS_SYNC debe ser tor, internet o local (en nodo.conf pone «$KNOTS_SYNC»)."
+  [[ "$KNOTS_SYNC" != tor ]] || si "$TOR_ON" || fallo "Con Tor desactivado, Knots no puede ir por Tor: pon KNOTS_SYNC=internet."
   [[ "$KNOTS_DBCACHE" =~ ^[0-9]{3,5}$ ]] || fallo "KNOTS_DBCACHE tiene que ser un número de MB."
   [[ "$KNOTS_VERSION" =~ ^[0-9]+\.[0-9.]+knots[0-9]+$ ]] || fallo "KNOTS_VERSION no parece una versión de Knots (p. ej. 29.5.1.knots20260508)."
   if si "$INSTALL_KNOTS"; then
@@ -101,7 +102,9 @@ cargar_config() {
   fi
   # Mientras sincroniza desde Core, Knots arranca después de él
   KNOTS_DEPENDE=""; [[ "$KNOTS_SYNC" == local ]] && KNOTS_DEPENDE="bitcoind.service"
-  KNOTS_WEB=0; if si "$INSTALL_KNOTS" && si "$INSTALL_MEMPOOL" && si "$INSTALL_ELECTRS"; then KNOTS_WEB=1; fi
+  # electrs y mempool de Knots: solo con KNOTS_EXPLORADOR=1. Las versiones de Knots desde la 29.4 siguen la
+  # cadena BLAKE2b (BIP110), con cabeceras de 164 bytes que el electrs y el mempool de aquí no entienden.
+  KNOTS_WEB=0; if si "$INSTALL_KNOTS" && si "$KNOTS_EXPLORADOR" && si "$INSTALL_MEMPOOL" && si "$INSTALL_ELECTRS"; then KNOTS_WEB=1; fi
   export INSTALL_KNOTS KNOTS_DATADIR KNOTS_ELECTRS_DIR KNOTS_DBCACHE KNOTS_SYNC KNOTS_DEPENDE KNOTS_WEB
 
   # Panel en su propio puerto (HTTP, solo red local)
@@ -577,6 +580,9 @@ paso_knots() {
   local e=""
   if [[ "$KNOTS_SYNC" == local ]]; then
     e+=$'# Primera sincronización: SOLO desde tu Bitcoin Core, por la red interna (nodo-knots lo cambia al terminar)\nconnect=127.0.0.1:8333\nlisten=1\nlistenonion=0\nbind=127.0.0.1:8343\n'
+  elif [[ "$KNOTS_SYNC" == internet ]]; then
+    e+=$'# --- Red: internet directo (sin conexiones entrantes): los otros nodos ven tu IP ---\nlisten=1\nlistenonion=0\nbind=127.0.0.1:8343\n'
+    si "$TOR_ON" && e+=$'# Para nodos .onion, Tor\nonion=127.0.0.1:9050\n'
   elif si "$TOR_ON"; then
     if si "$BITCOIN_LISTEN"; then
       e+=$'# --- Red: Tor ---\nlisten=1\nlistenonion=1\ntorcontrol=127.0.0.1:9051\nbind=127.0.0.1:8343\nbind=127.0.0.1:8345=onion\n'
@@ -643,7 +649,7 @@ paso_electrs() {
   arrancar electrs-ssl "$s"
   info "electrs empieza a indexar cuando Bitcoin Core termine de sincronizar."
   # electrs de Bitcoin Knots: mismo programa, su propia carpeta de trabajo (electrs.toml), índice y puertos
-  if si "$INSTALL_KNOTS"; then
+  if si "$KNOTS_WEB"; then
     carpeta_knots "$KNOTS_ELECTRS_DIR"
     KNOTS_RPC_PASS="$(secreto KNOTS_RPC_PASS)"; export KNOTS_RPC_PASS
     mkdir -p "$HOME/electrs-knots"

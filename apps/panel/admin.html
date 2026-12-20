@@ -667,6 +667,11 @@
 <script>
 I18N.add({
   // Nodos
+  "Conexión a la red": "Network connection", "Por internet": "Over the internet", "Por Tor": "Over Tor", "por internet": "over the internet", "por Tor": "over Tor", "cadena BLAKE2b": "BLAKE2b chain",
+  "Esta versión de Knots sigue la cadena BLAKE2b (BIP110), que se separó de Bitcoin en el bloque 961.631: no puede sincronizar desde tu Bitcoin Core, solo desde otros nodos de esa cadena. Por internet es más rápido, pero esos nodos ven tu IP; por Tor no la ven.": "This Knots version follows the BLAKE2b chain (BIP110), which split from Bitcoin at block 961,631: it cannot sync from your Bitcoin Core, only from other nodes on that chain. Over the internet is faster, but those nodes see your IP; over Tor they don't.",
+  "Sin electrs ni explorador: los de nodo-cripto no entienden las cabeceras de 164 bytes de la cadena BLAKE2b.": "No electrs or explorer: nodo-cripto's do not understand the BLAKE2b chain's 164-byte headers.",
+  "Nodo Bitcoin Knots: sigue la cadena BLAKE2b (BIP110), separada de Bitcoin desde el bloque 961.631. Necesita unos 950 GB.": "Bitcoin Knots node: follows the BLAKE2b chain (BIP110), split from Bitcoin since block 961,631. Needs about 950 GB.",
+  "Elige por dónde sincroniza.": "Choose how it syncs.", "Tor está desactivado (Admin → Red): elige «por internet» o activa Tor.": "Tor is off (Admin → Network): choose \"over the internet\" or turn Tor on.",
   "Nodos": "Nodes",
   "Carpetas": "Folders",
   "Activa o desactiva cada nodo y elige dónde va su cadena. Al guardar se aplica con install.sh en segundo plano: el progreso sale abajo, en «Última tarea». Al desactivar un nodo se paran y se quitan sus servicios; su cadena se queda en la carpeta, por si lo vuelves a activar.": "Turn each node on or off and choose where its chain goes. Saving applies it with install.sh in the background: progress shows below, under \"Last task\". Turning a node off stops and removes its services; its chain stays in its folder in case you turn it on again.",
@@ -1323,9 +1328,9 @@ function renderNodes() {
       <div class="acts"><a href="#cadenas/carpetas" class="st">${esc(t('Mover o copiar su cadena'))}</a></div></div>${bar(true, SINCRO.btc('btc', S.bitcoin, S.bitcoin && S.bitcoin.headers))}</div>
 
     <div class="node ${k.enabled ? '' : 'off'}" id="nodeKnots"><div class="head">${nodeLogo('knots.svg')}<div class="nm"><b>Bitcoin Knots</b> ${tag(k.enabled)}
-      <span class="st">${k.enabled ? `<code>${esc(k.base)}</code> · ${esc(t(k.sync === 'local' ? 'sincroniza desde tu Bitcoin Core' : 'sincroniza por Tor'))}`
-        : esc(t('Segunda cadena de Bitcoin, con su electrs (50011/50012) y su explorador en /knots/. Necesita unos 950 GB.'))}</span></div>
-      <div class="acts">${btns('knots', k.enabled)}</div></div>${bar(k.enabled, SINCRO.btc('knots', S.knots, S.bitcoin && S.bitcoin.headers))}${nodeOpen === 'knots' ? knotsForm(k) : ''}</div>
+      <span class="st">${k.enabled ? `<code>${esc(k.base)}</code> · ${esc(t('cadena BLAKE2b'))} · ${esc(t(k.sync === 'local' ? 'sincroniza desde tu Bitcoin Core' : k.sync === 'internet' ? 'por internet' : 'por Tor'))}`
+        : esc(t('Nodo Bitcoin Knots: sigue la cadena BLAKE2b (BIP110), separada de Bitcoin desde el bloque 961.631. Necesita unos 950 GB.'))}</span></div>
+      <div class="acts">${btns('knots', k.enabled)}</div></div>${bar(k.enabled, SINCRO.btc('knots', S.knots, null))}${nodeOpen === 'knots' ? knotsForm(k) : ''}</div>
 
     <div class="node ${x.enabled ? '' : 'off'}" id="nodeMonero"><div class="head">${nodeLogo('xmr.svg')}<div class="nm"><b>Monero</b> ${tag(x.enabled)}
       <span class="st">${x.enabled ? `<code>${esc(x.dir)}</code> · ${esc(t(x.prune === '1' ? 'cadena podada' : 'cadena completa'))}`
@@ -1344,16 +1349,16 @@ function knotsForm(k) {
     <label for="nfDir">${esc(t('Carpeta'))}</label>
     <input type="text" id="nfDir" class="wide" list="nfDirList" spellcheck="false" value="${esc(k.base)}" placeholder="/mnt/disco2/knots"><datalist id="nfDirList">${opts}</datalist>
     <div class="help" id="nfDirHelp"></div>
-    <span class="lbl">${esc(t('Primera sincronización'))}</span>
-    <div class="seg"><input type="radio" name="nfSync" id="nfSyncL" value="local" ${k.sync === 'local' ? 'checked' : ''}><label for="nfSyncL">${esc(t('Desde tu Bitcoin Core'))}</label>
-      <input type="radio" name="nfSync" id="nfSyncT" value="tor" ${k.sync === 'tor' ? 'checked' : ''}><label for="nfSyncT">${esc(t('Por Tor, desde la red'))}</label></div>
-    <div class="help">${esc(t('Desde tu Bitcoin Core: copia la cadena por la red interna, sin internet, y al terminar pasa solo a Tor. Es lo más rápido.'))}</div>
+    <span class="lbl">${esc(t('Conexión a la red'))}</span>
+    <div class="seg"><input type="radio" name="nfSync" id="nfSyncI" value="internet" ${k.sync === 'internet' || k.sync === 'local' ? 'checked' : ''}><label for="nfSyncI">${esc(t('Por internet'))}</label>
+      <input type="radio" name="nfSync" id="nfSyncT" value="tor" ${k.sync === 'tor' ? 'checked' : ''} ${NODES.knots.tor ? '' : 'disabled'}><label for="nfSyncT">${esc(t('Por Tor'))}</label></div>
+    <div class="help">${esc(t('Esta versión de Knots sigue la cadena BLAKE2b (BIP110), que se separó de Bitcoin en el bloque 961.631: no puede sincronizar desde tu Bitcoin Core, solo desde otros nodos de esa cadena. Por internet es más rápido, pero esos nodos ven tu IP; por Tor no la ven.'))}</div>
     <label for="nfCache">${esc(t('Caché (MB)'))}</label>
     <input type="number" id="nfCache" min="300" max="${NODES.maxDbcache}" step="256" value="${esc(k.dbcache)}">
     <div class="help">${esc(t('Más caché acelera la primera sincronización, pero usa más RAM (hasta {max} MB).', { max: NODES.maxDbcache }))}</div>
   </form>
   ${k.web && !k.dbReady && !k.helperDb ? `<div class="warnbox">${t('El explorador de Knots necesita una base de datos nueva y crearla pide permisos de root. Una sola vez, en una terminal del nodo: <code>cd ~/nodo-cripto &amp;&amp; ./install.sh sistema</code>. Después podrás activarlo desde aquí.')}</div>` : ''}
-  ${k.web ? '' : `<div class="warnbox">${esc(t('mempool o electrs están desactivados: Knots no tendrá explorador.'))}</div>`}
+  ${k.web ? '' : `<div class="warnbox">${esc(t('Sin electrs ni explorador: los de nodo-cripto no entienden las cabeceras de 164 bytes de la cadena BLAKE2b.'))}</div>`}
   <div class="row"><button class="primary" id="nfGo">${esc(t(k.enabled ? 'Guardar y aplicar' : 'Activar Bitcoin Knots'))}</button><button id="nfCancel">${esc(t('Cancelar'))}</button></div>`;
 }
 

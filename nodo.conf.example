@@ -79,9 +79,10 @@ BITCOIN_TOR_ONLY=1
 BITCOIN_PRIVATEBROADCAST=1
 
 # --- Bitcoin Knots (opcional) -------------------------------------------------
-# Segundo nodo de Bitcoin con Bitcoin Knots, a la vez que Bitcoin Core: su propia cadena (~850 GB), su
-# electrs (50011, SSL 50012) y su explorador mempool en http://IP/knots/. No cabe en el disco de Core:
-# en Proxmox, un volumen nuevo para el contenedor, p. ej.  pct set 100 -mp1 local-lvm:1100,mp=/mnt/knots,backup=0
+# Nodo Bitcoin Knots, a la vez que Bitcoin Core, con su propia cadena (~850 GB). Ojo: las versiones de Knots
+# desde la 29.4 siguen la cadena BLAKE2b (BIP110), que se separó de Bitcoin en el bloque 961.631: no es la
+# misma cadena que la de Core y no se puede sincronizar desde él. Se activa también desde el panel
+# (Admin → Cadenas → Nodos). En Proxmox, su disco hay que pasárselo al contenedor (pct set ID -mpN …).
 INSTALL_KNOTS=0
 KNOTS_VERSION=29.5.1.knots20260508
 # Firmas válidas de constructores (github.com/bitcoinknots/guix.sigs) que se exigen para aceptar la descarga
@@ -90,9 +91,12 @@ KNOTS_MIN_SIGS=3
 KNOTS_DIR=/mnt/knots/Bitcoin
 KNOTS_ELECTRS_DIR=/mnt/knots/electrs-db
 KNOTS_DBCACHE=2048
-# Primera sincronización: local = solo desde tu Bitcoin Core (red interna, rápido, sin internet); al
-# terminar, nodo-knots lo cambia solo a «tor» (la red, como Core). tor = desde la red desde el principio.
-KNOTS_SYNC=local
+# Por dónde se conecta: tor (los otros nodos no ven tu IP) o internet (más rápido; ven tu IP).
+# local = solo desde tu Bitcoin Core (red interna); solo sirve con una versión de Knots de la misma cadena que Core.
+KNOTS_SYNC=tor
+# 1 = también su electrs (50011/50012) y su explorador en /knots/. El electrs y el mempool de nodo-cripto no
+# entienden las cabeceras de 164 bytes de la cadena BLAKE2b: déjalo en 0 con las versiones de Knots desde la 29.4.
+KNOTS_EXPLORADOR=0
 
 # --- electrs y mempool --------------------------------------------------------
 ELECTRS_VERSION=v0.12.1

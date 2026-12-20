@@ -392,7 +392,7 @@ async function mountList() {
 // ---------- nodos: activar, configurar y desactivar Bitcoin Knots y Monero ----------
 // Se cambia nodo.conf y se aplica con install.sh, que al desactivar para y quita sus servicios (las cadenas se quedan).
 const NODE_KEYS = ['INSTALL_BITCOIN', 'INSTALL_ELECTRS', 'INSTALL_MEMPOOL', 'INSTALL_KNOTS', 'KNOTS_DIR', 'KNOTS_ELECTRS_DIR', 'KNOTS_DBCACHE',
-  'KNOTS_SYNC', 'KNOTS_VERSION', 'INSTALL_MONERO', 'MONERO_PRUNE', 'INSTALL_XMR_EXPLORER', 'INSTALL_MONERO_RPC_PROXY', 'INSTALL_I2P', 'BITCOIN_BLOCKSDIR'];
+  'KNOTS_SYNC', 'KNOTS_VERSION', 'KNOTS_EXPLORADOR', 'TOR_ACTIVO', 'INSTALL_MONERO', 'MONERO_PRUNE', 'INSTALL_XMR_EXPLORER', 'INSTALL_MONERO_RPC_PROXY', 'INSTALL_I2P', 'BITCOIN_BLOCKSDIR'];
 const NODE_STEPS = { knots: ['knots', 'electrs', 'mempool', 'panel'], monero: ['tor', 'i2p', 'monero', 'rpcproxy', 'explorador', 'mempool', 'panel'] };
 const NEED_GB = { knots: 950, moneroPruned: 140, moneroFull: 300 };
 const noSlash = (v) => String(v || '').replace(/\/+$/, '');
@@ -419,11 +419,12 @@ async function nodesState() {
   const kd = noSlash(c.KNOTS_DIR) || '/mnt/knots/Bitcoin', ke = noSlash(c.KNOTS_ELECTRS_DIR) || '/mnt/knots/electrs-db';
   const md = chainDir('monero');
   const web = c.INSTALL_MEMPOOL !== '0' && c.INSTALL_ELECTRS !== '0';
+  const kweb = web && c.KNOTS_EXPLORADOR === '1';   // electrs y mempool de Knots (no entienden la cadena BLAKE2b)
   return {
     bitcoin: { dir: chainDir('bitcoin'), electrs: c.INSTALL_ELECTRS !== '0', mempool: web },
     knots: { enabled: c.INSTALL_KNOTS === '1', dir: kd, electrsDir: ke, base: path.dirname(kd), dbcache: c.KNOTS_DBCACHE || '2048',
-      sync: c.KNOTS_SYNC || 'local', version: c.KNOTS_VERSION || '', web, has: hasChain('bitcoin', kd), fs: await dfInfo(kd),
-      dbReady: web ? await dbExists('mempool_knots') : true, helperDb: await helperDb() },
+      sync: c.KNOTS_SYNC || 'tor', version: c.KNOTS_VERSION || '', web: kweb, has: hasChain('bitcoin', kd), fs: await dfInfo(kd),
+      dbReady: kweb ? await dbExists('mempool_knots') : true, helperDb: await helperDb(), tor: c.TOR_ACTIVO !== '0' },
     monero: { enabled: c.INSTALL_MONERO !== '0', dir: md, prune: c.MONERO_PRUNE || '1', explorer: c.INSTALL_XMR_EXPLORER !== '0',
       rpcproxy: c.INSTALL_MONERO_RPC_PROXY !== '0', has: hasChain('monero', md), pruned: moneroPruned(md), fs: await dfInfo(md) },
     mounts: await mountList(),
@@ -456,7 +457,8 @@ async function nodeChanges(b) {
     const kd = `${base}/Bitcoin`, ke = `${base}/electrs-db`;
     const otras = [chainDir('bitcoin'), chainDir('electrs'), ...(st.monero.enabled ? [st.monero.dir] : []), blocks].filter(Boolean);
     for (const o of otras) if (overlaps(kd, o) || overlaps(ke, o) || overlaps(base, o)) return { error: `Se solapa con ${o}: Knots necesita su propia carpeta.` };
-    if (!['local', 'tor'].includes(b.sync)) return { error: 'Elige de dónde sincroniza.' };
+    if (!['internet', 'tor'].includes(b.sync)) return { error: 'Elige por dónde sincroniza.' };
+    if (b.sync === 'tor' && !n.tor) return { error: 'Tor está desactivado (Admin → Red): elige «por internet» o activa Tor.' };
     const db = String(b.dbcache || '');
     if (!/^\d{3,5}$/.test(db) || +db < 300 || +db > st.maxDbcache) return { error: `La caché tiene que estar entre 300 y ${st.maxDbcache} MB.` };
     if (n.enabled && kd !== n.dir && n.has) return { error: `La cadena de Knots ya tiene datos en ${n.dir}: no se cambia de carpeta desde aquí (cópiala tú a la nueva con Knots parado, o desactívalo y actívalo con la carpeta nueva para empezar de cero).` };
