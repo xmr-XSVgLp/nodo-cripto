@@ -197,8 +197,29 @@
   /* Terminal de las tareas (install.sh, actualizaciones…): oscura siempre, con colores ANSI */
   .term { margin-top: 10px; border-radius: 10px; overflow: hidden; border: 1px solid #2a3140; background: #0b0f14; box-shadow: 0 10px 28px -18px rgb(0 0 0 / .8); }
   .term-bar { display: flex; align-items: center; gap: 7px; padding: 8px 12px; background: #161b22; border-bottom: 1px solid #21262d; }
-  .term-bar i { width: 11px; height: 11px; border-radius: 50%; background: #f85149; flex: none; }
-  .term-bar i:nth-child(2) { background: #d29922; } .term-bar i:nth-child(3) { background: #3fb950; }
+  .term-bar .td { width: 12px; height: 12px; border-radius: 50%; padding: 0; border: 0; flex: none; cursor: pointer; position: relative; background: #f85149; }
+  .term-bar .td-min { background: #d29922; } .term-bar .td-max { background: #3fb950; }
+  .term-bar .td::after { position: absolute; inset: 0; display: grid; place-items: center; font: 700 9px/1 system-ui, sans-serif; color: rgb(0 0 0 / .55); opacity: 0; }
+  .term-bar:hover .td::after { opacity: 1; }
+  .term-bar .td-close::after { content: '×'; font-size: 11px; } .term-bar .td-min::after { content: '−'; font-size: 11px; } .term-bar .td-max::after { content: '+'; font-size: 11px; }
+  .term-bar .td:focus-visible { outline: 2px solid #58a6ff; outline-offset: 2px; }
+  .term.min pre.term-body { display: none; } .term.min .term-bar { border-bottom: 0; }
+  /* La terminal no va dentro de una tarjeta: flota sobre el fondo */
+  #jobBox { background: none; border: 0; padding: 0; }
+  #jobBox h2 { margin-left: 2px; } #jobBox .note { margin: 0 2px 4px; }
+  #jobBox .term { margin-top: 8px; box-shadow: 0 22px 50px -18px rgb(0 0 0 / .85), 0 0 0 1px rgb(255 255 255 / .02); }
+  /* Maximizada: ocupa toda la ventana, por encima de todo */
+  .term.max { position: fixed; inset: 0; z-index: 60; margin: 0; border-radius: 0; border: 0; display: flex; flex-direction: column; }
+  .term.max pre.term-body { max-height: none; flex: 1; padding: 16px 22px; font-size: 13px; }
+  body.term-max { overflow: hidden; }
+  .term-fab { position: fixed; right: 22px; bottom: 22px; z-index: 40; width: 46px; height: 46px; border-radius: 12px; padding: 0; display: grid; place-items: center;
+    background: #161b22; border: 1px solid #2a3140; color: #c9d1d9; box-shadow: 0 10px 26px -10px rgb(0 0 0 / .7); cursor: pointer; }
+  .term-fab:hover { border-color: #58a6ff; color: #fff; }
+  .term-fab svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .term-fab i { position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: #3fb950; display: none; }
+  .term-fab.run i { display: block; animation: termpulso 1.2s ease-in-out infinite; }
+  @keyframes termpulso { 50% { opacity: .25; transform: scale(.7); } }
+  @media (prefers-reduced-motion: reduce) { .term-fab.run i { animation: none; } }
   .term-bar span { margin-left: 8px; color: #8b949e; font: 12px "JetBrains Mono", "Fira Code", "Cascadia Code", "DejaVu Sans Mono", ui-monospace, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   pre.term-body { margin: 0; border: 0; border-radius: 0; background: #0b0f14; color: #c9d1d9; padding: 12px 16px; max-height: 480px;
     font: 12.5px/1.6 "JetBrains Mono", "Fira Code", "Cascadia Code", "DejaVu Sans Mono", "Liberation Mono", ui-monospace, monospace; tab-size: 4; }
@@ -727,13 +748,21 @@
   <section id="jobBox" hidden>
     <h2 data-i18n>Última tarea</h2>
     <p class="note" id="jobInfo"></p>
-    <div class="term"><div class="term-bar"><i></i><i></i><i></i><span id="jobTitle">nodo@nodo-cripto</span></div><pre id="jobLog" class="term-body"></pre></div>
+    <div class="term" id="jobTerm"><div class="term-bar">
+      <button type="button" class="td td-close" id="termClose" title="Cerrar (queda un icono abajo a la derecha)" aria-label="Cerrar la terminal" data-i18n-attr="title,aria-label"></button>
+      <button type="button" class="td td-min" id="termMin" title="Minimizar" aria-label="Minimizar la terminal" data-i18n-attr="title,aria-label"></button>
+      <button type="button" class="td td-max" id="termMax" title="Maximizar" aria-label="Maximizar la terminal" data-i18n-attr="title,aria-label"></button>
+      <span id="jobTitle">nodo@nodo-cripto</span></div><pre id="jobLog" class="term-body"></pre></div>
   </section>
+  <button type="button" class="term-fab" id="termFab" hidden title="Mostrar la terminal" aria-label="Mostrar la terminal" data-i18n-attr="title,aria-label">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="2.5"/><path d="m7 9 3 3-3 3M12.5 15H17"/></svg><i></i></button>
 </main>
 
 <script>
 I18N.add({
   // Red por cadenas y test de conexión
+  "Cerrar (queda un icono abajo a la derecha)": "Close (an icon stays at the bottom right)", "Cerrar la terminal": "Close the terminal", "Minimizar": "Minimise", "Minimizar la terminal": "Minimise the terminal",
+  "Maximizar": "Maximise", "Maximizar (toda la ventana; Esc para salir)": "Maximise (whole window; Esc to exit)", "Maximizar la terminal": "Maximise the terminal", "Mostrar la terminal": "Show the terminal", "Restaurar": "Restore",
   "Agente del panel": "Panel agent", "comprobando…": "checking…", "actualizado solo a {c}": "updated itself to {c}", "igual que en el repositorio": "same as in the repository",
   "Nodo (LXC del panel)": "Node (panel LXC)", "DNS configurados:": "Configured DNS:",
   "Es la IP que ven los nodos que se conectan sin Tor: Knots por internet y Monero si sincroniza por internet.": "It's the IP seen by nodes connecting without Tor: Knots over the internet and Monero if it syncs over the internet.",
@@ -1286,7 +1315,7 @@ function dbHelp() { if (ST) $('dbcacheHelp').textContent = t('Entre 300 y {max} 
 function showJob(j) {
   lastJob = j; lastJobRunning = !!(j && j.running);
   if (!j) return;
-  $('jobBox').hidden = false;
+  aplicarTerm();
   const when = new Date(j.started).toLocaleString(I18N.locale);
   $('jobInfo').innerHTML = `<code>${esc(j.steps.join(' '))}</code> · ${esc(when)} · ` +
     (j.running ? `<b style="color:var(--warn)">${esc(t('en marcha…'))}</b>` : j.ok ? `<b style="color:var(--ok)">${esc(t('terminada bien'))}</b>` : `<b style="color:var(--bad)">${esc(t('terminada con error'))}</b>`);
@@ -1296,6 +1325,34 @@ function showJob(j) {
   if (atEnd) pre.scrollTop = pre.scrollHeight;
 }
 let lastJob = null, lastJobRunning = false;
+
+// Ventana de la terminal: normal, minimizada (solo la barra), maximizada o cerrada (solo el icono flotante).
+// Se recuerda en el navegador.
+let termEstado = (() => { try { return localStorage.getItem('nodo-term') || 'normal'; } catch { return 'normal'; } })();
+function aplicarTerm() {
+  const hay = !!lastJob;
+  const cerrada = termEstado === 'cerrada';
+  $('jobBox').hidden = !hay || cerrada;
+  $('termFab').hidden = !hay || !cerrada;
+  $('termFab').classList.toggle('run', lastJobRunning);
+  $('jobTerm').classList.toggle('min', termEstado === 'min');
+  $('jobTerm').classList.toggle('max', termEstado === 'max' && hay);
+  document.body.classList.toggle('term-max', termEstado === 'max' && hay);
+  $('termMin').title = t(termEstado === 'min' ? 'Restaurar' : 'Minimizar');
+  $('termMax').title = t(termEstado === 'max' ? 'Restaurar' : 'Maximizar (toda la ventana; Esc para salir)');
+}
+function ponerTerm(e) {
+  termEstado = e;
+  try { localStorage.setItem('nodo-term', e); } catch { /* sin almacenamiento */ }
+  aplicarTerm();
+  if (e !== 'cerrada' && e !== 'min') { const pre = $('jobLog'); pre.scrollTop = pre.scrollHeight; }
+}
+$('termClose').addEventListener('click', () => ponerTerm('cerrada'));
+$('termMin').addEventListener('click', () => ponerTerm(termEstado === 'min' ? 'normal' : 'min'));
+$('termMax').addEventListener('click', () => ponerTerm(termEstado === 'max' ? 'normal' : 'max'));
+$('termFab').addEventListener('click', () => { ponerTerm('normal'); $('jobBox').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && termEstado === 'max') ponerTerm('normal'); });
+$('jobTerm').querySelector('.term-bar').addEventListener('dblclick', (e) => { if (!e.target.closest('.td')) ponerTerm(termEstado === 'max' ? 'normal' : 'max'); });
 
 // Colores de terminal (\e[…m) → HTML. Las líneas sin colores (herramientas como nodo-actualizar) se colorean
 // por su forma: hora en gris, ERROR en rojo, AVISO en amarillo, ✔ y «hecho» en verde, ==> en azul.
