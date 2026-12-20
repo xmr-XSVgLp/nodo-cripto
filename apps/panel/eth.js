@@ -26,13 +26,14 @@ const PANEL_PORT = parseInt(process.env.PANEL_PORT || '8090', 10);
 const TOKEN_MS = 3 * 60 * 60 * 1000;      // la contraseña del script vale 3 h (se alarga mientras avanza)
 const POLL_MS = 15000;
 const SERVICIOS = { reth: 'Reth (Ethereum)', nimbus: 'Nimbus (Ethereum)' };
-// Servidores públicos de checkpoint (https://eth-clients.github.io/checkpoint-sync-endpoints/): se piden dos
-// distintos y tienen que dar el mismo bloque final.
+// Servidores públicos de checkpoint (https://eth-clients.github.io/checkpoint-sync-endpoints/): del primero se
+// descarga el estado y el segundo comprueba el bloque final. Solo los que aceptan TLS 1.2 (el cliente HTTP de
+// Nimbus no habla TLS 1.3; beaconstate.ethstaker.cc solo da TLS 1.3, comprobado el 20 dic 2026).
 const CHECKPOINTS = {
-  ethstaker: 'https://beaconstate.ethstaker.cc',
-  beaconcha: 'https://sync-mainnet.beaconcha.in',
   sigp: 'https://mainnet.checkpoint.sigp.io',
+  beaconcha: 'https://sync-mainnet.beaconcha.in',
   attestant: 'https://mainnet-checkpoint-sync.attestant.io',
+  chainsafe: 'https://beaconstate-mainnet.chainsafe.io',
 };
 
 // ---------- utilidades ----------
@@ -96,7 +97,7 @@ function porDefecto() {
   if (r.ip) { const p = r.ip.split('.'); const n = +p[3] + 1; if (n < 255) ip = `${p.slice(0, 3).join('.')}.${n}/${r.prefijo}`; }
   return {
     modo: 'nvme', volGb: 2000, hddDir: '/mnt/hdd4t', ram: 12288, nucleos: 6, ip, gw: r.gw || '', ctid: '',
-    almacen: 'local-lvm', checkpoint1: 'ethstaker', checkpoint2: 'sigp',
+    almacen: 'local-lvm', checkpoint1: 'sigp', checkpoint2: 'beaconcha',
   };
 }
 

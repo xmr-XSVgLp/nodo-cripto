@@ -212,32 +212,15 @@ ok "servicios reth y nimbus; el panel ($PANEL_IP) entra solo con su clave y solo
 
 # --- 8. Checkpoint de Nimbus -------------------------------------------------------------------
 paso "Punto de partida de la cadena de consenso (checkpoint)"
+# El estado se descarga de CHECKPOINT1 y, ya con Nimbus en marcha (paso 9), su bloque final se compara con el
+# de CHECKPOINT2. (La verificación con cliente ligero, --trusted-block-root, no vale: estos servidores no dan
+# esos datos.) El cliente HTTP de Nimbus solo habla TLS 1.2 y solo prueba la primera dirección del servidor:
+# sin IPv6 en la red fallaba, así que mientras dura se fija la IPv4 del servidor en /etc/hosts del LXC.
 if dentro test -f /mnt/eth/nimbus/.checkpoint-ok; then ok "Nimbus ya parte de un checkpoint"
 else
-  # Un intento anterior que falló puede haber dejado la base de datos a medias: se empieza de cero
+  dentro systemctl stop nimbus.service 2>/dev/null || true
   dentro rm -rf /mnt/eth/nimbus/db
   dentro install -d -m 700 -o eth -g eth /mnt/eth/nimbus
-  raiz=""
-  # Los servidores pueden ir una época (~6 min) por detrás uno del otro: se reintenta hasta ~10 min
-  for ((i = 0; i < 20; i++)); do
-    raiz="$(dentro python3 -I - "$CHECKPOINT1" "$CHECKPOINT2" <<'PY' 2>/dev/null || true
-import json, re, sys, urllib.request
-def root(u):
-    with urllib.request.urlopen(u.rstrip('/') + '/eth/v1/beacon/blocks/finalized/root', timeout=20) as r:
-        x = json.load(r)['data']['root']
-    return x if x.startswith('0x') else '0x' + x
-a, b = root(sys.argv[1]), root(sys.argv[2])
-print(a if a == b and re.fullmatch(r'0x[0-9a-f]{64}', a) else '')
-PY
-)"
-    [[ -n "$raiz" ]] && break
-    (( i == 0 )) && info "los dos servidores aún no coinciden (uno puede ir una época por detrás): espero…"
-    sleep 30
-  done
-  [[ -n "$raiz" ]] || fallo "Los dos servidores de checkpoint no dan el mismo bloque final (o no contestan). Vuelve a probar en unos minutos."
-  ok "bloque final $raiz (igual en ${CHECKPOINT1#https://} y ${CHECKPOINT2#https://})"
-  # El cliente HTTP de Nimbus prueba solo la primera dirección del servidor y, si es IPv6 y la red no lo tiene,
-  # falla («Network is unreachable»). Mientras dura, se fija su IPv4 en /etc/hosts del LXC.
   cp_host="${CHECKPOINT1#https://}"; cp_host="${cp_host%%/*}"
   cp_ip="$(dentro getent ahostsv4 "$cp_host" | awk 'NR==1 {print $1}')"
   if [[ "$cp_ip" =~ ^[0-9.]+$ ]]; then
@@ -245,11 +228,11 @@ PY
   fi
   cp_ok=0
   dentro runuser -u eth -- /usr/local/bin/nimbus_beacon_node trustedNodeSync --network=mainnet \
-    --data-dir=/mnt/eth/nimbus --trusted-node-url="$CHECKPOINT1" --trusted-block-root="$raiz" --backfill=false && cp_ok=1
+    --data-dir=/mnt/eth/nimbus --trusted-node-url="$CHECKPOINT1" --backfill=false && cp_ok=1
   dentro sed -i '/# nodo-eth checkpoint$/d' /etc/hosts
-  (( cp_ok )) || fallo "Nimbus no pudo arrancar desde el checkpoint (mira el mensaje de arriba). Vuelve a ejecutar el mismo comando."
+  (( cp_ok )) || fallo "Nimbus no pudo arrancar desde el checkpoint de ${CHECKPOINT1#https://} (mira el mensaje de arriba). Vuelve a ejecutar el mismo comando."
   dentro touch /mnt/eth/nimbus/.checkpoint-ok
-  ok "Nimbus parte del checkpoint verificado"
+  ok "Nimbus parte del checkpoint de ${CHECKPOINT1#https://}"
 fi
 
 # --- 9. Arrancar y avisar al panel -------------------------------------------------------------
@@ -257,6 +240,26 @@ paso "Arrancar Reth y Nimbus y avisar al panel"
 dentro systemctl enable -q --now reth.service nimbus.service
 sleep 3
 dentro systemctl is-active --quiet reth.service || aviso "reth no está en marcha todavía: mira  pct exec $CTID -- journalctl -u reth -n 50"
+# Comprobación del checkpoint: el bloque final de Nimbus tiene que ser el mismo que da otro servidor
+info "comprobando el checkpoint con ${CHECKPOINT2#https://}…"
+igual=""
+for ((i = 0; i < 12; i++)); do
+  sleep 20
+  igual="$(dentro python3 -I - "$CHECKPOINT2" <<'PY' 2>/dev/null || true
+import json, sys, urllib.request
+def get(u):
+    with urllib.request.urlopen(u, timeout=20) as r:
+        return json.load(r)['data']
+mio = get('http://127.0.0.1:5052/eth/v1/beacon/headers/finalized')
+otro = get(sys.argv[1].rstrip('/') + '/eth/v1/beacon/blocks/finalized/root')['root']
+otro = otro if otro.startswith('0x') else '0x' + otro
+print('si' if mio['root'] == otro else 'no')
+PY
+)"
+  [[ "$igual" == si ]] && break
+done
+if [[ "$igual" == si ]]; then ok "el bloque final de Nimbus coincide con el de ${CHECKPOINT2#https://}"
+else aviso "no he podido confirmar que el bloque final de Nimbus coincida con ${CHECKPOINT2#https://} (puede ir una época por detrás): compáralo en el panel o en beaconcha.in"; fi
 hostkey="$(dentro cat /etc/ssh/ssh_host_ed25519_key.pub | awk '{print $1" "$2}')"
 versiones="$(dentro cat /etc/ethereum/versiones | tr '\n' ' ')"
 resp="$(curl -fsS -m 30 -X POST -H 'Content-Type: application/json' \
