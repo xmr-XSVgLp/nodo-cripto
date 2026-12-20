@@ -9,6 +9,7 @@
 #   actualizar reth VERSIÓN SHA256           (sudo nodo-eth-programas: descarga oficial + SHA-256)
 #   actualizar nimbus VERSIÓN ARCHIVO SHA256
 #   ip                                       IP pública con la que sale este LXC a internet (según ipleak.net)
+#   actualizar-agente COMMIT SHA SHA         este agente y nodo-eth-programas, del repositorio de /etc/ethereum/repo
 #   test                                     IP pública + test de fugas de DNS (bash.ws) + /etc/resolv.conf de este LXC
 # Nada de esto pasa por una shell: cada argumento se valida y se ejecuta un programa fijo.
 import json
@@ -211,6 +212,15 @@ def test_red():
     salir(out)
 
 
+def huella(ruta):
+    import hashlib
+    try:
+        with open(ruta, 'rb') as f:
+            return hashlib.sha256(f.read()).hexdigest()
+    except OSError:
+        return None
+
+
 def estado():
     with open('/proc/uptime') as f:
         up = float(f.read().split()[0])
@@ -247,7 +257,15 @@ def main():
         salir(error='sin orden')
     o, a = orden[0], orden[1:]
     if o == 'ping' and not a:
-        salir({'ok': True, 'versions': versiones()})
+        salir({'ok': True, 'versions': versiones(), 'agente': huella('/usr/local/bin/nodo-eth-agente'),
+               'programas': huella('/usr/local/sbin/nodo-eth-programas'), 'repo': os.path.exists('/etc/ethereum/repo')})
+    if o == 'actualizar-agente' and len(a) == 3 and re.fullmatch(r'[0-9a-f]{40}', a[0]) \
+            and re.fullmatch(r'[0-9a-f]{64}', a[1]) and re.fullmatch(r'[0-9a-f]{64}', a[2]):
+        r = ejecutar(['sudo', '-n', '/usr/local/sbin/nodo-eth-programas', 'agente', *a], timeout=180)
+        salida = (r.stdout + r.stderr).strip()[-1000:]
+        if r.returncode:
+            salir(error=salida or 'no se pudo actualizar el agente')
+        salir({'ok': True, 'output': salida})
     if o == 'estado' and not a:
         estado()
     if o == 'test' and not a:

@@ -2,6 +2,10 @@
 # nodo-eth-programas — instala o actualiza Reth o Nimbus en el LXC de Ethereum (como root).
 #   nodo-eth-programas reth   VERSIÓN SHA256                  p. ej. v2.12.1 21eb…
 #   nodo-eth-programas nimbus VERSIÓN ARCHIVO.tar.gz SHA256   p. ej. v26.12.0 nimbus-eth2_Linux_amd64_….tar.gz c1d2…
+#   nodo-eth-programas agente COMMIT SHA256_AGENTE SHA256_PROGRAMAS
+#       actualiza el agente del panel (nodo-eth-agente) y este mismo programa desde el repositorio de nodo-cripto en
+#       GitHub, en ese commit: solo de /etc/ethereum/repo («usuario/repositorio», lo escribe la instalación y el
+#       panel no lo puede cambiar) y solo si los SHA-256 coinciden con los que da el panel.
 # Solo descarga de las releases oficiales en GitHub (paradigmxyz/reth y status-im/nimbus-eth2) y solo
 # instala si el SHA-256 coincide con el que se le da (el del repositorio nodo-cripto, comprobado con la
 # firma PGP de Reth y el SHA-512 de Nimbus). Si el servicio estaba en marcha, lo reinicia con la versión nueva.
@@ -14,6 +18,30 @@ fallo() { echo "ERROR: $*" >&2; exit 1; }
 [[ "$(dpkg --print-architecture)" == amd64 ]] || fallo "solo hay binarios preparados para amd64"
 
 prog="${1:-}"
+
+# --- Agente del panel y este programa, desde el repositorio (ver arriba) ---
+if [[ "$prog" == agente ]]; then
+  (( $# == 4 )) || fallo "uso: nodo-eth-programas agente COMMIT SHA256_AGENTE SHA256_PROGRAMAS"
+  commit="$2" sa="$3" sp="$4"
+  [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || fallo "commit no válido"
+  [[ "$sa" =~ ^[0-9a-f]{64}$ && "$sp" =~ ^[0-9a-f]{64}$ ]] || fallo "SHA-256 no válido"
+  repo="$(tr -d '[:space:]' < /etc/ethereum/repo 2>/dev/null || true)"
+  [[ "$repo" =~ ^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$ ]] || fallo "falta /etc/ethereum/repo (usuario/repositorio de nodo-cripto en GitHub)"
+  t="$(mktemp -d)"; trap 'rm -rf "$t"' EXIT
+  for f in nodo-eth-agente nodo-eth-programas; do
+    curl -fsSL --retry 3 --proto '=https' -o "$t/$f" "https://raw.githubusercontent.com/$repo/$commit/ethereum/$f" || fallo "no se pudo descargar $f de $repo@$commit"
+  done
+  echo "$sa  $t/nodo-eth-agente" | sha256sum -c --quiet - || fallo "el SHA-256 del agente no coincide: no se instala"
+  echo "$sp  $t/nodo-eth-programas" | sha256sum -c --quiet - || fallo "el SHA-256 de nodo-eth-programas no coincide: no se instala"
+  python3 -I -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' "$t/nodo-eth-agente" || fallo "el agente descargado no es Python válido"
+  bash -n "$t/nodo-eth-programas" || fallo "nodo-eth-programas descargado no es válido"
+  # Archivo nuevo y luego mv: no se pisa el que está en marcha
+  install -m 755 "$t/nodo-eth-agente" /usr/local/bin/nodo-eth-agente.nuevo && mv -f /usr/local/bin/nodo-eth-agente.nuevo /usr/local/bin/nodo-eth-agente
+  install -m 755 "$t/nodo-eth-programas" /usr/local/sbin/nodo-eth-programas.nuevo && mv -f /usr/local/sbin/nodo-eth-programas.nuevo /usr/local/sbin/nodo-eth-programas
+  echo "agente actualizado a ${commit:0:7} ($repo)"
+  exit 0
+fi
+
 case "$prog" in
   reth)
     (( $# == 3 )) || fallo "uso: nodo-eth-programas reth VERSIÓN SHA256"
@@ -29,7 +57,7 @@ case "$prog" in
     [[ "$archivo" =~ ^nimbus-eth2_Linux_amd64_${ver#v}_[0-9a-f]{7,12}\.tar\.gz$ ]] || fallo "archivo de Nimbus no válido: $archivo"
     url="https://github.com/status-im/nimbus-eth2/releases/download/${ver}/${archivo}"
     unidad=nimbus ;;
-  *) fallo "uso: nodo-eth-programas reth|nimbus …" ;;
+  *) fallo "uso: nodo-eth-programas reth|nimbus|agente …" ;;
 esac
 [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || fallo "SHA-256 no válido"
 

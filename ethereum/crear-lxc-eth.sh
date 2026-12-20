@@ -194,6 +194,9 @@ pct push "$CTID" "$T/nodo-eth-agente" /usr/local/bin/nodo-eth-agente --perms 075
 dentro bash -c 'install -d -m 750 -o root -g eth /etc/ethereum
 [[ -s /etc/ethereum/jwt.hex ]] || python3 -I -c "import secrets; print(secrets.token_hex(32))" > /etc/ethereum/jwt.hex
 chown root:eth /etc/ethereum/jwt.hex; chmod 640 /etc/ethereum/jwt.hex'
+# De dónde puede actualizarse el agente del panel (nodo-eth-programas agente): solo de este repositorio de GitHub
+if [[ "$REPO_GH" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then dentro bash -c "echo '$REPO_GH' > /etc/ethereum/repo; chmod 644 /etc/ethereum/repo"
+else aviso "el repositorio de nodo-cripto no es de GitHub: el agente del panel no se podrá actualizar solo"; fi
 if [[ "$MODO" == mixto ]]; then extra='RETH_EXTRA=--datadir.static-files /mnt/eth-historial/static_files'; else extra='RETH_EXTRA='; fi
 dentro bash -c "printf '%s\n' '# Opciones de Reth de este LXC (las pone el panel del nodo)' '$extra' > /etc/ethereum/reth.env"
 dentro bash -c 'cat > /etc/sudoers.d/nodo-eth.tmp <<EOF

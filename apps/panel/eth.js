@@ -156,13 +156,22 @@ function heredoc(nombre, archivo) {
   return `archivo_${nombre}() {\n  cat <<'${fin}'\n${txt.replace(/\n?$/, '\n')}${fin}\n}\n`;
 }
 
+// «usuario/repositorio» de GitHub a partir del remoto origin (https o ssh); vacío si no es de GitHub
+function repoGithub() {
+  try {
+    const url = require('child_process').execFileSync('git', ['-C', REPO, 'remote', 'get-url', 'origin'], { timeout: 5000 }).toString().trim();
+    const m = url.match(/github\.com[:/]([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/);
+    return m ? `${m[1]}/${m[2]}` : '';
+  } catch { return ''; }
+}
+
 function generarScript(o, token, pub) {
   const v = versionesRepo();
   for (const k of ['RETH_VERSION', 'RETH_SHA256', 'NIMBUS_VERSION', 'NIMBUS_ARCHIVO', 'NIMBUS_SHA256']) if (!v[k]) throw new Error(`Falta ${k} en ethereum/versiones.env`);
   const ip = lanIp();
   if (!ip) throw new Error('No sé la IP de este nodo (LAN_IP).');
   const datos = {
-    PANEL_URL: `http://${ip}:${PANEL_PORT}`, PANEL_IP: ip, TOKEN: token, PUBKEY: pub,
+    PANEL_URL: `http://${ip}:${PANEL_PORT}`, PANEL_IP: ip, TOKEN: token, PUBKEY: pub, REPO_GH: repoGithub(),
     CTID: o.ctid, NOMBRE: 'nodo-eth', RAM: String(o.ram), SWAP: '2048', NUCLEOS: String(o.nucleos),
     ALMACEN: o.almacen, RAIZ: '16', VOL_GB: String(o.volGb), MODO: o.modo, HDD_DIR: o.hddDir,
     IP: o.ip, GW: o.gw, PUENTE: 'auto', VLAN: 'auto',
@@ -218,11 +227,40 @@ async function pedirIp() {
   catch (e) { ipSalida = { error: /orden no permitida/.test(e.message) ? 'el agente del LXC es antiguo: cópialo de nuevo (pct pull/push)' : e.message, ts: Date.now() }; }
 }
 
+// ---------- agente del LXC al día con el repositorio ----------
+// Si el agente (o nodo-eth-programas) del LXC no es igual que el del repositorio, se le pide que se actualice
+// él mismo desde GitHub, en el commit actual del repositorio y con los SHA-256 de aquí (ver nodo-eth-programas agente).
+let agente = null;   // { aldia, actualizado, error, ts }
+async function revisarAgente() {
+  if (E.fase !== 'instalado') { agente = null; return; }
+  try {
+    const p = await ssh(['ping']);
+    if (!p.agente) { agente = { error: 'el agente del LXC aún no sabe actualizarse: cópialo una vez a mano (pct pull/push)', ts: Date.now() }; return; }
+    const sa = sha256(fs.readFileSync(path.join(DIR_ETH, 'nodo-eth-agente')));
+    const sp = sha256(fs.readFileSync(path.join(DIR_ETH, 'nodo-eth-programas')));
+    if (p.agente === sa && p.programas === sp) { agente = { aldia: true, ts: Date.now() }; return; }
+    if (!p.repo) { agente = { error: 'falta /etc/ethereum/repo en el LXC (usuario/repositorio de nodo-cripto en GitHub)', ts: Date.now() }; return; }
+    const commit = (await run('git', ['-C', REPO, 'rev-parse', 'HEAD'])).trim();
+    const remotas = (await run('git', ['-C', REPO, 'branch', '-r', '--contains', commit])).trim();
+    if (!/^[0-9a-f]{40}$/.test(commit) || !remotas) { agente = { error: 'el commit actual del repositorio no está en GitHub: no se puede actualizar el agente desde ahí', ts: Date.now() }; return; }
+    const r = await ssh(['actualizar-agente', commit, sa, sp], 200000);
+    agente = { aldia: true, actualizado: Date.now(), commit: commit.slice(0, 7), output: r.output, ts: Date.now() };
+  } catch (e) { agente = { error: e.message, ts: Date.now() }; }
+}
+
 // Lo arranca server.js (admin.js --hash también carga este módulo y no debe conectarse a nada)
 let sondeo = null;
 function iniciar() {
   if (sondeo) return;
   sondeo = setInterval(sondear, POLL_MS); sondear();
+  setTimeout(revisarAgente, 30000); setInterval(revisarAgente, 60 * 60 * 1000);
+  // Tras una actualización de nodo-cripto (cambia el commit del repositorio), se revisa enseguida
+  let visto = null;
+  setInterval(async () => {
+    let h = null; try { h = (await run('git', ['-C', REPO, 'rev-parse', 'HEAD'])).trim(); } catch { return; }
+    if (visto && h !== visto) revisarAgente();
+    visto = h;
+  }, 2 * 60 * 1000);
   // Cada 10 min; si la última vez falló (p. ej. el agente aún no estaba actualizado), cada minuto
   setTimeout(pedirIp, 5000);
   setInterval(() => { if (!ipSalida || ipSalida.error || Date.now() - ipSalida.ts > 10 * 60 * 1000 - 5000) pedirIp(); }, 60 * 1000);
@@ -320,7 +358,7 @@ function estadoAdmin() {
     estado: ultimo.estado, estadoTs: ultimo.ts, error: ultimo.error,
     repo: { reth: v.RETH_VERSION || null, nimbus: v.NIMBUS_VERSION || null },
     actualizable: { reth: !!(inst.reth && v.RETH_VERSION && inst.reth !== v.RETH_VERSION), nimbus: !!(inst.nimbus && v.NIMBUS_VERSION && inst.nimbus !== v.NIMBUS_VERSION) },
-    tarea, checkpoints: CHECKPOINTS, repoOk: !!REPO && fs.existsSync(path.join(DIR_ETH, 'crear-lxc-eth.sh')),
+    tarea, agente, checkpoints: CHECKPOINTS, repoOk: !!REPO && fs.existsSync(path.join(DIR_ETH, 'crear-lxc-eth.sh')),
   };
 }
 

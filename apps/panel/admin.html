@@ -723,6 +723,7 @@
 <script>
 I18N.add({
   // Red por cadenas y test de conexión
+  "Agente del panel": "Panel agent", "comprobando…": "checking…", "actualizado solo a {c}": "updated itself to {c}", "igual que en el repositorio": "same as in the repository",
   "Nodo (LXC del panel)": "Node (panel LXC)", "DNS configurados:": "Configured DNS:",
   "Es la IP que ven los nodos que se conectan sin Tor: Knots por internet y Monero si sincroniza por internet.": "It's the IP seen by nodes connecting without Tor: Knots over the internet and Monero if it syncs over the internet.",
   "Es la IP que ven los nodos de Ethereum: Reth y Nimbus van siempre por internet.": "It's the IP Ethereum nodes see: Reth and Nimbus always go over the internet.",
@@ -1662,6 +1663,10 @@ function renderEth() {
     $('ethVer').innerHTML = `<tr><th>${esc(t('Programa'))}</th><th>${esc(t('Instalada'))}</th><th>${esc(t('En el repositorio'))}</th><th></th></tr>` + ['reth', 'nimbus'].map((p) =>
       `<tr><td>${p === 'reth' ? 'Reth' : 'Nimbus'}</td><td><code>${esc(inst[p] || '—')}</code></td><td><code>${esc(E.repo[p] || '—')}</code></td><td class="acts">${E.actualizable[p]
         ? `<button class="primary" data-ethupd="${p}" ${E.tarea && E.tarea.running ? 'disabled' : ''}>${esc(t('Actualizar'))}</button>` : `<span class="st">${esc(t(inst[p] ? 'al día' : ''))}</span>`}</td></tr>`).join('');
+    const ag = E.agente;
+    $('ethVer').innerHTML += `<tr><td>${esc(t('Agente del panel'))}</td><td colspan="2">${!ag ? esc(t('comprobando…'))
+      : ag.error ? `<span style="color:var(--warn)">${esc(ag.error)}</span>`
+      : ag.actualizado ? esc(t('actualizado solo a {c}', { c: ag.commit })) : esc(t('igual que en el repositorio'))}</td><td class="acts">${ag && ag.aldia ? `<span class="st">${esc(t('al día'))}</span>` : ''}</td></tr>`;
     const tk = E.tarea;
     $('ethTask').hidden = !tk;
     if (tk) $('ethTask').textContent = `${tk.prog} ${tk.version}: ${tk.running ? t('actualizando… (descarga, comprobación y reinicio)') : tk.ok ? t('hecho') : t('error')}\n${tk.output || ''}`;
