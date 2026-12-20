@@ -722,6 +722,7 @@
 <script>
 I18N.add({
   // Red por cadenas y test de conexión
+  "Se aplicará": "Will apply", "todos los pasos (cambia el instalador o es la primera vez)": "all steps (the installer changed or it is the first time)", "nada: los cambios no afectan a lo instalado": "nothing: the changes don't affect what is installed",
   "General": "General", "Test de conexión": "Connection test", "desactivado. Actívalo en Admin → Cadenas → Nodos.": "turned off. Turn it on in Admin → Blockchains → Nodes.",
   "Sigue la cadena BLAKE2b (BIP110): solo se conecta a nodos de esa cadena, no a los de Bitcoin Core.": "It follows the BLAKE2b chain (BIP110): it only connects to nodes on that chain, not to Bitcoin Core ones.",
   "Solo por Tor: los nodos de la cadena BLAKE2b no ven tu IP. Más lento.": "Tor only: the BLAKE2b chain's nodes don't see your IP. Slower.",
@@ -1998,7 +1999,9 @@ function renderUpdates() {
     `<span class="lbl">${esc(t('Versión instalada'))}</span><span>${a ? `<code>${esc(a.hash)}</code> · ${esc(fdate(a.fecha))} · ${esc(a.asunto)}` : '—'}</span>` +
     `<span class="lbl">${esc(t('Rama'))}</span><span><code>${esc(u.rama)}</code>${u.origen ? ` ← <code>${esc(u.origen)}</code>` : ''}</span>` +
     `<span class="lbl">${esc(t('Última comprobación'))}</span><span>${esc(fdate(u.comprobado))}${u.error ? ` · <b style="color:var(--bad)">${esc(t('error'))}: ${esc(u.error)}</b>` : ''}</span>` +
-    `<span class="lbl">${esc(t('Estado'))}</span><span>${pend.length ? `<b style="color:var(--warn)">${esc(t('{n} cambio(s) nuevo(s)', { n: pend.length }))}</b>` : `<b style="color:var(--ok)">${esc(t('Al día'))}</b>`}</span>`;
+    `<span class="lbl">${esc(t('Estado'))}</span><span>${pend.length ? `<b style="color:var(--warn)">${esc(t('{n} cambio(s) nuevo(s)', { n: pend.length }))}</b>` : `<b style="color:var(--ok)">${esc(t('Al día'))}</b>`}</span>` +
+    (pend.length ? `<span class="lbl">${esc(t('Se aplicará'))}</span><span>${u.pasos === 'todos' || u.pasos == null ? esc(t('todos los pasos (cambia el instalador o es la primera vez)'))
+      : u.pasos.length ? `<code>./install.sh ${esc(u.pasos.join(' '))}</code>` : esc(t('nada: los cambios no afectan a lo instalado'))}</span>` : '');
   const w = [];
   if (u.cambios_locales) w.push(t('Hay cambios locales en archivos del repositorio: no se puede actualizar sin perderlos. Revísalos en el nodo con <code>git status</code>.'));
   if (u.necesita_sistema) w.push(t('Esta actualización cambia el ayudante de root: después, en una terminal del nodo, ejecuta <code>./install.sh sistema</code> (pide sudo).'));

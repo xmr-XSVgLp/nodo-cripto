@@ -11,14 +11,54 @@ REPO="${NODO_REPO:-$HOME/nodo-cripto}"
 CACHE="$HOME/.cache/nodo-cripto"
 OUT="$CACHE/actualizaciones.json"
 mkdir -p "$CACHE"
-# Pasos que se aplican al actualizar: todos menos «sistema» (pide sudo) y «resumen»
+# Pasos que se pueden aplicar al actualizar: todos menos «sistema» (pide sudo) y «resumen»
 PASOS=(ssl tor i2p bitcoin knots electrs mempool monero rpcproxy explorador panel backups)
+# Último commit aplicado entero y bien (lo escriben esta herramienta e install.sh sin pasos)
+APLICADO="$CACHE/aplicado"
+
+# Qué pasos hacen falta según los archivos que cambian entre dos commits. Si cambia algo que afecta a todo
+# (install.sh, lib/, nodo.conf.example…) o algo desconocido, todos. Imprime los pasos, en orden, o «todos».
+pasos_para() { # desde hasta
+  local f todo=0; declare -A p=()
+  if [[ -z "$1" ]] || ! g cat-file -e "$1^{commit}" 2>/dev/null; then echo todos; return; fi
+  while IFS= read -r f; do
+    case "$f" in
+      apps/panel/*) p[panel]=1 ;;
+      apps/mempool/*) p[mempool]=1 ;;
+      apps/monero-rpc-auth/*) p[rpcproxy]=1 ;;
+      apps/xmr-explorer/*) p[explorador]=1 ;;
+      herramientas/nodo-knots) p[knots]=1 ;;
+      herramientas/nodo-backup) p[panel]=1; p[backups]=1 ;;
+      herramientas/nodo-root) ;;   # este pide «./install.sh sistema» (con sudo): se avisa aparte
+      herramientas/*) p[panel]=1 ;;
+      plantillas/bitcoin.conf|plantillas/systemd/bitcoind.service) p[bitcoin]=1 ;;
+      plantillas/bitcoin-knots.conf|plantillas/systemd/bitcoind-knots.service|plantillas/systemd/nodo-knots.*) p[knots]=1 ;;
+      plantillas/electrs*|plantillas/systemd/electrs*) p[electrs]=1 ;;
+      plantillas/mempool*|plantillas/systemd/mempool*) p[mempool]=1 ;;
+      plantillas/bitmonero.conf|plantillas/systemd/monerod.service) p[monero]=1 ;;
+      plantillas/systemd/monero-rpc-auth.service) p[rpcproxy]=1 ;;
+      plantillas/systemd/xmr-explorer*) p[explorador]=1 ;;
+      plantillas/torrc|plantillas/systemd/tor-nodo.service) p[tor]=1 ;;
+      plantillas/i2pd.conf|plantillas/tunnels.conf|plantillas/systemd/i2pd-nodo.service) p[i2p]=1 ;;
+      plantillas/systemd/panel.service|plantillas/systemd/nodo-horario.service|plantillas/systemd/nodo-actualizar.*) p[panel]=1 ;;
+      plantillas/systemd/nodo-backup.*) p[backups]=1 ;;
+      # Sin efecto en lo instalado: el LXC de Ethereum lee ethereum/ del repositorio al prepararlo; el asistente
+      # web (apps/configurar) solo se usa al instalar desde cero
+      ethereum/*|apps/configurar/*|proxmox/*|licencias/*|README.md|LICENSE|.gitignore|estado.sh) ;;
+      *) todo=1 ;;
+    esac
+  done < <(g diff --name-only "$1" "$2")
+  if (( todo )); then echo todos; return; fi
+  local out=() x
+  for x in "${PASOS[@]}"; do [[ -n "${p[$x]:-}" ]] && out+=("$x"); done
+  echo "${out[*]}"
+}
 
 info() { echo "$(date '+%T') $*"; }
 g() { git -C "$REPO" "$@"; }
 
 escribir() { # error
-  local rama local_ remoto upstream cambios="" sucio=0 pend="" sistema=0
+  local rama local_ remoto upstream cambios="" sucio=0 pend="" sistema=0 pasos=
   rama="$(g rev-parse --abbrev-ref HEAD 2>/dev/null || echo '?')"
   local_="$(g log -1 --format='%h%x09%ct%x09%s' HEAD 2>/dev/null || true)"
   upstream="$(g rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)"
@@ -26,17 +66,18 @@ escribir() { # error
     remoto="$(g rev-parse --short "$upstream" 2>/dev/null || true)"
     pend="$(g log --format='%h%x09%ct%x09%s' "HEAD..$upstream" 2>/dev/null | head -n 100 || true)"
     g diff --name-only "HEAD...$upstream" 2>/dev/null | grep -qE '^herramientas/nodo-root$' && sistema=1
+    pasos="$(pasos_para "$(cat "$APLICADO" 2>/dev/null)" "$upstream")"
   fi
   [[ -n "$(g status --porcelain --untracked-files=no 2>/dev/null)" ]] && sucio=1
-  python3 -I - "$OUT" "$1" "$rama" "${upstream:-}" "$local_" "${remoto:-}" "$sucio" "$sistema" "$pend" <<'PY'
+  python3 -I - "$OUT" "$1" "$rama" "${upstream:-}" "$local_" "${remoto:-}" "$sucio" "$sistema" "$pend" "$pasos" <<'PY'
 import json, os, sys, time
-out, err, rama, up, loc, rem, sucio, sistema, pend = sys.argv[1:10]
+out, err, rama, up, loc, rem, sucio, sistema, pend, pasos = sys.argv[1:11]
 def commit(l):
     p = l.split('\t', 2)
     return {'hash': p[0], 'fecha': int(p[1]) if len(p) > 1 and p[1].isdigit() else 0, 'asunto': p[2] if len(p) > 2 else ''}
 r = {'comprobado': int(time.time()), 'error': err, 'rama': rama, 'origen': up, 'actual': commit(loc) if loc else None,
      'remoto': rem, 'pendientes': [commit(l) for l in pend.splitlines() if l.strip()], 'cambios_locales': sucio == '1',
-     'necesita_sistema': sistema == '1'}
+     'necesita_sistema': sistema == '1', 'pasos': pasos.split() if pasos and pasos != 'todos' else ('todos' if pasos == 'todos' else [])}
 tmp = out + '.tmp'
 with open(tmp, 'w') as f: json.dump(r, f)
 os.replace(tmp, out)
@@ -73,9 +114,22 @@ instalar() {
     g merge --ff-only --quiet "$upstream" || { echo "ERROR: no se puede avanzar sin mezclar (¿commits locales?)" >&2; exit 1; }
     info "código actualizado"
   fi
-  info "aplicando con ./install.sh ${PASOS[*]}…"
-  NODO_WEB=0 bash "$REPO/install.sh" "${PASOS[@]}"
+  # Solo los pasos que tocan los archivos cambiados desde lo último aplicado bien
+  local base pasos
+  base="$(cat "$APLICADO" 2>/dev/null || true)"
+  pasos="$(pasos_para "$base" HEAD)"
+  [[ "$pasos" == todos ]] && pasos="${PASOS[*]}"
+  if [[ -z "$pasos" ]]; then
+    info "no hace falta aplicar nada (los cambios no afectan a lo instalado)"
+    g rev-parse HEAD > "$APLICADO"
+    escribir ""; info "hecho"; return 0
+  fi
+  [[ -z "$base" ]] && info "primera vez con esta herramienta: se aplican todos los pasos"
+  local lista; read -ra lista <<< "$pasos"
+  info "aplicando con ./install.sh ${lista[*]}…"
+  NODO_WEB=0 bash "$REPO/install.sh" "${lista[@]}"
   local rc=$?
+  (( rc == 0 )) && g rev-parse HEAD > "$APLICADO"
   escribir ""
   if (( rc != 0 )); then echo "ERROR: install.sh ha terminado con error ($rc)" >&2; exit "$rc"; fi
   if g diff --name-only "$antes" HEAD | grep -qE '^herramientas/nodo-root$'; then

@@ -1098,6 +1098,8 @@ main() {
     [[ -n "${NODO_PROGRESO:-}" ]] && echo "paso $(date +%s) $p" >> "$NODO_PROGRESO"
     "paso_$p"
   done
+  # Instalación completa y bien: desde este commit, nodo-actualizar solo aplica los pasos que toquen los cambios
+  if (( $# == 0 )); then mkdir -p "$HOME/.cache/nodo-cripto"; git -C "$REPO" rev-parse HEAD > "$HOME/.cache/nodo-cripto/aplicado" 2>/dev/null || true; fi
   return 0
 }
 
