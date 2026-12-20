@@ -577,6 +577,9 @@ function comprobarNym() {
 leerNym();
 setTimeout(comprobarNym, 20000);
 setInterval(comprobarNym, 10 * 60 * 1000);
+// Si la IP de Ethereum llega (o cambia) entre dos comprobaciones, se comprueba en ese momento
+let ipEthVista = null;
+setInterval(() => { const ei = eth.ipSalida(); const ip = ei && ei.ip; if (ip && ip !== ipEthVista) { ipEthVista = ip; comprobarNym(); } }, 60 * 1000);
 
 // ---------- caché ----------
 let snapshot = { updatedAt: null };

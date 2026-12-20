@@ -223,7 +223,9 @@ let sondeo = null;
 function iniciar() {
   if (sondeo) return;
   sondeo = setInterval(sondear, POLL_MS); sondear();
-  setTimeout(pedirIp, 5000); setInterval(pedirIp, 10 * 60 * 1000);
+  // Cada 10 min; si la última vez falló (p. ej. el agente aún no estaba actualizado), cada minuto
+  setTimeout(pedirIp, 5000);
+  setInterval(() => { if (!ipSalida || ipSalida.error || Date.now() - ipSalida.ts > 10 * 60 * 1000 - 5000) pedirIp(); }, 60 * 1000);
 }
 
 // Lo que va en /api/status (sin contraseñas ni claves)
