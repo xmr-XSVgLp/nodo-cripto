@@ -270,6 +270,16 @@
 
   <!-- ============ Red ============ -->
   <div data-page="red">
+    <nav class="subtabs" id="redSub">
+      <a href="#red" data-sub="red-general"><span data-i18n>General</span></a>
+      <a href="#red/bitcoin" data-sub="red-bitcoin"><img src="btc.svg" alt="">Bitcoin Core</a>
+      <a href="#red/knots" data-sub="red-knots"><img src="knots.svg" alt="">Bitcoin Knots</a>
+      <a href="#red/monero" data-sub="red-monero"><img src="xmr.svg" alt="">Monero</a>
+      <a href="#red/ethereum" data-sub="red-ethereum"><img src="eth.svg" alt="">Ethereum</a>
+      <a href="#red/test" data-sub="red-test"><span data-i18n>Test de conexión</span></a>
+    </nav>
+
+  <div data-sub-page="red-general">
     <section>
       <h2 data-i18n>Conexión a la red</h2>
       <p class="note" data-i18n>Cortar la red deja bitcoind y monerod en marcha pero sin pares: no descargan ni envían nada, y el panel, electrs y los exploradores siguen contestando con lo que ya tienen.</p>
@@ -297,8 +307,15 @@
         <div class="seg"><input type="radio" name="i2p" id="i2pOn" value="1"><label for="i2pOn"><i class="ico i2p"></i><span data-i18n>Activado</span></label>
           <input type="radio" name="i2p" id="i2pOff" value="0" class="off"><label for="i2pOff" data-i18n>Desactivado</label></div>
       </div>
+      <div class="row"><button class="primary redSave" id="redSaveG" data-msg="redMsgG" data-i18n>Guardar y aplicar</button><span class="msg" id="redMsgG"></span></div>
+      <p class="note" style="margin-top:10px" data-i18n>Se aplica con install.sh en segundo plano: solo se reinicia lo que cambia (Bitcoin Core puede tardar varios minutos en parar).</p>
+    </section>
+  </div>
 
-      <h3>Bitcoin Core</h3>
+  <div data-sub-page="red-bitcoin">
+    <section>
+      <h2>Bitcoin Core</h2>
+      <p class="note warn" id="redOffB" hidden>Bitcoin Core: <span data-i18n>desactivado. Actívalo en Admin → Cadenas → Nodos.</span></p>
       <div class="opt first">
         <div class="what"><b data-i18n>Conexiones</b><span id="btcNetHelp"></span></div>
         <div class="seg"><input type="radio" name="btcnet" id="bnTor" value="1"><label for="bnTor"><i class="ico tor"></i><span data-i18n>Solo Tor</span></label>
@@ -321,8 +338,28 @@
         <input type="number" id="maxup" min="0" max="10000000" placeholder="sin límite" data-i18n-attr="placeholder">
         <div class="help" data-i18n>Al llegar al límite deja de servir bloques antiguos a otros nodos (los nuevos se siguen enviando). Vacío = sin límite.</div>
       </div>
+      <div class="row"><button class="primary redSave" id="redSaveB" data-msg="redMsgB" data-i18n>Guardar y aplicar</button><span class="msg" id="redMsgB"></span></div>
+    </section>
+  </div>
 
-      <h3>Monero</h3>
+  <div data-sub-page="red-knots">
+    <section>
+      <h2>Bitcoin Knots</h2>
+      <p class="note warn" id="redOffK" hidden>Bitcoin Knots: <span data-i18n>desactivado. Actívalo en Admin → Cadenas → Nodos.</span></p>
+      <p class="note" data-i18n>Sigue la cadena BLAKE2b (BIP110): solo se conecta a nodos de esa cadena, no a los de Bitcoin Core.</p>
+      <div class="opt first">
+        <div class="what"><b data-i18n>Conexiones</b><span id="knNetHelp"></span></div>
+        <div class="seg"><input type="radio" name="knsync" id="knNet" value="internet"><label for="knNet"><i class="ico net"></i>Internet</label>
+          <input type="radio" name="knsync" id="knTor" value="tor"><label for="knTor"><i class="ico tor"></i><span data-i18n>Solo Tor</span></label></div>
+      </div>
+      <div class="row"><button class="primary redSave" id="redSaveK" data-msg="redMsgK" data-i18n>Guardar y aplicar</button><span class="msg" id="redMsgK"></span></div>
+    </section>
+  </div>
+
+  <div data-sub-page="red-monero">
+    <section>
+      <h2>Monero</h2>
+      <p class="note warn" id="redOffX" hidden>Monero: <span data-i18n>desactivado. Actívalo en Admin → Cadenas → Nodos.</span></p>
       <div class="opt first">
         <div class="what"><b data-i18n>Sincronizar la cadena</b><span id="syncHelp"></span></div>
         <div class="seg">
@@ -349,9 +386,26 @@
         <input type="number" id="xdown" min="1" max="10000000" placeholder="sin límite" data-i18n-attr="placeholder">
         <div class="help" data-i18n>Vacío = lo que decide monerod.</div>
       </div>
-      <div class="row"><button class="primary" id="redSave" data-i18n>Guardar y aplicar</button><span class="msg" id="redMsg"></span></div>
-      <p class="note" style="margin-top:10px" data-i18n>Se aplica con <code>./install.sh tor i2p bitcoin monero</code>: solo se reinicia lo que cambia (Bitcoin Core puede tardar varios minutos en parar).</p>
+      <div class="row"><button class="primary redSave" id="redSaveX" data-msg="redMsgX" data-i18n>Guardar y aplicar</button><span class="msg" id="redMsgX"></span></div>
     </section>
+  </div>
+
+  <div data-sub-page="red-ethereum">
+    <section>
+      <h2>Ethereum</h2>
+      <p class="note" data-i18n>Reth y Nimbus se conectan a la red de Ethereum directamente por internet (no admiten Tor): los demás nodos ven la IP pública de tu red. Puertos P2P: 30303 (Reth) y 9000 (Nimbus), solo salientes si no los abres en el router.</p>
+      <div class="kv" id="redEth"></div>
+    </section>
+  </div>
+
+  <div data-sub-page="red-test">
+    <section>
+      <h2 data-i18n>Test de conexión</h2>
+      <p class="note" data-i18n>Mira con qué IP sale el nodo a internet, con cuál sale por Tor y qué servidores DNS resuelven de verdad sus consultas (como ipleak.net). Si la IP es la de un nodo de salida de Nym, lo indica con los datos de ese nodo. Usa ipleak.net, check.torproject.org, bash.ws y la API pública de Nym: esos servicios ven la IP del nodo, que es lo que se mide.</p>
+      <div class="row" style="margin-top:0"><button class="primary" id="rtGo" data-i18n>Hacer el test</button><span class="msg" id="rtMsg"></span></div>
+      <div class="cards" id="rtOut" style="margin-top:14px"></div>
+    </section>
+  </div>
   </div>
 
   <!-- ============ Horario ============ -->
@@ -667,6 +721,23 @@
 
 <script>
 I18N.add({
+  // Red por cadenas y test de conexión
+  "General": "General", "Test de conexión": "Connection test", "desactivado. Actívalo en Admin → Cadenas → Nodos.": "turned off. Turn it on in Admin → Blockchains → Nodes.",
+  "Sigue la cadena BLAKE2b (BIP110): solo se conecta a nodos de esa cadena, no a los de Bitcoin Core.": "It follows the BLAKE2b chain (BIP110): it only connects to nodes on that chain, not to Bitcoin Core ones.",
+  "Solo por Tor: los nodos de la cadena BLAKE2b no ven tu IP. Más lento.": "Tor only: the BLAKE2b chain's nodes don't see your IP. Slower.",
+  "Directo por internet: más rápido, pero los nodos de esa cadena ven tu IP.": "Directly over the internet: faster, but that chain's nodes see your IP.",
+  "Se aplica con install.sh en segundo plano: solo se reinicia lo que cambia (Bitcoin Core puede tardar varios minutos en parar).": "Applied with install.sh in the background: only what changes is restarted (Bitcoin Core can take several minutes to stop).",
+  "Reth y Nimbus se conectan a la red de Ethereum directamente por internet (no admiten Tor): los demás nodos ven la IP pública de tu red. Puertos P2P: 30303 (Reth) y 9000 (Nimbus), solo salientes si no los abres en el router.": "Reth and Nimbus connect to the Ethereum network directly over the internet (they don't support Tor): other nodes see your network's public IP. P2P ports: 30303 (Reth) and 9000 (Nimbus), outbound only unless you open them on the router.",
+  "{n} pares": "{n} peers", "puerto {p}": "port {p}", "(solo red local)": "(local network only)",
+  "Mira con qué IP sale el nodo a internet, con cuál sale por Tor y qué servidores DNS resuelven de verdad sus consultas (como ipleak.net). Si la IP es la de un nodo de salida de Nym, lo indica con los datos de ese nodo. Usa ipleak.net, check.torproject.org, bash.ws y la API pública de Nym: esos servicios ven la IP del nodo, que es lo que se mide.": "Shows which IP the node uses to reach the internet, which one it uses over Tor and which DNS servers actually resolve its queries (like ipleak.net). If the IP belongs to a Nym exit node, it says so with that node's details. It uses ipleak.net, check.torproject.org, bash.ws and Nym's public API: those services see the node's IP, which is what is being measured.",
+  "Hacer el test": "Run the test", "Haciendo el test… (hasta 2 minutos)": "Running the test… (up to 2 minutes)", "Aún no se ha hecho ningún test.": "No test has been run yet.",
+  "IP pública (sin Tor)": "Public IP (without Tor)", "salida por Nym": "exit via Nym", "Nodo de salida de Nym": "Nym exit node", "Nodo": "Node", "Identidad": "Identity", "Rendimiento": "Performance", "Funciones": "Roles",
+  "Es la IP que ven los nodos que se conectan sin Tor: Ethereum, Knots por internet y Monero si sincroniza por internet.": "It's the IP seen by nodes connecting without Tor: Ethereum, Knots over the internet and Monero if it syncs over the internet.",
+  "no se pudo comprobar": "could not check", "¿tu DNS bloquea nymtech.net?": "is your DNS blocking nymtech.net?", "no sale por Nym": "not via Nym",
+  "La IP no es de ninguno de los {n} nodos de salida de Nym.": "The IP doesn't belong to any of the {n} Nym exit nodes.",
+  "Por Tor": "Over Tor", "es Tor": "is Tor", "no es Tor": "not Tor", "Es la IP que ven los servicios a los que el nodo llama por Tor (no la de casa).": "It's the IP seen by services the node calls over Tor (not your home IP).",
+  "Servidores DNS que resuelven": "DNS servers resolving", "DNS configurados en el nodo:": "DNS configured on the node:", "Último test: {h}": "Last test: {h}",
+  "Sin Tor, Bitcoin Knots no puede ir por Tor: elige «por internet».": "Without Tor, Bitcoin Knots can't go over Tor: choose \"over the internet\".",
   // Nodos
   "electrs y el explorador /btc/ funcionan sobre él.": "electrs and the /btc/ explorer run on it.", "Activar": "Turn on",
   "¿Desactivar Bitcoin Core? También se paran su electrs (Electrum, Sparrow, Trezor…) y el explorador /btc/. La cadena se queda en su carpeta, por si lo vuelves a activar.": "Turn off Bitcoin Core? Its electrs (Electrum, Sparrow, Trezor…) and the /btc/ explorer stop too. The chain stays in its folder in case you turn it on again.",
@@ -1087,17 +1158,21 @@ let tab = 'servicios', sub = 'btcxmr';
 function showTab() {
   const [h, s2] = location.hash.slice(1).split('/');
   tab = TABS.includes(h) ? h : 'servicios';
-  sub = tab !== 'cadenas' ? 'nodos' : s2 === 'ethereum' ? 'ethereum' : s2 === 'carpetas' ? 'btcxmr' : 'nodos';
+  sub = tab === 'red' ? `red-${['bitcoin', 'knots', 'monero', 'ethereum', 'test'].includes(s2) ? s2 : 'general'}`
+    : tab !== 'cadenas' ? 'nodos' : s2 === 'ethereum' ? 'ethereum' : s2 === 'carpetas' ? 'btcxmr' : 'nodos';
   document.querySelectorAll('[data-page]').forEach((d) => { d.hidden = d.dataset.page !== tab; });
   document.querySelectorAll('[data-sub-page]').forEach((d) => { d.hidden = d.dataset.subPage !== sub; });
   document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
-  document.querySelectorAll('#chainSub a').forEach((a) => a.classList.toggle('on', a.dataset.sub === sub));
+  document.querySelectorAll('.subtabs a').forEach((a) => a.classList.toggle('on', a.dataset.sub === sub));
+  if (sub === 'red-test' && !rtLoaded) { rtLoaded = true; api('red-test').then((r) => renderTest(r.test, r.running)).catch(() => {}); }
+  if (tab === 'red') renderRedNodes();
   if (tab === 'cadenas' && sub === 'btcxmr' && !chainsLoaded) loadChains();
   if (tab === 'cadenas' && sub === 'ethereum') { ethFilled = false; renderEth(); }
   if (tab === 'cadenas' && sub === 'nodos') loadNodes();
 }
 window.addEventListener('hashchange', showTab);
 
+let rtLoaded = false;
 let timer = null, settings = null, ST = null, lastStatus = null, chainsLoaded = false, chainsData = null, ETH = null, ethFilled = false;
 
 async function start() {
@@ -1117,6 +1192,7 @@ async function load(fillForms) {
     for (const a of document.querySelectorAll('a[data-exp]')) if (ex[a.dataset.exp]) { a.href = `http://${ip}/${a.dataset.exp}/`; a.hidden = false; } }
   renderServices();
   renderPower();
+  if (tab === 'red') renderRedNodes();
   if (tab === 'cadenas' && sub === 'ethereum') renderEth();
   renderNet();
   renderBackup();
@@ -1165,6 +1241,7 @@ function fill(st) {
   setRadio('btcnet', v.BITCOIN_TOR_ONLY ?? '1'); setRadio('btclisten', v.BITCOIN_LISTEN ?? '1'); setRadio('btcpb', v.BITCOIN_PRIVATEBROADCAST ?? '1');
   $('maxconn').value = v.BITCOIN_MAXCONN || ''; $('maxup').value = v.BITCOIN_MAXUPLOAD || '';
   setRadio('xsync', v.XMR_SYNC || 'tor'); setRadio('xtx', v.XMR_TX || 'tor+i2p');
+  setRadio('knsync', v.KNOTS_SYNC === 'tor' ? 'tor' : 'internet');
   $('xout').value = v.XMR_OUT_PEERS || ''; $('xin').value = v.XMR_IN_PEERS || ''; $('xup').value = v.XMR_LIMIT_UP || ''; $('xdown').value = v.XMR_LIMIT_DOWN || '';
   netForm();
   // Horario
@@ -1681,6 +1758,8 @@ function netForm() {
   const torOnly = radio('btcnet') === '1';
   $('pbOn').disabled = !torOnly; if (!torOnly) setRadio('btcpb', '0');
   $('btcNetHelp').textContent = t(!tor ? 'Sin Tor, solo por internet: los pares ven tu IP.' : torOnly ? 'Solo por Tor: nadie en la red Bitcoin ve la IP de casa. La primera sincronización es más lenta.' : 'Internet normal (más rápido) y Tor para los nodos .onion. Los pares ven tu IP.');
+  $('knTor').disabled = !tor; if (!tor) setRadio('knsync', 'internet');
+  $('knNetHelp').textContent = t(radio('knsync') === 'tor' ? 'Solo por Tor: los nodos de la cadena BLAKE2b no ven tu IP. Más lento.' : 'Directo por internet: más rápido, pero los nodos de esa cadena ven tu IP.');
   $('xsTor').disabled = !tor; if (!tor) setRadio('xsync', 'internet');
   $('xtTor').disabled = !tor; $('xtBoth').disabled = !(tor && i2p); $('xtI2p').disabled = !i2p;
   const tx = radio('xtx');
@@ -1706,7 +1785,7 @@ async function save(group, values, btn, out, secrets) {
   finally { btn.disabled = false; }
 }
 
-$('redSave').addEventListener('click', () => {
+document.querySelectorAll('.redSave').forEach((btn) => btn.addEventListener('click', () => {
   const vals = {
     TOR_ACTIVO: radio('tor') || '1', I2P_ACTIVO: radio('i2p') || '0', BITCOIN_TOR_ONLY: radio('btcnet') || '0', BITCOIN_LISTEN: radio('btclisten') || '0',
     BITCOIN_PRIVATEBROADCAST: radio('btcpb') || '0', BITCOIN_MAXCONN: $('maxconn').value.trim(), BITCOIN_MAXUPLOAD: $('maxup').value.trim(),
@@ -1714,11 +1793,68 @@ $('redSave').addEventListener('click', () => {
     XMR_LIMIT_UP: $('xup').value.trim(), XMR_LIMIT_DOWN: $('xdown').value.trim(),
   };
   if (!ST.i2p) delete vals.I2P_ACTIVO;
+  if (ST.enabled && ST.enabled.knots) vals.KNOTS_SYNC = radio('knsync') || 'internet';
   let q = t('Se reiniciará lo que cambie (Tor, I2P, bitcoind, monerod). ¿Seguir?');
   if (vals.TOR_ACTIVO === '0' && (settings.TOR_ACTIVO ?? '1') !== '0') q = t('Vas a desactivar Tor: las direcciones .onion dejarán de funcionar (carteras por Tor, mempool y explorador por Tor) y los nodos irán por internet, con tu IP visible. ¿Seguir?');
   else if (vals.XMR_SYNC === 'internet' && (settings.XMR_SYNC || 'tor') !== 'internet') q = t('Monero sincronizará directo por internet: tu proveedor y los nodos a los que se conecte verán tu IP y que usas Monero. ¿Seguir?');
   if (!confirm(q)) return;
-  save('red', vals, $('redSave'), $('redMsg'));
+  save('red', vals, btn, $(btn.dataset.msg));
+}));
+
+// Secciones de cada cadena: avisar si el nodo está desactivado; Ethereum, solo información
+function renderRedNodes() {
+  const en = (ST && ST.enabled) || { bitcoin: true, knots: false, monero: true };
+  for (const [k, on] of [['B', en.bitcoin], ['K', en.knots], ['X', en.monero]]) {
+    $(`redOff${k}`).hidden = on;
+    $(`redSave${k}`).disabled = !on;
+  }
+  const E = ETH || {};
+  const est = E.estado || {};
+  $('redEth').innerHTML = E.fase !== 'instalado' ? `<span>${esc(t('Estado'))}</span><span>${esc(t('sin instalar'))} · <a href="#cadenas/ethereum">${esc(t('Instalar…'))}</a></span>`
+    : `<span>LXC</span><span>${esc(E.lxc.ctid)} · ${esc(E.lxc.ip)}</span>
+       <span>Reth</span><span>${esc(t('{n} pares', { n: (est.reth && est.reth.peers) ?? '—' }))} · ${esc(t('puerto {p}', { p: 30303 }))}</span>
+       <span>Nimbus</span><span>${esc(t('{n} pares', { n: (est.nimbus && est.nimbus.peers) ?? '—' }))} · ${esc(t('puerto {p}', { p: 9000 }))}</span>
+       <span>RPC</span><span><code>http://${esc(E.lxc.ip)}:8545</code> ${esc(t('(solo red local)'))}</span>`;
+}
+
+// ---------- test de conexión ----------
+function renderTest(r, running) {
+  if (running) { $('rtMsg').textContent = t('Haciendo el test… (hasta 2 minutos)'); return; }
+  if (!r) { $('rtOut').innerHTML = `<p class="st">${esc(t('Aún no se ha hecho ningún test.'))}</p>`; return; }
+  const lugar = (x) => [x.pais, x.proveedor].filter(Boolean).map(esc).join(' · ');
+  const fallo = (x) => `<span class="tag bad">${esc(t('sin respuesta'))}</span><div class="meta">${esc(x.error || '')}</div>`;
+  const d = r.directa || {}, tor = r.tor || {}, dns = r.dns || {}, nym = r.nym || {};
+  const nymTag = nym.usa ? ` <span class="tag ok">${esc(t('salida por Nym'))}</span>` : '';
+  const cards = [];
+  cards.push(`<div class="card"><b>${esc(t('IP pública (sin Tor)'))}</b>${nymTag}${d.error ? fallo(d) : `<div class="path" style="font-size:18px">${esc(d.ip)}</div><div class="meta">${lugar(d)}${d.asn ? ` · AS${esc(d.asn)}` : ''}</div>`}
+    <div class="meta" style="margin-top:6px">${esc(t('Es la IP que ven los nodos que se conectan sin Tor: Ethereum, Knots por internet y Monero si sincroniza por internet.'))}</div></div>`);
+  if (nym.usa) {
+    const n = nym.nodo || {};
+    cards.push(`<div class="card"><b>${esc(t('Nodo de salida de Nym'))}</b> <span class="tag ok">NymVPN</span>
+      <div class="kv"><span>${esc(t('Nodo'))}</span><span>${esc(n.id ?? '—')}${n.host ? ` · ${esc(n.host)}` : ''}</span>
+      <span>${esc(t('Identidad'))}</span><span><code>${esc(n.identidad || '—')}</code></span>
+      <span>IPs</span><span>${esc((n.ips || []).join(', '))}</span>
+      <span>${esc(t('Rendimiento'))}</span><span>${n.rendimiento != null ? `${esc(n.rendimiento)} %` : '—'}</span>
+      <span>${esc(t('Funciones'))}</span><span>${esc((n.roles || []).join(', ') || '—')}</span></div></div>`);
+  } else {
+    cards.push(`<div class="card"><b>Nym</b> ${nym.error ? `<span class="tag warn">${esc(t('no se pudo comprobar'))}</span><div class="meta">${esc(nym.error)} · ${esc(t('¿tu DNS bloquea nymtech.net?'))}</div>`
+      : `<span class="tag">${esc(t('no sale por Nym'))}</span><div class="meta">${esc(t('La IP no es de ninguno de los {n} nodos de salida de Nym.', { n: nym.salidas ?? '—' }))}</div>`}</div>`);
+  }
+  cards.push(`<div class="card"><b>${esc(t('Por Tor'))}</b> ${tor.error ? fallo(tor) : `<span class="tag ${tor.esTor ? 'ok' : 'bad'}">${esc(t(tor.esTor ? 'es Tor' : 'no es Tor'))}</span>
+    <div class="path" style="font-size:18px">${esc(tor.ip)}</div><div class="meta">${lugar(tor)}</div>`}
+    <div class="meta" style="margin-top:6px">${esc(t('Es la IP que ven los servicios a los que el nodo llama por Tor (no la de casa).'))}</div></div>`);
+  cards.push(`<div class="card"><b>${esc(t('Servidores DNS que resuelven'))}</b>${dns.error ? fallo(dns) : `<div class="kv">${(dns.servidores || []).map((x) => `<span><code>${esc(x.ip)}</code></span><span>${lugar(x)}</span>`).join('') || `<span>—</span><span></span>`}</div>
+    ${dns.conclusion ? `<div class="meta" style="margin-top:6px">${esc(dns.conclusion)}</div>` : ''}`}
+    <div class="meta" style="margin-top:6px">${esc(t('DNS configurados en el nodo:'))} <code>${esc((r.resolv || []).join(', ') || '—')}</code></div></div>`);
+  $('rtOut').innerHTML = cards.join('');
+  $('rtMsg').textContent = t('Último test: {h}', { h: new Date(r.hecho * 1000).toLocaleString(I18N.locale) });
+  $('rtMsg').className = 'msg';
+}
+$('rtGo').addEventListener('click', async () => {
+  const b = $('rtGo'); b.disabled = true; renderTest(null, true);
+  try { const r = await api('red-test', {}); renderTest(r.test); }
+  catch (err) { msg($('rtMsg'), err.message, false); }
+  finally { b.disabled = false; }
 });
 
 // ---------- horario ----------

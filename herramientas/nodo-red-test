@@ -1,0 +1,101 @@
+#!/bin/bash
+# nodo-red-test — test de conexión del nodo, como ipleak.net. Lo lanza el panel (Admin → Red → Test de conexión).
+# Escribe ~/.cache/nodo-cripto/red-test.json con:
+#   directa   IP pública con la que el nodo sale a internet sin Tor (país y proveedor), según ipleak.net
+#   tor       IP de salida por Tor (check.torproject.org dice si es Tor) y su país (ipleak.net, por Tor)
+#   dns       servidores DNS que de verdad resuelven las consultas del nodo (test de fugas de bash.ws):
+#             se resuelven nombres únicos <n>.<id>.bash.ws y bash.ws cuenta qué servidores se los preguntaron
+#   resolv    servidores DNS configurados en el propio sistema (/etc/resolv.conf)
+#   nym       si la IP directa es la de un nodo de salida de Nym (NymVPN), con los datos de ese nodo, según la
+#             lista pública de la API de Nym (validator.nymtech.net)
+# Ojo: esos servicios ven la IP del nodo (es lo que miden). No se manda nada más.
+set -uo pipefail
+CACHE="$HOME/.cache/nodo-cripto"; OUT="$CACHE/red-test.json"
+mkdir -p "$CACHE"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+UA="nodo-cripto-test"
+
+# 1. IP directa (sin Tor)
+curl -fsS -m 20 -A "$UA" https://ipleak.net/json/ -o "$T/directa.json" 2>"$T/directa.err" || true
+
+# 2. Por Tor (si tor-nodo está en marcha)
+if systemctl --user is-active --quiet tor-nodo.service 2>/dev/null; then
+  curl -fsS -m 60 -A "$UA" --socks5-hostname 127.0.0.1:9050 https://check.torproject.org/api/ip -o "$T/tor.json" 2>"$T/tor.err" || true
+  curl -fsS -m 60 -A "$UA" --socks5-hostname 127.0.0.1:9050 https://ipleak.net/json/ -o "$T/tor-info.json" 2>/dev/null || true
+else
+  echo "Tor está parado o desactivado" > "$T/tor.err"
+fi
+
+# 3. Fugas de DNS: nombres únicos que solo puede conocer bash.ws si se los pregunta tu resolvedor
+id="$(curl -fsS -m 20 -A "$UA" https://bash.ws/id 2>"$T/dns.err" || true)"
+if [[ "$id" =~ ^[0-9A-Za-z]{6,64}$ ]]; then
+  for i in 1 2 3 4 5 6 7 8 9 10; do getent hosts "$i.$id.bash.ws" >/dev/null 2>&1 || true; done
+  curl -fsS -m 30 -A "$UA" "https://bash.ws/dnsleak/test/$id?json" -o "$T/dns.json" 2>>"$T/dns.err" || true
+else
+  echo "bash.ws no ha dado un identificador" >> "$T/dns.err"
+fi
+
+# 4. ¿Sale por Nym? Lista pública de nodos de salida de Nym (con sus IPs)
+curl -fsS -m 60 -A "$UA" https://validator.nymtech.net/api/v1/unstable/nym-nodes/skimmed/exit-gateways/all -o "$T/nym.json" 2>"$T/nym.err" || true
+
+python3 -I - "$T" "$OUT" <<'PY'
+import json, os, re, sys, time
+t, out = sys.argv[1], sys.argv[2]
+def leer(n):
+    try:
+        with open(os.path.join(t, n)) as f: return json.load(f)
+    except Exception: return None
+def err(n):
+    try:
+        with open(os.path.join(t, n)) as f: return f.read().strip().splitlines()[-1][:200]
+    except Exception: return 'sin respuesta'
+def ipinfo(d):
+    # Solo lo necesario: nada de coordenadas ni ciudad
+    return {'ip': d.get('ip'), 'pais': d.get('country_name'), 'codigo': d.get('country_code'), 'proveedor': d.get('isp_name'), 'asn': d.get('as_number')} if isinstance(d, dict) and d.get('ip') else None
+r = {'hecho': int(time.time())}
+d = ipinfo(leer('directa.json'))
+r['directa'] = d or {'error': err('directa.err')}
+tj = leer('tor.json')
+if isinstance(tj, dict) and tj.get('IP'):
+    r['tor'] = {'ip': tj['IP'], 'esTor': bool(tj.get('IsTor'))}
+    ti = ipinfo(leer('tor-info.json'))
+    if ti and ti['ip'] == tj['IP']: r['tor'].update({'pais': ti['pais'], 'codigo': ti['codigo'], 'proveedor': ti['proveedor']})
+else:
+    r['tor'] = {'error': err('tor.err')}
+dj = leer('dns.json')
+if isinstance(dj, list):
+    srv = [{'ip': x.get('ip'), 'pais': x.get('country_name'), 'codigo': x.get('country'), 'proveedor': x.get('asn') or x.get('org')} for x in dj if x.get('type') == 'dns']
+    concl = next((x.get('ip') for x in dj if x.get('type') == 'conclusion'), None)
+    r['dns'] = {'servidores': srv, 'conclusion': concl}
+else:
+    r['dns'] = {'error': err('dns.err')}
+# Nym: ¿la IP directa es la de algún nodo de salida?
+nj = leer('nym.json')
+if isinstance(nj, dict) and isinstance(nj.get('nodes'), list):
+    ip = (r['directa'] or {}).get('ip')
+    nodo = next((n for n in nj['nodes'] if ip and ip in (n.get('ip_addresses') or [])), None)
+    r['nym'] = {'usa': bool(nodo), 'salidas': len(nj['nodes'])}
+    if nodo:
+        roles = nodo.get('supported_roles') or {}
+        perf = nodo.get('performance')
+        try: perf = round(float(perf) * 100, 1)
+        except (TypeError, ValueError): perf = None
+        r['nym']['nodo'] = {
+            'id': nodo.get('node_id'), 'identidad': nodo.get('ed25519_identity_pubkey'), 'ips': nodo.get('ip_addresses'),
+            'host': (nodo.get('entry') or {}).get('hostname'), 'rendimiento': perf,
+            'rol': nodo.get('role') if isinstance(nodo.get('role'), str) else json.dumps(nodo.get('role')),
+            'roles': [k for k, v in roles.items() if v is True],
+        }
+else:
+    r['nym'] = {'error': err('nym.err') if os.path.exists(os.path.join(t, 'nym.err')) else 'respuesta no válida de la API de Nym'}
+ns = []
+try:
+    with open('/etc/resolv.conf') as f:
+        ns = [m.group(1) for m in (re.match(r'\s*nameserver\s+(\S+)', l) for l in f) if m]
+except OSError: pass
+r['resolv'] = ns
+tmp = out + '.tmp'
+with open(tmp, 'w') as f: json.dump(r, f)
+os.replace(tmp, out)
+print(json.dumps(r))
+PY

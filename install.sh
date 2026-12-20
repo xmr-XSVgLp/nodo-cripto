@@ -917,7 +917,7 @@ paso_panel() {
   arrancar panel "$c"
   # Herramientas que usa el panel: horario de conexión, copias y mover cadenas
   local h
-  for h in nodo-horario nodo-backup nodo-cadena nodo-actualizar; do install -D -m 755 "$REPO/herramientas/$h" "$HOME/.local/bin/$h"; done
+  for h in nodo-horario nodo-backup nodo-cadena nodo-actualizar nodo-red-test; do install -D -m 755 "$REPO/herramientas/$h" "$HOME/.local/bin/$h"; done
   local hc=0; servicio nodo-horario && hc=1 || true
   arrancar nodo-horario "$hc"
   # Comprobación diaria de actualizaciones de nodo-cripto (solo avisa; se instalan desde el panel)

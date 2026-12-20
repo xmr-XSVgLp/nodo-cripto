@@ -126,6 +126,7 @@ const SETTINGS = {
   XMR_IN_PEERS: { group: 'red', check: numOrEmpty(0, 1000) },
   XMR_LIMIT_UP: { group: 'red', check: numOrEmpty(1, 10000000) },
   XMR_LIMIT_DOWN: { group: 'red', check: numOrEmpty(1, 10000000) },
+  KNOTS_SYNC: { group: 'red', check: (v) => ['internet', 'tor', 'local'].includes(v) },
   // Horario de conexión
   HORARIO: { group: 'horario', check: b01 },
   HORARIO_DESDE: { group: 'horario', check: HHMM },
@@ -145,13 +146,14 @@ const SETTINGS = {
 };
 // Qué pasos de install.sh aplican cada grupo de ajustes (vacío: no hace falta; el horario lo lee nodo-horario)
 // node: el certificado se vuelve a emitir con el nombre nuevo (y reinicia las webs con SSL) y el panel lo muestra
-const APPLY = { bitcoin: ['bitcoin'], monero: ['rpcproxy', 'panel'], node: ['ssl', 'panel'], red: ['tor', 'i2p', 'bitcoin', 'knots', 'monero'], horario: [], backup: ['backups'] };
+const APPLY = { bitcoin: ['bitcoin'], monero: ['rpcproxy', 'panel'], node: ['ssl', 'panel'], red: ['tor', 'i2p', 'bitcoin', 'knots', 'monero', 'panel'], horario: [], backup: ['backups'] };
 
 // Comprobaciones entre ajustes del mismo grupo (con los valores que quedarían)
 function crossCheck(group, v, secretsIn) {
   if (group === 'red') {
     if (v.TOR_ACTIVO === '0' && v.BITCOIN_TOR_ONLY === '1') return 'Sin Tor, Bitcoin no puede ir «solo por Tor».';
     if (v.TOR_ACTIVO === '0' && v.XMR_SYNC === 'tor') return 'Sin Tor, Monero no puede sincronizar por Tor.';
+    if (v.TOR_ACTIVO === '0' && v.KNOTS_SYNC === 'tor' && readConf(['INSTALL_KNOTS']).INSTALL_KNOTS === '1') return 'Sin Tor, Bitcoin Knots no puede ir por Tor: elige «por internet».';
     if (v.BITCOIN_PRIVATEBROADCAST === '1' && v.BITCOIN_TOR_ONLY !== '1') return 'El envío privado de transacciones necesita «solo por Tor».';
   }
   if (group === 'horario' && v.HORARIO === '1' && v.HORARIO_DESDE === v.HORARIO_HASTA) return 'La franja no puede empezar y acabar a la misma hora.';
@@ -511,6 +513,8 @@ async function enabledOnly(units) {
   return st.length === units.length ? units.filter((u, i) => st[i].trim() === 'enabled') : units;
 }
 
+let redTestRunning = false;
+
 // ---------- peticiones ----------
 function send(res, status, obj, headers = {}) {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers });
@@ -581,6 +585,7 @@ async function handle(req, res, url, services) {
         ramMb: Math.round(os.totalmem() / 1048576),
         i2p: CONF && fs.existsSync(CONF) ? i2pInstalled() : true,
         lanIp: lanIp(),
+        enabled: (() => { const c = readConf(['INSTALL_BITCOIN', 'INSTALL_KNOTS', 'INSTALL_MONERO']); return { bitcoin: c.INSTALL_BITCOIN !== '0', knots: c.INSTALL_KNOTS === '1', monero: c.INSTALL_MONERO !== '0' }; })(),
         services: services.map(([id, name]) => ({ id, name, canStop: !NO_STOP.has(id) })),
         job: await jobState(),
         net: await netState(),
@@ -674,6 +679,17 @@ async function handle(req, res, url, services) {
     if (req.method === 'GET' && route === 'job') return send(res, 200, { job: await jobState() });
 
     if (req.method === 'GET' && route === 'chains') return send(res, 200, await chainsState());
+
+    // Test de conexión (IP directa, por Tor, DNS y Nym): el último resultado, o hacerlo ahora (tarda hasta ~2 min)
+    if (req.method === 'GET' && route === 'red-test') return send(res, 200, { test: readJson(path.join(CACHE, 'red-test.json')), running: redTestRunning });
+    if (req.method === 'POST' && route === 'red-test') {
+      const bin = path.join(BIN, 'nodo-red-test');
+      if (!fs.existsSync(bin)) return send(res, 409, { error: 'Falta nodo-red-test: actualiza nodo-cripto (Admin → Actualizaciones).' });
+      if (redTestRunning) return send(res, 409, { error: 'El test ya está en marcha.' });
+      redTestRunning = true;
+      try { await run(bin, [], 240000); } catch { /* el resultado (con sus errores) queda en el JSON */ } finally { redTestRunning = false; }
+      return send(res, 200, { test: readJson(path.join(CACHE, 'red-test.json')) });
+    }
 
     // Nodos: activar, configurar o desactivar Bitcoin Knots y Monero (cambia nodo.conf y lo aplica install.sh)
     if (req.method === 'GET' && route === 'nodos') return send(res, 200, await nodesState());
