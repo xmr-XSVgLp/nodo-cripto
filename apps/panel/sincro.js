@@ -8,7 +8,7 @@
 (() => {
   if (window.I18N) I18N.add({
     'Sincronizado': 'Synced', 'Buscando conexiones…': 'Looking for peers…', 'Buscando nodos…': 'Looking for nodes…',
-    'Cabeceras': 'Headers', 'Bloques': 'Blocks', '{h} de {t}': '{h} of {t}', 'bloque {b} de {h}': 'block {b} of {h}', 'Etapa {s}': 'Stage {s}', 'quedan ~{t}': '~{t} left', 'calculando el tiempo…': 'estimating time…',
+    'Cabeceras': 'Headers', 'Bloques': 'Blocks', 'Comprobando cabeceras': 'Checking headers', '{h} de {t}': '{h} of {t}', 'bloque {b} de {h}': 'block {b} of {h}', 'Etapa {s}': 'Stage {s}', 'quedan ~{t}': '~{t} left', 'calculando el tiempo…': 'estimating time…',
     'Esperando a Nimbus (la capa de consenso)…': 'Waiting for Nimbus (the consensus layer)…',
     'Nimbus: faltan {n} slots': 'Nimbus: {n} slots behind', 'Nimbus sin conexión con Reth': 'Nimbus not connected to Reth',
     'Reth no contesta': 'Reth is not responding', 'sin datos': 'no data', '{d} d {h} h': '{d} d {h} h', '{h} h {m} min': '{h} h {m} min', '{m} min': '{m} min',
@@ -38,6 +38,11 @@
     const alto = Math.max(n.headers || 0, ref || 0);
     if (!n.ibd && n.blocks >= n.headers && n.headers >= alto - 2) return { estado: 'ok', texto: tr('Sincronizado'), pct: 100 };
     if (n.peers && n.peers.total === 0) return { estado: 'espera', texto: tr('Buscando conexiones…'), pct: pc((n.progress || 0) * 100) };
+    // 1ª pasada de las cabeceras: solo se comprueba su trabajo, aún no se guardan (headers sigue en 0)
+    if (n.presync > n.headers && n.headers < alto - 6) {
+      const p = pc(n.presync / alto * 100);
+      return { estado: 'sync', fase: tr('Comprobando cabeceras'), texto: tr('{h} de {t}', { h: num(n.presync), t: num(alto) }), pct: p, resta: resta(`${clave}:p`, p) };
+    }
     if (n.headers < alto - 6) {
       const p = pc(n.headers / alto * 100);
       return { estado: 'sync', fase: tr('Cabeceras'), texto: tr('{h} de {t}', { h: num(n.headers), t: num(alto) }), pct: p, resta: resta(`${clave}:h`, p) };
