@@ -194,6 +194,17 @@
   .kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font-size: 13px; margin-top: 8px; }
   .kv span:nth-child(odd) { color: var(--muted); }
   .kv span:nth-child(even) { font-variant-numeric: tabular-nums; word-break: break-all; }
+  /* Terminal de las tareas (install.sh, actualizaciones…): oscura siempre, con colores ANSI */
+  .term { margin-top: 10px; border-radius: 10px; overflow: hidden; border: 1px solid #2a3140; background: #0b0f14; box-shadow: 0 10px 28px -18px rgb(0 0 0 / .8); }
+  .term-bar { display: flex; align-items: center; gap: 7px; padding: 8px 12px; background: #161b22; border-bottom: 1px solid #21262d; }
+  .term-bar i { width: 11px; height: 11px; border-radius: 50%; background: #f85149; flex: none; }
+  .term-bar i:nth-child(2) { background: #d29922; } .term-bar i:nth-child(3) { background: #3fb950; }
+  .term-bar span { margin-left: 8px; color: #8b949e; font: 12px "JetBrains Mono", "Fira Code", "Cascadia Code", "DejaVu Sans Mono", ui-monospace, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  pre.term-body { margin: 0; border: 0; border-radius: 0; background: #0b0f14; color: #c9d1d9; padding: 12px 16px; max-height: 480px;
+    font: 12.5px/1.6 "JetBrains Mono", "Fira Code", "Cascadia Code", "DejaVu Sans Mono", "Liberation Mono", ui-monospace, monospace; tab-size: 4; }
+  pre.term-body::selection, pre.term-body *::selection { background: #264f78; }
+  .a-k { color: #6e7681; } .a-r { color: #ff7b72; } .a-g { color: #3fb950; } .a-y { color: #d29922; } .a-b { color: #58a6ff; }
+  .a-m { color: #d2a8ff; } .a-c { color: #39c5cf; } .a-w { color: #f0f6fc; } .a-bold { font-weight: 700; }
   [hidden] { display: none !important; }
   @media (max-width: 700px) { .grid { grid-template-columns: 1fr; } .grid .help { grid-column: 1; } header { padding: 14px 16px; } main { padding: 16px 12px 50px; } }
   .nav a.exp { display: inline-flex; align-items: center; padding: 3px 6px; } .nav a.exp[hidden] { display: none; } .nav a.exp img { display: block; width: 18px; height: 18px; }
@@ -564,12 +575,12 @@
       <h2 data-i18n>Versiones</h2>
       <p class="note" data-i18n>Las versiones salen del repositorio de nodo-cripto (comprobadas con la firma PGP de Reth y el SHA-512 de Nimbus). Al actualizar nodo-cripto, si hay una versión nueva, aparece aquí el botón para instalarla.</p>
       <table id="ethVer"></table>
-      <pre id="ethTask" hidden></pre>
+      <pre id="ethTask" class="term-body" style="border-radius:10px;margin-top:10px" hidden></pre>
     </section>
     <section>
       <h2 data-i18n>Logs de Ethereum</h2>
       <div class="row" style="margin-top:0"><select id="ethLogSrc"><option value="reth">Reth</option><option value="nimbus">Nimbus</option></select><button id="ethLogGo" data-i18n>Ver las últimas 200 líneas</button><a href="logs" class="st" data-i18n>Todos los logs</a></div>
-      <pre id="ethLog" hidden></pre>
+      <pre id="ethLog" class="term-body" style="border-radius:10px;margin-top:10px" hidden></pre>
     </section>
     <section>
       <h2 data-i18n>Quitar del panel</h2>
@@ -653,7 +664,7 @@
         <button id="updCheck" data-i18n>Comprobar ahora</button>
         <span class="msg" id="updMsg"></span>
       </div>
-      <p class="note" style="margin-top:12px" data-i18n>Al actualizar se traen los cambios (solo si avanzan sin mezclar) y se aplican con <code>./install.sh</code> (todos los pasos menos «sistema»): solo se reinicia lo que cambia. Si cambia el panel, se reinicia (la sesión sigue abierta). El progreso sale abajo, en «Última tarea».</p>
+      <p class="note" style="margin-top:12px" data-i18n>Al actualizar se traen los cambios (solo si avanzan sin mezclar) y se aplican con <code>./install.sh</code>, solo en los pasos que tocan los archivos cambiados (todos, si cambia el propio instalador): solo se reinicia lo que cambia. Si cambia el panel, se reinicia (la sesión sigue abierta). El progreso sale abajo, en «Última tarea».</p>
     </section>
   </div>
 
@@ -716,7 +727,7 @@
   <section id="jobBox" hidden>
     <h2 data-i18n>Última tarea</h2>
     <p class="note" id="jobInfo"></p>
-    <pre id="jobLog"></pre>
+    <div class="term"><div class="term-bar"><i></i><i></i><i></i><span id="jobTitle">nodo@nodo-cripto</span></div><pre id="jobLog" class="term-body"></pre></div>
   </section>
 </main>
 
@@ -1067,7 +1078,7 @@ I18N.add({
   'Actualizaciones': 'Updates', 'Actualizaciones de nodo-cripto': 'nodo-cripto updates',
   'Los scripts, el panel y las plantillas, desde el repositorio de git del nodo. Se comprueba cada día si hay cambios, pero no se instala nada hasta que pulses «Actualizar ahora». Las versiones de Bitcoin Core, Monero, electrs… solo cambian si el repositorio las cambia. <code>nodo.conf</code> no se toca.': 'The scripts, the panel and the templates, from the node\'s git repository. It checks for changes every day, but nothing is installed until you press "Update now". The versions of Bitcoin Core, Monero, electrs… only change if the repository changes them. <code>nodo.conf</code> is not touched.',
   'Actualizar ahora': 'Update now', 'Comprobar ahora': 'Check now',
-  'Al actualizar se traen los cambios (solo si avanzan sin mezclar) y se aplican con <code>./install.sh</code> (todos los pasos menos «sistema»): solo se reinicia lo que cambia. Si cambia el panel, se reinicia (la sesión sigue abierta). El progreso sale abajo, en «Última tarea».': 'Updating fetches the changes (only as a fast-forward, never a merge) and applies them with <code>./install.sh</code> (every step except "sistema"): only what changes is restarted. If the panel changes, it restarts (your session stays open). Progress is shown below, under "Last task".',
+  'Al actualizar se traen los cambios (solo si avanzan sin mezclar) y se aplican con <code>./install.sh</code>, solo en los pasos que tocan los archivos cambiados (todos, si cambia el propio instalador): solo se reinicia lo que cambia. Si cambia el panel, se reinicia (la sesión sigue abierta). El progreso sale abajo, en «Última tarea».': 'Updating fetches the changes (only as a fast-forward, never a merge) and applies them with <code>./install.sh</code>, only in the steps touched by the changed files (all of them if the installer itself changes): only what changes is restarted. If the panel changes, it restarts (your session stays open). Progress is shown below, under "Last task".',
   'Última comprobación': 'Last check', 'todavía ninguna: pulsa «Comprobar ahora»': 'none yet: press "Check now"',
   'Versión instalada': 'Installed version', 'Rama': 'Branch', 'Estado': 'Status', 'Al día': 'Up to date',
   '{n} cambio(s) nuevo(s)': '{n} new change(s)', 'Cambio': 'Change', 'Fecha': 'Date', 'Descripción': 'Description',
@@ -1280,10 +1291,50 @@ function showJob(j) {
   $('jobInfo').innerHTML = `<code>${esc(j.steps.join(' '))}</code> · ${esc(when)} · ` +
     (j.running ? `<b style="color:var(--warn)">${esc(t('en marcha…'))}</b>` : j.ok ? `<b style="color:var(--ok)">${esc(t('terminada bien'))}</b>` : `<b style="color:var(--bad)">${esc(t('terminada con error'))}</b>`);
   const pre = $('jobLog'); const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
-  pre.textContent = j.log || t('(sin salida todavía)');
+  pre.innerHTML = j.log ? ansiHtml(j.log) : esc(t('(sin salida todavía)'));
+  $('jobTitle').textContent = `nodo@nodo-cripto:~/nodo-cripto$ ${j.steps.join(' ')}`;
   if (atEnd) pre.scrollTop = pre.scrollHeight;
 }
 let lastJob = null, lastJobRunning = false;
+
+// Colores de terminal (\e[…m) → HTML. Las líneas sin colores (herramientas como nodo-actualizar) se colorean
+// por su forma: hora en gris, ERROR en rojo, AVISO en amarillo, ✔ y «hecho» en verde, ==> en azul.
+const ANSI_COL = { 30: 'k', 31: 'r', 32: 'g', 33: 'y', 34: 'b', 35: 'm', 36: 'c', 37: 'w', 90: 'k', 91: 'r', 92: 'g', 93: 'y', 94: 'b', 95: 'm', 96: 'c', 97: 'w' };
+function lineaSinColor(line) {
+  const e = esc(line);
+  if (/^\s*(✖|ERROR\b)/.test(line)) return `<span class="a-r a-bold">${e}</span>`;
+  if (/^\s*(⚠|AVISO\b)/.test(line)) return `<span class="a-y">${e}</span>`;
+  if (/^\s*✔/.test(line)) return `<span class="a-g">${e}</span>`;
+  if (/^\s*==>/.test(line)) return `<span class="a-b a-bold">${e}</span>`;
+  const m = line.match(/^(\d\d:\d\d:\d\d|\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) (.*)$/);
+  if (m) {
+    const cls = /^(hecho|código actualizado|ya está al día|instalado|agente actualizado)/.test(m[2]) ? 'a-g' : /^ERROR/.test(m[2]) ? 'a-r' : /^(aplicando|actualizando|comprobado)/.test(m[2]) ? 'a-c' : '';
+    return `<span class="a-k">${esc(m[1])}</span> ${cls ? `<span class="${cls}">${esc(m[2])}</span>` : esc(m[2])}`;
+  }
+  const c = line.match(/^(\s+)([0-9a-f]{7,12})( .*)$/);
+  if (c) return `${c[1]}<span class="a-y">${c[2]}</span>${esc(c[3])}`;
+  return e;
+}
+function ansiHtml(txt) {
+  return String(txt).split('\n').map((line) => {
+    if (!line.includes('\x1b[')) return lineaSinColor(line);
+    let out = '', st = { b: false, c: null };
+    for (const part of line.split(/(\x1b\[[0-9;]*m)/)) {
+      const m = part.match(/^\x1b\[([0-9;]*)m$/);
+      if (m) {
+        for (const n of (m[1] || '0').split(';').map(Number)) {
+          if (n === 0) st = { b: false, c: null }; else if (n === 1) st.b = true; else if (n === 22) st.b = false;
+          else if (n === 39) st.c = null; else if (ANSI_COL[n]) st.c = ANSI_COL[n];
+        }
+        continue;
+      }
+      if (!part) continue;
+      const cls = [st.c && `a-${st.c}`, st.b && 'a-bold'].filter(Boolean).join(' ');
+      out += cls ? `<span class="${cls}">${esc(part)}</span>` : esc(part);
+    }
+    return out;
+  }).join('\n');
+}
 
 $('loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -1669,7 +1720,7 @@ function renderEth() {
       : ag.actualizado ? esc(t('actualizado solo a {c}', { c: ag.commit })) : esc(t('igual que en el repositorio'))}</td><td class="acts">${ag && ag.aldia ? `<span class="st">${esc(t('al día'))}</span>` : ''}</td></tr>`;
     const tk = E.tarea;
     $('ethTask').hidden = !tk;
-    if (tk) $('ethTask').textContent = `${tk.prog} ${tk.version}: ${tk.running ? t('actualizando… (descarga, comprobación y reinicio)') : tk.ok ? t('hecho') : t('error')}\n${tk.output || ''}`;
+    if (tk) $('ethTask').innerHTML = ansiHtml(`==> ${tk.prog} ${tk.version}: ${tk.running ? t('actualizando… (descarga, comprobación y reinicio)') : tk.ok ? t('hecho') : t('error')}\n${tk.output || ''}`);
   }
 }
 
@@ -1707,7 +1758,7 @@ $('ethLogGo').addEventListener('click', async () => {
   try {
     const r = await fetch(`api/logs?src=eth-${encodeURIComponent($('ethLogSrc').value)}&lines=200`, { cache: 'no-store' });
     const j = await r.json(); if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
-    pre.textContent = j.entries.map((x) => `${new Date(x.ts).toLocaleTimeString(I18N.locale)}  ${x.msg}`).join('\n') || t('(sin salida todavía)');
+    pre.innerHTML = j.entries.map((x) => `<span class="a-k">${esc(new Date(x.ts).toLocaleTimeString(I18N.locale))}</span>  ${x.level === 'error' ? `<span class="a-r">${esc(x.msg)}</span>` : x.level === 'warn' ? `<span class="a-y">${esc(x.msg)}</span>` : esc(x.msg)}`).join('\n') || esc(t('(sin salida todavía)'));
     pre.scrollTop = pre.scrollHeight;
   } catch (err) { pre.textContent = err.message; }
   finally { b.disabled = false; }

@@ -1,7 +1,8 @@
 # Funciones comunes de install.sh. No se ejecuta solo: lo carga install.sh.
 # shellcheck shell=bash
 
-if [[ -t 1 ]]; then C_AZ=$'\e[1;34m'; C_OK=$'\e[1;32m'; C_AV=$'\e[1;33m'; C_ER=$'\e[1;31m'; C_0=$'\e[0m'; else C_AZ=; C_OK=; C_AV=; C_ER=; C_0=; fi
+# Colores en una terminal, o si se piden (NODO_COLOR=1: las tareas del panel, que los pinta en su «terminal»)
+if [[ -t 1 || -n "${NODO_COLOR:-}" ]]; then C_AZ=$'\e[1;34m'; C_OK=$'\e[1;32m'; C_AV=$'\e[1;33m'; C_ER=$'\e[1;31m'; C_0=$'\e[0m'; else C_AZ=; C_OK=; C_AV=; C_ER=; C_0=; fi
 titulo() { printf '\n%s==> %s%s\n' "$C_AZ" "$*" "$C_0"; }
 info()   { printf '    %s\n' "$*"; }
 ok()     { printf '    %s✔ %s%s\n' "$C_OK" "$*" "$C_0"; }

@@ -267,7 +267,8 @@ async function jobState() {
   log = log.split('\n').filter((l) => !l.startsWith(`${job.unit}.service:`) && !/^(Started|Finished|Stopped) nodo-admin-/.test(l) && !/^\S*\[systemd-run\]/.test(l)).join('\n');
   // El envoltorio escribe "nodo-admin: fin <código>" al acabar install.sh
   const fin = log.match(/^nodo-admin: fin (\d+)$/m);
-  log = log.replace(/^nodo-admin: fin \d+\n?/m, '').replace(/\x1b\[[0-9;]*[A-Za-z]/g, '');
+  // Se guardan los colores (\e[…m) para pintarlos en la página; fuera el resto de secuencias de terminal
+  log = log.replace(/^nodo-admin: fin \d+\n?/m, '').replace(/\x1b\[[0-9;?]*[A-La-ln-z]/g, '').replace(/\r/g, '');
   let running = false;
   if (!fin) {
     try { running = (await run('systemctl', ['--user', 'list-units', '--all', '--plain', '--no-legend', `${job.unit}.service`])).trim() !== ''; } catch { /* nada */ }
@@ -301,7 +302,7 @@ async function startTask(label, prog, args) {
   if (await busy()) throw Object.assign(new Error('Ya hay una tarea en marcha: espera a que termine.'), { status: 409 });
   const unit = `nodo-admin-${Date.now()}`;
   await run('systemd-run', ['--user', `--unit=${unit}`, '--collect', '--quiet', `--property=WorkingDirectory=${REPO}`,
-    `--setenv=NODO_REPO=${REPO}`, '--setenv=NODO_WEB=0',
+    `--setenv=NODO_REPO=${REPO}`, '--setenv=NODO_WEB=0', '--setenv=NODO_COLOR=1',
     '/bin/bash', '-c', '"$0" "$@"; echo "nodo-admin: fin $?"', prog, ...args]);
   job = { unit, steps: [label], started: Date.now() };
   saveJob();
