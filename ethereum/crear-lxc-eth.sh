@@ -251,7 +251,8 @@ def get(u):
     with urllib.request.urlopen(u, timeout=20) as r:
         return json.load(r)['data']
 mio = get('http://127.0.0.1:5052/eth/v1/beacon/headers/finalized')
-otro = get(sys.argv[1].rstrip('/') + '/eth/v1/beacon/blocks/finalized/root')['root']
+# La raíz del bloque de ese mismo slot en el otro servidor (no depende de que los dos vayan por la misma época)
+otro = get(sys.argv[1].rstrip('/') + '/eth/v1/beacon/blocks/' + mio['header']['message']['slot'] + '/root')['root']
 otro = otro if otro.startswith('0x') else '0x' + otro
 print('si' if mio['root'] == otro else 'no')
 PY
