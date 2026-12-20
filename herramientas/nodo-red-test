@@ -7,7 +7,8 @@
 #             se resuelven nombres únicos <n>.<id>.bash.ws y bash.ws cuenta qué servidores se los preguntaron
 #   resolv    servidores DNS configurados en el propio sistema (/etc/resolv.conf)
 #   nym       si la IP directa es la de un nodo de salida de Nym (NymVPN), con los datos de ese nodo, según la
-#             lista pública de la API de Nym (validator.nymtech.net)
+#             lista pública de la API de Nym (validator.nymtech.net); su nombre y ciudad, del directorio que usa
+#             la app de NymVPN (nymvpn.com)
 # Ojo: esos servicios ven la IP del nodo (es lo que miden). No se manda nada más.
 set -uo pipefail
 CACHE="$HOME/.cache/nodo-cripto"; OUT="$CACHE/red-test.json"
@@ -102,6 +103,24 @@ if nodos is not None:
             'rol': nodo.get('role') if isinstance(nodo.get('role'), str) else json.dumps(nodo.get('role')),
             'roles': [k for k, v in roles.items() if v is True],
         }
+    if nodo and r['nym']['nodo'].get('identidad'):
+        import subprocess
+        dirf = os.path.join(t, 'nymvpn.json')
+        subprocess.run(['curl', '-fsS', '-m', '90', '-A', 'nodo-cripto-test', '-o', dirf,
+                        'https://nymvpn.com/api/public/v1/directory/gateways?show_vpn_only=true'], capture_output=True)
+        dv = leer('nymvpn.json')
+        g = None
+        for x in (dv if isinstance(dv, list) else (lista_nodos(dv) or (dv or {}).get('gateways') or [] if isinstance(dv, dict) else [])):
+            if isinstance(x, dict) and x.get('identity_key') == r['nym']['nodo']['identidad']:
+                g = x; break
+        if g:
+            loc = g.get('location') or {}
+            r['nym']['nodo'].update({
+                'nombre': g.get('name'), 'ciudad': loc.get('city'), 'region': loc.get('region'),
+                'codigo': loc.get('two_letter_iso_country_code'),
+                'red': ((loc.get('asn') or {}).get('name')) or None,
+                'descripcion': (g.get('description') or '')[:300] or None,
+            })
 else:
     e = err('nym.err')
     r['nym'] = {'error': ('la API de Nym ha respondido, pero sin una lista de nodos reconocible' if nj is not None else e)}

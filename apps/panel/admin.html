@@ -1831,8 +1831,17 @@ function renderTest(r, running) {
     <div class="meta" style="margin-top:6px">${esc(t('Es la IP que ven los nodos que se conectan sin Tor: Ethereum, Knots por internet y Monero si sincroniza por internet.'))}</div></div>`);
   if (nym.usa) {
     const n = nym.nodo || {};
+    // Bandera y nombre del país a partir del código ISO (en el idioma de la página)
+    const bandera = (cc) => /^[A-Z]{2}$/.test(cc || '') ? String.fromCodePoint(...[...cc].map((c) => 0x1F1E6 + c.charCodeAt(0) - 65)) : '';
+    let pais = n.codigo || '';
+    try { if (n.codigo) pais = new Intl.DisplayNames([I18N.locale], { type: 'region' }).of(n.codigo); } catch { /* sin Intl */ }
+    const sitio = [n.ciudad, pais].filter(Boolean).join(', ');
     cards.push(`<div class="card"><b>${esc(t('Nodo de salida de Nym'))}</b> <span class="tag ok">NymVPN</span>
+      ${n.nombre ? `<div style="font-size:16px;font-weight:600;margin-top:8px">${esc(n.nombre)}</div>` : ''}
+      ${sitio || d.ip ? `<div class="meta" style="font-size:13.5px">${esc(bandera(n.codigo))} ${esc(sitio)}${sitio ? ' · ' : ''}${esc(d.ip || '')}</div>` : ''}
+      ${n.descripcion ? `<div class="meta" style="margin-top:4px">${esc(n.descripcion)}</div>` : ''}
       <div class="kv"><span>${esc(t('Nodo'))}</span><span>${esc(n.id ?? '—')}${n.host ? ` · ${esc(n.host)}` : ''}</span>
+      ${n.red ? `<span>${esc(t('Red'))}</span><span>${esc(n.red)}</span>` : ''}
       <span>${esc(t('Identidad'))}</span><span><code>${esc(n.identidad || '—')}</code></span>
       <span>IPs</span><span>${esc((n.ips || []).join(', '))}</span>
       <span>${esc(t('Rendimiento'))}</span><span>${n.rendimiento != null ? `${esc(n.rendimiento)} %` : '—'}</span>
