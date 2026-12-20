@@ -85,6 +85,9 @@ def reth():
     r = {'client': rpc('web3_clientVersion'), 'block': hexint(rpc('eth_blockNumber')), 'peers': hexint(rpc('net_peerCount')),
          'chainId': hexint(rpc('eth_chainId')), 'syncing': False}
     if sync:
+        cab = seguro(cabeceras_reth) if not hexint(sync.get('highestBlock')) else None
+        if isinstance(cab, dict) and cab.get('tope'):
+            r['cabeceras'] = cab
         r['syncing'] = {
             'current': hexint(sync.get('currentBlock')), 'highest': hexint(sync.get('highestBlock')),
             'starting': hexint(sync.get('startingBlock')),
@@ -96,6 +99,22 @@ def reth():
     except Exception:
         r['blockTime'] = None
     return r
+
+
+def cabeceras_reth():
+    # Mientras Reth baja las cabeceras (hacia atrás, desde el último bloque), eth_syncing no da avance:
+    # se saca de su log: «Received headers … from_block=N to_block=M» y el bloque objetivo («new payload number=»)
+    r = ejecutar(['journalctl', '-u', 'reth.service', '-n', '400', '-o', 'cat', '--no-pager'], timeout=15)
+    hasta = tope = None
+    for l in r.stdout.splitlines():
+        m = re.search(r'Received headers .*from_block=(\d+) to_block=(\d+)', l)
+        if m:
+            hasta = int(m.group(2))
+            tope = max(tope or 0, int(m.group(1)))
+        m = re.search(r'Received new payload .*number=(\d+)', l)
+        if m:
+            tope = max(tope or 0, int(m.group(1)))
+    return {'hasta': hasta, 'tope': tope} if hasta is not None and tope else None
 
 
 def nimbus():

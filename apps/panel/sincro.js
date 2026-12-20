@@ -10,6 +10,7 @@
     'Sincronizado': 'Synced', 'Buscando conexiones…': 'Looking for peers…', 'Buscando nodos…': 'Looking for nodes…',
     'Cabeceras': 'Headers', 'Bloques': 'Blocks', 'Comprobando cabeceras': 'Checking headers', '{h} de {t}': '{h} of {t}', 'bloque {b} de {h}': 'block {b} of {h}', 'Etapa {s}': 'Stage {s}', 'quedan ~{t}': '~{t} left', 'calculando el tiempo…': 'estimating time…', 'aún sin estimación del tiempo': 'no time estimate yet',
     'Esperando a Nimbus (la capa de consenso)…': 'Waiting for Nimbus (the consensus layer)…', 'descargando las cabeceras (hacia atrás); el porcentaje sale al terminar esta etapa': 'downloading headers (backwards); the percentage shows when this stage ends',
+    'cabeceras: bajando hacia atrás, van por el bloque {b} (desde el {t})': 'headers: going backwards, at block {b} (from {t})',
     'Nimbus: faltan {n} slots': 'Nimbus: {n} slots behind', 'Nimbus sin conexión con Reth': 'Nimbus not connected to Reth',
     'Reth no contesta': 'Reth is not responding', 'sin datos': 'no data', '{d} d {h} h': '{d} d {h} h', '{h} h {m} min': '{h} h {m} min', '{m} min': '{m} min',
   });
@@ -82,6 +83,12 @@
       // atrás, desde el último bloque, y hasta terminar esa etapa no dice su objetivo ni su avance)
       // (la etapa Era solo importa archivos ERA si se activa con --era.enable, que aquí no se usa)
       const cur0 = (s.stages || []).find((x) => x && x.name && x.name !== 'Era' && !x.block);
+      // El agente del LXC saca del log de Reth hasta dónde ha bajado (cabeceras: { tope, hasta })
+      const cab = r.cabeceras;
+      if (cab && cab.tope && cab.hasta != null && (!cur0 || cur0.name === 'Headers')) {
+        const p = pc((cab.tope - cab.hasta) / cab.tope * 100);
+        return { estado: 'sync', fase: tr('Etapa {s}', { s: 'Headers' }), texto: tr('cabeceras: bajando hacia atrás, van por el bloque {b} (desde el {t})', { b: num(cab.hasta), t: num(cab.tope) }), pct: p, resta: resta(`${clave}:cab`, p) };
+      }
       if (n && !n.error && !n.isSyncing && cur0) return { estado: 'sync', fase: tr('Etapa {s}', { s: cur0.name }), texto: tr('descargando las cabeceras (hacia atrás); el porcentaje sale al terminar esta etapa'), pct: 0 };
       return { estado: 'espera', texto: tr('Esperando a Nimbus (la capa de consenso)…'), pct: 0 };
     }
