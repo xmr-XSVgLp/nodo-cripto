@@ -963,7 +963,8 @@ paso_avisos() {
   fi
   # qrencode (el QR de la invitación) es opcional: sin sudo a mano, se avisa y la invitación sale solo como enlace
   if ! command -v qrencode >/dev/null; then
-    if sudo -n true 2>/dev/null || [[ -t 0 ]]; then sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq qrencode >/dev/null || true; fi
+    # Solo con terminal (pide la contraseña); desde el panel no se intenta: sudo -n deja una línea de error en el registro
+    if [[ -t 0 ]]; then sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq qrencode >/dev/null || true; fi
     command -v qrencode >/dev/null || aviso "sin qrencode, la invitación sale solo como enlace (para el QR: ./install.sh sistema en el nodo)"
   fi
   mkdir -p "$d" "$HOME/.local/bin" "$HOME/.local/share/nodo-simplex"; chmod 700 "$HOME/.local/share/nodo-simplex"
