@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>Exploradores · nodo</title>
-<!-- Página de inicio de la web del nodo (puerto 80): elegir el explorador de Bitcoin (/btc/) o el de Monero (/xmr/).
+<!-- Página de inicio de la web del nodo (puerto 80): elegir el explorador de Bitcoin (/btc/), Knots (/knots/) o Monero (/xmr/).
+     Knots (sin KNOTS=1) y Ethereum salen como opción apagada mientras no tengan explorador.
      La sirve serve-frontend.js, que pone el enlace al panel solo si el visitante está en la red local. -->
 <style>
   :root {
@@ -23,13 +24,18 @@
   main { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 10px 20px 60px; }
   h1 { font-size: 26px; font-weight: 650; margin: 0 0 6px; letter-spacing: .2px; text-align: center; }
   .sub { color: var(--muted); margin: 0 0 34px; text-align: center; }
-  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 300px)); gap: 20px; justify-content: center; width: 100%; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 300px)); gap: 20px; justify-content: center; width: 100%; max-width: 640px; }
   a.card { --c: var(--btc); display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 30px 24px 26px; border-radius: 16px; text-decoration: none; color: var(--text);
     background: linear-gradient(180deg, color-mix(in srgb, var(--c) 9%, var(--panel)), var(--panel) 60%); border: 1px solid var(--line);
     transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease; }
   a.card:hover, a.card:focus-visible { transform: translateY(-3px); border-color: color-mix(in srgb, var(--c) 70%, var(--line)); box-shadow: 0 14px 34px -16px color-mix(in srgb, var(--c) 60%, transparent); outline: none; }
   a.card.xmr { --c: var(--xmr); }
   a.card.knots { --c: #e08a2a; }
+  a.card.eth { --c: #627eea; }
+  /* Explorador que aún no está en marcha: la tarjeta se ve, pero apagada y sin enlace */
+  a.card.off { cursor: default; filter: grayscale(.85); opacity: .55; }
+  a.card.off:hover, a.card.off:focus-visible { transform: none; border-color: var(--line); box-shadow: none; }
+  a.card.off .go { color: var(--muted); font-weight: 500; }
   .logo { width: 64px; height: 64px; }
   .card b { font-size: 19px; }
   .card .what { color: var(--muted); font-size: 13.5px; text-align: center; min-height: 2.9em; }
@@ -57,6 +63,13 @@
       <span class="h" id="hb"></span>
       <span class="go" data-t="go">Abrir →</span>
     </a>
+    <a class="card xmr" href="/xmr/" id="cx">
+      <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="#ff6600"/><path d="M4.6 42h10.4V22.5L32 39.5l17-17V42h10.4" fill="none" stroke="#fff" stroke-width="6" stroke-linejoin="round"/></svg>
+      <b>Monero</b>
+      <span class="what" data-t="xw">Bloques, transacciones y el pool de transacciones (xmrblocks).</span>
+      <span class="h" id="hx"></span>
+      <span class="go" data-t="go">Abrir →</span>
+    </a>
     <a class="card knots" href="/knots/" id="ck">
       <svg class="logo" viewBox="-2 -2 68 68" aria-hidden="true"><circle cx="32" cy="32" r="31" fill="#c46f0f"/><path d="M23 16v32M23 34 42 16M29 28l14 20" fill="none" stroke="#fff" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <b>Bitcoin Knots</b>
@@ -64,12 +77,12 @@
       <span class="h" id="hk"></span>
       <span class="go" data-t="go">Abrir →</span>
     </a>
-    <a class="card xmr" href="/xmr/" id="cx">
-      <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="#ff6600"/><path d="M4.6 42h10.4V22.5L32 39.5l17-17V42h10.4" fill="none" stroke="#fff" stroke-width="6" stroke-linejoin="round"/></svg>
-      <b>Monero</b>
-      <span class="what" data-t="xw">Bloques, transacciones y el pool de transacciones (xmrblocks).</span>
-      <span class="h" id="hx"></span>
-      <span class="go" data-t="go">Abrir →</span>
+    <a class="card eth off" id="ce" aria-disabled="true">
+      <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="#627eea"/><path fill="#fff" fill-opacity=".6" d="M32 8v17.7l15 6.7z"/><path fill="#fff" d="M32 8 17 32.4l15-6.7z"/><path fill="#fff" fill-opacity=".6" d="M32 43.9V56l15-20.8z"/><path fill="#fff" d="M32 56V43.9l-15-8.7z"/><path fill="#fff" fill-opacity=".2" d="m32 41.1 15-8.7-15-6.7z"/><path fill="#fff" fill-opacity=".6" d="m17 32.4 15 8.7V25.7z"/></svg>
+      <b>Ethereum</b>
+      <span class="what" data-t="ew">Tu nodo Reth + Nimbus: aún no tiene explorador de bloques.</span>
+      <span class="h"></span>
+      <span class="go" data-t="soon">Próximamente</span>
     </a>
   </div>
   <a class="panel" id="panel" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M7 13l3-3 2 2 4-4"/></svg><span data-t="p">Panel del nodo</span> <small id="panelUrl"></small></a>
@@ -79,10 +92,14 @@ const PANEL = '__PANEL__', XMR = '__XMR__' === '1', KNOTS = '__KNOTS__' === '1',
 const T = {
   es: { t: 'Exploradores de bloques', s: 'Tu propio nodo: las búsquedas no salen de tu red.', bw: 'Bloques, transacciones, direcciones y comisiones (mempool).',
         xw: 'Bloques, transacciones y el pool de transacciones (xmrblocks).', go: 'Abrir →', p: 'Panel del nodo', blk: 'bloque',
-        kw: 'La cadena de tu nodo Knots (mempool).' },
+        kw: 'La cadena de tu nodo Knots (mempool).', soon: 'Próximamente',
+        kwOff: 'Aún sin explorador: mempool no lee la cadena de Knots.',
+        ew: 'Tu nodo Reth + Nimbus: aún no tiene explorador de bloques.' },
   en: { t: 'Block explorers', s: 'Your own node: your searches never leave your network.', bw: 'Blocks, transactions, addresses and fees (mempool).',
         xw: 'Blocks, transactions and the transaction pool (xmrblocks).', go: 'Open →', p: 'Node panel', blk: 'block',
-        kw: 'Your Knots node\'s chain (mempool).' },
+        kw: 'Your Knots node\'s chain (mempool).', soon: 'Coming soon',
+        kwOff: 'No explorer yet: mempool can\'t read the Knots chain.',
+        ew: 'Your Reth + Nimbus node: no block explorer yet.' },
 };
 let lang; try { lang = localStorage.getItem('nodo-lang'); } catch { lang = null; }
 if (lang !== 'es' && lang !== 'en') lang = /^es\b/i.test(navigator.language || 'es') ? 'es' : 'en';
@@ -96,7 +113,12 @@ function paint() {
 }
 document.getElementById('lang').addEventListener('change', (e) => { lang = e.target.value; try { localStorage.setItem('nodo-lang', lang); } catch {} paint(); });
 document.getElementById('cx').hidden = !XMR;
-document.getElementById('ck').hidden = !KNOTS;
+// Knots sin explorador: la tarjeta se queda como opción, apagada y sin enlace
+if (!KNOTS) {
+  const k = document.getElementById('ck');
+  k.classList.add('off'); k.removeAttribute('href'); k.setAttribute('aria-disabled', 'true');
+  k.querySelector('.what').dataset.t = 'kwOff'; k.querySelector('.go').dataset.t = 'soon';
+}
 document.getElementById('cb').hidden = !BTC;
 if (PANEL) { const a = document.getElementById('panel'); a.href = PANEL; a.hidden = false; document.getElementById('panelUrl').textContent = PANEL.replace(/^http:\/\//, '').replace(/\/$/, ''); }
 paint();
