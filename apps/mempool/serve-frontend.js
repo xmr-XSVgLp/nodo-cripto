@@ -9,6 +9,8 @@
 //           /knots/api → backend de Knots (127.0.0.1:8998). Un script en la página pasa sus /api a /knots/api.
 //   /xmr/   explorador de Monero (xmrblocks, 127.0.0.1:8082), con sus enlaces pasados a /xmr/…
 //   /panel  el panel tiene su propio servidor (http://IP:PANEL_PORT): se redirige allí
+//   /favicon.svg  el icono del panel (favicon.svg, copiado de apps/panel): lo usan la página de inicio y los
+//           exploradores (/btc/, /knots/, /xmr/), cuyos iconos propios se cambian por este
 // Por el servicio onion (PORT, 8080 en local) mempool sigue en la raíz, como siempre, y nada más.
 const http = require('http');
 const net = require('net');
@@ -62,6 +64,22 @@ function proxy(req, res, target, port = BACKEND_PORT) {
   req.pipe(p);
 }
 
+// Icono del panel para toda la web de la red local (no por el servicio onion, que sigue como mempool)
+const FAVICON = path.join(__dirname, 'favicon.svg');
+const FAVICON_LINK = '<link rel="icon" type="image/svg+xml" href="/favicon.svg">';
+const hayFavicon = () => { try { return fs.statSync(FAVICON).isFile(); } catch { return false; } };
+// Quita los iconos que traiga la página y pone el del panel
+function conFavicon(html) {
+  if (!hayFavicon()) return html;
+  return html.replace(/<link\b[^>]*\brel=["']?(?:shortcut icon|icon|apple-touch-icon|mask-icon)["'\s>][^>]*>/gi, '')
+    .replace(/<\/head>/i, `${FAVICON_LINK}</head>`);
+}
+function favicon(req, res) {
+  if (!hayFavicon()) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=86400' });
+  fs.createReadStream(FAVICON).pipe(res);
+}
+
 function sendFile(res, file, prefix = '') {
   const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
   const headers = { 'Content-Type': type };
@@ -70,6 +88,7 @@ function sendFile(res, file, prefix = '') {
     // La app de Angular toma sus rutas de <base href>: /es/ pasa a /btc/es/
     let html = fs.readFileSync(file, 'utf8').replace(/<base href="\//, `<base href="${prefix}/`);
     if (prefix === KNOTS_PREFIX) html = html.replace(/<head>/i, `<head>${KNOTS_SHIM}`);
+    html = conFavicon(html);
     res.writeHead(200, headers);
     return res.end(html);
   }
@@ -132,9 +151,10 @@ function monero(req, res) {
     const chunks = [];
     r.on('data', (c) => chunks.push(c));
     r.on('end', () => {
-      const html = Buffer.concat(chunks).toString('utf8')
+      // El icono va después de pasar los enlaces a /xmr/…: el suyo es /favicon.svg, de esta web
+      const html = conFavicon(Buffer.concat(chunks).toString('utf8')
         .replace(/\b(href|action|src)=(["'])\/(?!\/)/gi, `$1=$2${XMR_PREFIX}/`)
-        .replace(/(content=["']\d+;\s*url=)\/(?!\/)/gi, `$1${XMR_PREFIX}/`);
+        .replace(/(content=["']\d+;\s*url=)\/(?!\/)/gi, `$1${XMR_PREFIX}/`));
       const body = Buffer.from(html, 'utf8');
       delete h['content-length']; delete h['transfer-encoding'];
       h['content-length'] = body.length;
@@ -200,11 +220,12 @@ function inicio(req, res) {
     const local = ipLocal(o.remote);
     const ip = (process.env.LAN_IP || String(o.local || '')).replace(/^::ffff:/, '');
     const host = ip.includes(':') ? `[${ip}]` : ip;
-    const html = fs.readFileSync(INICIO, 'utf8')
+    let html = fs.readFileSync(INICIO, 'utf8')
       .replace('__PANEL__', local && ip ? `http://${host}:${PANEL_PORT}/` : '')
       .replace('__XMR__', process.env.XMR_EXPLORER === '0' ? '0' : '1')
       .replace('__KNOTS__', KNOTS_ON ? '1' : '0')
       .replace('__BTC__', BTC_ON ? '1' : '0');
+    html = conFavicon(html);
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
     res.end(html);
   } catch { res.writeHead(302, { Location: BTC_ON ? '/btc/' : '/xmr/' }); res.end(); }
@@ -227,6 +248,7 @@ function handler(req, res) {
   }
   if (u === '/' || u.startsWith('/?') || u === '/index.html') return inicio(req, res);
   if (u === '/panel' || u.startsWith('/panel/')) return panel(req, res);
+  if (u === '/favicon.svg' || u === '/favicon.ico') return favicon(req, res);
   if (u === XMR_PREFIX || u.startsWith(`${XMR_PREFIX}/`)) return monero(req, res);
   if (KNOTS_ON && (u === KNOTS_PREFIX || u.startsWith(`${KNOTS_PREFIX}/`))) {
     if (u === KNOTS_PREFIX) { res.writeHead(301, { Location: `${KNOTS_PREFIX}/` }); return res.end(); }

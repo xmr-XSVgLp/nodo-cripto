@@ -760,6 +760,8 @@ SQL
   for w in serve-frontend.js inicio.html; do
     if ! cmp -s "$REPO/apps/mempool/$w" "$d/$w"; then install -m 644 "$REPO/apps/mempool/$w" "$d/$w"; f=1; fi
   done
+  # El icono del panel también para la página de inicio y los exploradores (lo sirve serve-frontend.js)
+  if ! cmp -s "$REPO/apps/panel/favicon.svg" "$d/favicon.svg"; then install -m 644 "$REPO/apps/panel/favicon.svg" "$d/favicon.svg"; fi
   servicio mempool-frontend && f=1 || true
   if si "$BTC_WEB"; then
     servicio mempool-backend && c=1 || true

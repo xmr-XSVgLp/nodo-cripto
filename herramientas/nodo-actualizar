@@ -100,6 +100,7 @@ pasos_para() { # desde hasta
     case "$f" in
       install.sh) while IFS= read -r x; do [[ "$x" == todos ]] && todo=1 || p[$x]=1; done < <(pasos_install "$1" "$2") ;;
       nodo.conf.example) while IFS= read -r x; do [[ "$x" == todos ]] && todo=1 || p[$x]=1; done < <(pasos_conf "$1" "$2") ;;
+      apps/panel/favicon.svg) p[panel]=1; p[mempool]=1 ;;   # también lo usa la web de los exploradores
       apps/panel/*) p[panel]=1 ;;
       apps/mempool/*) p[mempool]=1 ;;
       apps/monero-rpc-auth/*) p[rpcproxy]=1 ;;
