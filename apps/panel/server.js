@@ -38,7 +38,7 @@ const SERVICES = [
   ['mempool-backend', 'mempool backend'], ['mempool-frontend', 'mempool web'],
   ['monerod', 'Monero'], ['monero-rpc-auth', 'Monero RPC (contraseña)'], ['xmr-explorer', 'Explorador Monero'], ['xmr-explorer-ssl', 'Explorador Monero SSL'],
   ['bitcoind-knots', 'Bitcoin Knots'], ['electrs-knots', 'electrs (Knots)'], ['electrs-knots-ssl', 'electrs SSL (Knots)'], ['mempool-knots-backend', 'mempool backend (Knots)'],
-  ['tor-nodo', 'Tor'], ['i2pd-nodo', 'I2P'], ['panel', 'Panel'],
+  ['tor-nodo', 'Tor'], ['i2pd-nodo', 'I2P'], ['simplex-nodo', 'SimpleX (avisos)'], ['panel', 'Panel'],
 ].filter(([u]) => u === 'panel' || fs.existsSync(path.join(HOME, '.config/systemd/user', `${u}.service`)));
 
 // ---------- utilidades ----------
@@ -594,6 +594,9 @@ async function refresh() {
 }
 refresh();
 setInterval(refresh, INTERVAL_MS);
+
+// Avisos por SimpleX (informes y alertas): leen el mismo estado que la página
+require('./avisos').iniciar(() => ({ ...snapshot, ethereum: eth.snapshot(), nym: nymInfo }));
 
 // ---------- servidor web ----------
 const INDEX = path.join(__dirname, 'index.html');

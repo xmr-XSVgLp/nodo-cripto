@@ -275,6 +275,17 @@ nodo-backup restaurar /ruta/nodo-backup-….tar.gz.gpg
 ./install.sh
 ```
 
+### Avisos por SimpleX
+
+En Admin → Avisos, «Activar los avisos» instala [simplex-chat](https://github.com/simplex-chat/simplex-chat) (el programa oficial de SimpleX para terminal; binario de GitHub comprobado con `SIMPLEX_SHA256`) como bot del nodo. Solo escucha en `127.0.0.1:5225` y el panel le habla por ahí. Se conecta a los servidores de SimpleX por Tor si Tor está activado (`SIMPLEX_RED`).
+
+- **Invitar**: crea un enlace de un solo uso (y su QR). Ábrelo con SimpleX Chat en el móvil y el bot te saluda. El bot no tiene dirección pública: solo le escriben los contactos invitados desde el panel.
+- **Informe** cada 1–24 h, desde la hora que elijas (12 h por defecto: 09:00 y 21:00). Cuenta cómo va cada cadena (fase, % y tiempo que queda, avance desde el último informe), los servicios, los discos, la salida a internet (Nym) y la carga.
+- **Alertas**, cuando duran un rato, y otra vez cuando se arreglan: un servicio caído o que se reinicia solo, un nodo que no contesta, que se queda sin conexiones, sin bloques nuevos o atascado sincronizando, un disco por encima del 90 %, el LXC de Ethereum (o Reth/Nimbus) caído, la salida que deja de ir por Nym, y el nodo que se vuelve a encender tras un corte. También avisa cuando una cadena termina de sincronizar.
+- **Órdenes** en el chat con el bot: `/estado` (el informe ahora), `/problemas`, `/ayuda`.
+
+Si se apaga el nodo entero no puede avisar: lo notarás porque no llega el informe. La base de datos del bot (sus claves y contactos) está en `~/.local/share/nodo-simplex/` y no va en las copias de seguridad: si se pierde, se vuelve a invitar.
+
 ## Dónde está cada cosa
 
 | Qué | Ruta |
@@ -292,6 +303,7 @@ nodo-backup restaurar /ruta/nodo-backup-….tar.gz.gpg
 | Panel | `~/panel/` (contraseña de admin: hash en `~/.nodo-admin`) |
 | Herramientas del panel | `~/.local/bin/nodo-horario`, `nodo-backup`, `nodo-cadena`; estado en `~/.cache/nodo-cripto/` |
 | Ayudante de root | `/usr/local/sbin/nodo-root` y `/etc/sudoers.d/nodo-cripto` |
+| Avisos por SimpleX | `~/.local/bin/simplex-chat`, base del bot en `~/.local/share/nodo-simplex/`, ajustes en `~/.config/nodo-cripto/avisos.json` |
 | Servicios | `~/.config/systemd/user/*.service` |
 
 Para conservar las mismas direcciones `.onion` e I2P al reinstalar, haz **copias de seguridad** desde el panel (o guarda `~/.tor-nodo/hs-*` y `~/.i2pd/*.dat`). Sin ellas, se crean direcciones nuevas.

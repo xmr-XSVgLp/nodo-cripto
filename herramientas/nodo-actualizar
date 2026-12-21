@@ -42,6 +42,7 @@ pasos_para() { # desde hasta
       plantillas/i2pd.conf|plantillas/tunnels.conf|plantillas/systemd/i2pd-nodo.service) p[i2p]=1 ;;
       plantillas/systemd/panel.service|plantillas/systemd/nodo-horario.service|plantillas/systemd/nodo-actualizar.*) p[panel]=1 ;;
       plantillas/systemd/nodo-backup.*) p[backups]=1 ;;
+      plantillas/systemd/simplex-nodo.service) p[avisos]=1 ;;
       # Sin efecto en lo instalado: el LXC de Ethereum lee ethereum/ del repositorio al prepararlo; el asistente
       # web (apps/configurar) solo se usa al instalar desde cero
       ethereum/*|apps/configurar/*|proxmox/*|licencias/*|README.md|LICENSE|.gitignore|estado.sh) ;;

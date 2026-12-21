@@ -17,7 +17,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/comun.sh
 source "$REPO/lib/comun.sh"
 
-PASOS=(sistema ssl tor i2p bitcoin knots electrs mempool monero rpcproxy explorador panel backups resumen)
+PASOS=(sistema ssl tor i2p bitcoin knots electrs mempool monero rpcproxy explorador panel avisos backups resumen)
 
 # ---------------------------------------------------------------------------------------------
 cargar_config() {
@@ -120,6 +120,19 @@ cargar_config() {
   BTC_WEB=0; if si "$INSTALL_BITCOIN" && si "$INSTALL_ELECTRS" && si "$INSTALL_MEMPOOL"; then BTC_WEB=1; fi
   export PANEL_PORT XMR_WEB BTC_WEB
 
+  # Avisos por SimpleX (Admin → Avisos): simplex-chat como bot local, el panel le habla por WebSocket (127.0.0.1:5225)
+  : "${INSTALL_AVISOS:=0}" "${SIMPLEX_VERSION:=v7.1.10}" "${SIMPLEX_RED:=}"
+  : "${SIMPLEX_SHA256:=bbfb8b691ecc2ccbe08fa262a70490634635816f1183aaa19ad44a8450e7b9ee}"
+  [[ "$SIMPLEX_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fallo "SIMPLEX_VERSION no parece una versión (p. ej. v7.1.10)."
+  [[ "$SIMPLEX_SHA256" =~ ^[0-9a-f]{64}$ ]] || fallo "SIMPLEX_SHA256 tiene que ser un SHA-256."
+  [[ -z "$SIMPLEX_RED" || "$SIMPLEX_RED" =~ ^(tor|internet)$ ]] || fallo "SIMPLEX_RED debe ser tor, internet o vacío."
+  # Por defecto, por Tor si está activado (los servidores de SimpleX no ven la IP del nodo)
+  [[ -n "$SIMPLEX_RED" ]] || { if si "$TOR_ON"; then SIMPLEX_RED=tor; else SIMPLEX_RED=internet; fi; }
+  if [[ "$SIMPLEX_RED" == tor ]] && ! si "$TOR_ON"; then SIMPLEX_RED=internet; fi
+  SIMPLEX_OPC=""; SIMPLEX_DEPENDE=""
+  if [[ "$SIMPLEX_RED" == tor ]]; then SIMPLEX_OPC="-x"; SIMPLEX_DEPENDE="tor-nodo.service"; fi
+  export SIMPLEX_OPC SIMPLEX_DEPENDE
+
   # Copias de seguridad
   : "${BACKUP_DESTINO:=}" "${BACKUP_FRECUENCIA:=diaria}" "${BACKUP_HORA:=03:30}" "${BACKUP_CIFRAR:=1}"
   [[ -z "$BACKUP_DESTINO" || "$BACKUP_DESTINO" =~ ^(carpeta|nfs|smb)$ ]] || fallo "BACKUP_DESTINO debe ser carpeta, nfs, smb o vacío."
@@ -147,6 +160,8 @@ paso_sistema() {
   si "$INSTALL_MEMPOOL" && p+=(nodejs npm mariadb-server rsync cargo rustc)
   if si "$INSTALL_PANEL" || si "$INSTALL_MONERO_RPC_PROXY"; then p+=(nodejs); fi
   si "$INSTALL_PANEL" && p+=(openssh-client)   # el panel administra el LXC de Ethereum por SSH
+  si "$INSTALL_PANEL" && p+=(qrencode)          # código QR de la invitación de SimpleX (Admin → Avisos)
+  si "$INSTALL_AVISOS" && p+=(libgmp10 zlib1g)  # simplex-chat
   [[ "$NAS_TIPO" == nfs ]] && p+=(nfs-common)
   [[ "$NAS_TIPO" == smb ]] && p+=(cifs-utils)
   si "$INSTALL_XMR_EXPLORER" && p+=(libboost-all-dev libasio-dev libunbound-dev libunwind-dev libssl-dev libcurl4-openssl-dev
@@ -910,7 +925,7 @@ paso_panel() {
   titulo "Panel de estado"
   mkdir -p "$HOME/panel"
   local c=0 f
-  for f in server.js admin.js eth.js i18n.js sincro.js index.html logs.html precios.html admin.html btc.svg knots.svg xmr.svg eth.svg favicon.svg; do
+  for f in server.js admin.js eth.js avisos.js i18n.js sincro.js index.html logs.html precios.html admin.html btc.svg knots.svg xmr.svg eth.svg favicon.svg; do
     if ! cmp -s "$REPO/apps/panel/$f" "$HOME/panel/$f"; then install -m 644 "$REPO/apps/panel/$f" "$HOME/panel/$f"; c=1; fi
   done
   servicio panel && c=1 || true
@@ -927,6 +942,48 @@ paso_panel() {
   systemctl --user enable --now nodo-actualizar.timer >/dev/null 2>&1 || aviso "no se pudo activar nodo-actualizar.timer"
   ok "panel en http://$LAN_IP:$PANEL_PORT (solo desde la red local)"
   [[ -s "$HOME/.nodo-admin" ]] || info "Para usar la página de admin del panel, pon una contraseña:  ./install.sh admin"
+}
+
+# Avisos por SimpleX: simplex-chat (CLI oficial, binario de GitHub comprobado con su SHA-256) como bot local.
+# Solo escucha en 127.0.0.1:5225; el panel le habla por ahí, manda los informes y las alertas y crea las
+# invitaciones de un solo uso (Admin → Avisos). Su base de datos (claves del bot): ~/.local/share/nodo-simplex
+paso_avisos() {
+  if ! si "$INSTALL_AVISOS"; then
+    if [[ -f "$UNIT_DIR/simplex-nodo.service" ]]; then titulo "Avisos por SimpleX (desactivados)"; quitar simplex-nodo.service; fi
+    return 0
+  fi
+  titulo "Avisos por SimpleX (simplex-chat $SIMPLEX_VERSION)"
+  local d="$HOME/.local/simplex" bin="$HOME/.local/bin/simplex-chat" f="simplex-chat-ubuntu-24_04-x86_64" t c=0 l falta=()
+  [[ "$(dpkg --print-architecture)" == amd64 ]] || fallo "simplex-chat solo se instala aquí en amd64."
+  local libs; libs="$(/sbin/ldconfig -p 2>/dev/null || true)"
+  for l in libgmp.so.10 libz.so.1 libcrypto.so.3; do [[ "$libs" == *"$l "* ]] || falta+=("$l"); done
+  if (( ${#falta[@]} )); then
+    necesita_sudo "instalar las librerías de simplex-chat (${falta[*]})"
+    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libgmp10 zlib1g libssl3t64 >/dev/null
+  fi
+  # qrencode (el QR de la invitación) es opcional: sin sudo a mano, se avisa y la invitación sale solo como enlace
+  if ! command -v qrencode >/dev/null; then
+    if sudo -n true 2>/dev/null || [[ -t 0 ]]; then sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq qrencode >/dev/null || true; fi
+    command -v qrencode >/dev/null || aviso "sin qrencode, la invitación sale solo como enlace (para el QR: ./install.sh sistema en el nodo)"
+  fi
+  mkdir -p "$d" "$HOME/.local/bin" "$HOME/.local/share/nodo-simplex"; chmod 700 "$HOME/.local/share/nodo-simplex"
+  if [[ "$(cat "$d/version" 2>/dev/null)" == "$SIMPLEX_VERSION $SIMPLEX_SHA256" && -x "$bin" ]] \
+     && echo "$SIMPLEX_SHA256  $bin" | sha256sum -c --quiet - 2>/dev/null; then
+    ok "simplex-chat $SIMPLEX_VERSION ya instalado"
+  else
+    t="$(tmpdir)"
+    info "descargando simplex-chat $SIMPLEX_VERSION…"
+    descargar "https://github.com/simplex-chat/simplex-chat/releases/download/$SIMPLEX_VERSION/$f" "$t/$f"
+    echo "$SIMPLEX_SHA256  $t/$f" | sha256sum -c --quiet - || fallo "El SHA-256 de $f no coincide con SIMPLEX_SHA256: no se instala"
+    ok "SHA-256 correcto"
+    install -m 755 "$t/$f" "$bin.nuevo" && mv -f "$bin.nuevo" "$bin"
+    echo "$SIMPLEX_VERSION $SIMPLEX_SHA256" > "$d/version"
+    ok "simplex-chat $SIMPLEX_VERSION instalado en ~/.local/bin"
+    c=1
+  fi
+  servicio simplex-nodo && c=1 || true
+  arrancar simplex-nodo "$c"
+  info "Red de SimpleX: $SIMPLEX_RED. Para recibir los avisos: Admin → Avisos → Invitar"
 }
 
 # Copias de seguridad de la configuración y las claves (nodo-backup), según BACKUP_* de nodo.conf

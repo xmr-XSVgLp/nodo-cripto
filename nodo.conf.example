@@ -172,6 +172,16 @@ BACKUP_HORA=03:30
 BACKUP_GUARDAR=14
 BACKUP_CIFRAR=1
 
+# --- Avisos por SimpleX (opcional) ---------------------------------------------
+# 1 = simplex-chat como bot local: informes y alertas del nodo por SimpleX Chat (se activa también desde
+# el panel: Admin → Avisos, donde se invita a quien los recibe y se elige cada cuánto llega el informe).
+INSTALL_AVISOS=0
+# Por dónde se conecta a los servidores de SimpleX: tor o internet. Vacío = tor si Tor está activado.
+SIMPLEX_RED=
+# Binario oficial de GitHub (simplex-chat-ubuntu-24_04-x86_64). Si cambias la versión, cambia también el SHA-256.
+#SIMPLEX_VERSION=v7.1.10
+#SIMPLEX_SHA256=bbfb8b691ecc2ccbe08fa262a70490634635816f1183aaa19ad44a8450e7b9ee
+
 # --- I2P ----------------------------------------------------------------------
 # .deb oficial de GitHub para Debian 13 (trixie). Si cambias la versión, cambia también el SHA-256.
 I2PD_VERSION=3.0.0

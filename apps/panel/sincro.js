@@ -179,5 +179,5 @@
 .nymico-kv{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin-top:4px}.nymico-kv span:nth-child(odd){color:var(--muted,#8b94a3)}
 .nymico-kv span:nth-child(even){word-break:break-all;font-variant-numeric:tabular-nums}.nymico-p{color:var(--dim,#5d6675);font-size:11.5px;margin-top:2px}`;
 
-  window.SINCRO = { btc, xmr, eth, html, nym };
+  window.SINCRO = { btc, xmr, eth, html, nym, durTxt };
 })();

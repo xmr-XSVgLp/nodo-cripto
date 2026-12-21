@@ -1,0 +1,14 @@
+[Unit]
+Description=SimpleX Chat del nodo (bot de avisos del panel, solo en 127.0.0.1:5225)
+After=network-online.target ${SIMPLEX_DEPENDE}
+
+[Service]
+Type=simple
+ExecStart=${HOME_DIR}/.local/bin/simplex-chat -d ${HOME_DIR}/.local/share/nodo-simplex/nodo -p 5225 --create-bot-display-name "Nodo cripto" -y ${SIMPLEX_OPC}
+StandardInput=null
+Restart=always
+RestartSec=30
+UMask=0077
+
+[Install]
+WantedBy=default.target

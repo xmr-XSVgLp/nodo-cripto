@@ -185,6 +185,17 @@
   .cmdbox { display: flex; gap: 8px; align-items: stretch; margin-top: 10px; }
   .cmdbox pre { flex: 1; margin: 0; user-select: all; }
   .cmdbox button { align-self: flex-start; }
+  .avqr { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; margin-top: 12px; }
+  .avqr .qr { background: #fff; border-radius: 8px; padding: 8px; width: 220px; height: 220px; flex: none; }
+  .avqr .qr svg { width: 100%; height: 100%; display: block; }
+  .avqr .txt { flex: 1; min-width: 240px; }
+  .avlist { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 6px; }
+  .avlist li { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); font-size: 13.5px; }
+  .avlist li .who { flex: 1; } .avlist li small { color: var(--dim); }
+  .avchk { display: grid; gap: 6px; }
+  .avchk label { display: flex; gap: 8px; align-items: baseline; color: var(--text); font-size: 13.5px; }
+  .avchk label small { color: var(--dim); }
+  #avVista { max-height: 460px; font-family: var(--sans, inherit); font-size: 13px; }
   ol.how { margin: 6px 0 0; padding-left: 20px; color: var(--muted); font-size: 13px; }
   ol.how li { margin: 3px 0; }
   .steps { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 5px; }
@@ -248,6 +259,7 @@
     <a href="#horario" data-tab="horario"><span data-i18n>Horario</span></a>
     <a href="#cadenas" data-tab="cadenas"><span data-i18n>Cadenas</span></a>
     <a href="#copias" data-tab="copias"><span data-i18n>Copias de seguridad</span></a>
+    <a href="#avisos" data-tab="avisos"><span data-i18n>Avisos</span><span class="badge" id="avBadge" hidden></span></a>
     <a href="#actualizar" data-tab="actualizar"><span data-i18n>Actualizaciones</span><span class="badge" id="updBadge" hidden></span></a>
     <a href="#ajustes" data-tab="ajustes"><span data-i18n>Ajustes</span></a>
     <a href="#seguridad" data-tab="seguridad"><span data-i18n>Contraseñas</span></a>
@@ -669,6 +681,75 @@
       <div id="bkGenOut" hidden></div>
       <div class="row"><button class="primary" id="bkSave" data-i18n>Guardar</button><span class="msg" id="bkSaveMsg"></span></div>
       <p class="note" style="margin-top:14px" data-i18n>Para restaurar en un nodo nuevo: instala, para los servicios y ejecuta <code>nodo-backup restaurar /ruta/nodo-backup-….tar.gz.gpg</code>; después <code>./install.sh</code>.</p>
+    </section>
+  </div>
+
+  <!-- ============ Avisos por SimpleX ============ -->
+  <div data-page="avisos">
+    <section>
+      <h2 data-i18n>Avisos por SimpleX</h2>
+      <p class="note" data-i18n>El nodo te escribe por SimpleX Chat: un informe cada pocas horas (cómo va la sincronización de cada cadena, servicios, discos, red) y un aviso en cuanto algo se cae o deja de avanzar, y otro cuando se arregla. Usa el programa oficial de SimpleX (simplex-chat) como bot, solo dentro del nodo; el bot no tiene dirección pública: solo le pueden escribir los contactos que invites desde aquí.</p>
+      <div id="avEstado"></div>
+      <div class="row">
+        <button class="primary" id="avOn" hidden data-i18n>Activar los avisos</button>
+        <button id="avOff" hidden data-i18n>Desactivar</button>
+        <span class="msg" id="avMsg"></span>
+      </div>
+      <p class="note" id="avOnNote" hidden style="margin-top:12px" data-i18n>Al activarlos se descarga simplex-chat de GitHub (~90 MB, se comprueba su SHA-256) y se arranca como servicio. Se conecta a los servidores de SimpleX por Tor si Tor está activado. Si el nodo entero se apaga no puede avisar: lo notarás porque no llega el informe; al volver a encenderse, avisa.</p>
+    </section>
+
+    <section id="avContactos" hidden>
+      <h2 data-i18n>Quién recibe los avisos</h2>
+      <ul class="avlist" id="avLista"></ul>
+      <div class="row"><button class="primary" id="avInvitar" data-i18n>Invitar a alguien</button><span class="msg" id="avInvMsg"></span></div>
+      <div id="avInv" hidden>
+        <div class="avqr">
+          <div class="qr" id="avQr" hidden></div>
+          <div class="txt">
+            <ol class="how">
+              <li data-i18n>Abre SimpleX Chat en el móvil (o en el ordenador).</li>
+              <li data-i18n>Pulsa el lápiz / «+» → «Escanear / pegar enlace» y escanea el código, o pega el enlace.</li>
+              <li data-i18n>En un momento te llega el saludo del bot. Escríbele /estado cuando quieras.</li>
+            </ol>
+            <div class="cmdbox"><pre id="avLink"></pre><button id="avCopy" data-i18n>Copiar</button></div>
+            <p class="note" style="margin-top:8px" data-i18n>Sirve una sola vez: quien lo use recibirá los avisos. No lo compartas por sitios públicos.</p>
+            <div class="row"><button id="avCancel" data-i18n>Anular la invitación</button></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="avConfig" hidden>
+      <h2 data-i18n>Informes y alertas</h2>
+      <form id="avForm" class="grid">
+        <label for="avCada" data-i18n>Informe cada</label>
+        <select id="avCada"><option value="1">1 h</option><option value="2">2 h</option><option value="3">3 h</option><option value="4">4 h</option><option value="6">6 h</option><option value="8">8 h</option><option value="12">12 h</option><option value="24">24 h</option></select>
+        <label for="avHora" data-i18n>Empezando a las</label>
+        <input type="time" id="avHora" required>
+        <div class="help" id="avHoraHelp"></div>
+        <span class="lbl" data-i18n>Avisar cuando</span>
+        <div class="avchk">
+          <label><input type="checkbox" data-al="caidas"> <span><span data-i18n>Se cae un servicio</span> <small data-i18n>(con error, o se reinicia solo)</small></span></label>
+          <label><input type="checkbox" data-al="sincro"> <span><span data-i18n>Un nodo deja de sincronizar</span> <small data-i18n>(sin bloques nuevos, sin conexiones, atascado, no contesta; y cuando termina de sincronizar)</small></span></label>
+          <label><input type="checkbox" data-al="disco"> <span><span data-i18n>Un disco se llena</span> <small>(≥ 90 %)</small></span></label>
+          <label><input type="checkbox" data-al="eth"> <span><span data-i18n>Falla Ethereum</span> <small data-i18n>(su LXC no contesta, o se cae Reth o Nimbus)</small></span></label>
+          <label><input type="checkbox" data-al="nym"> <span><span data-i18n>Deja de salir por Nym</span> <small data-i18n>(si alguna vez ha salido por Nym)</small></span></label>
+          <label><input type="checkbox" data-al="arranque"> <span><span data-i18n>El nodo se vuelve a encender</span> <small data-i18n>(tras un reinicio o un corte de luz)</small></span></label>
+        </div>
+      </form>
+      <div class="row">
+        <button class="primary" id="avSave" data-i18n>Guardar</button>
+        <button id="avTest" data-i18n>Mandar un mensaje de prueba</button>
+        <button id="avNow" data-i18n>Mandar el informe ahora</button>
+        <span class="msg" id="avCfgMsg"></span>
+      </div>
+      <div class="note" id="avCuando" style="margin-top:10px"></div>
+    </section>
+
+    <section id="avPrev" hidden>
+      <h2 data-i18n>Así es el informe ahora</h2>
+      <div id="avProblemas"></div>
+      <pre id="avVista"></pre>
     </section>
   </div>
 
@@ -1163,6 +1244,35 @@ I18N.add({
   'El destino no puede estar dentro de la carpeta actual (ni al revés).': 'The destination can\'t be inside the current folder (or the other way round).',
 });
 
+I18N.add({
+  'Avisos': 'Alerts', 'Avisos por SimpleX': 'Alerts via SimpleX',
+  'El nodo te escribe por SimpleX Chat: un informe cada pocas horas (cómo va la sincronización de cada cadena, servicios, discos, red) y un aviso en cuanto algo se cae o deja de avanzar, y otro cuando se arregla. Usa el programa oficial de SimpleX (simplex-chat) como bot, solo dentro del nodo; el bot no tiene dirección pública: solo le pueden escribir los contactos que invites desde aquí.': 'The node messages you on SimpleX Chat: a report every few hours (sync progress of each chain, services, disks, network) and an alert as soon as something goes down or stops progressing, and another when it is fixed. It runs the official SimpleX program (simplex-chat) as a bot, only inside the node; the bot has no public address: only contacts you invite from here can message it.',
+  'Activar los avisos': 'Turn alerts on', 'Desactivar': 'Turn off',
+  'Al activarlos se descarga simplex-chat de GitHub (~90 MB, se comprueba su SHA-256) y se arranca como servicio. Se conecta a los servidores de SimpleX por Tor si Tor está activado. Si el nodo entero se apaga no puede avisar: lo notarás porque no llega el informe; al volver a encenderse, avisa.': 'Turning them on downloads simplex-chat from GitHub (~90 MB, SHA-256 checked) and starts it as a service. It connects to the SimpleX servers over Tor if Tor is on. If the whole node goes down it can\'t alert you: you\'ll notice because the report doesn\'t arrive; when it comes back up, it tells you.',
+  'Quién recibe los avisos': 'Who gets the alerts', 'Invitar a alguien': 'Invite someone',
+  'Abre SimpleX Chat en el móvil (o en el ordenador).': 'Open SimpleX Chat on your phone (or computer).',
+  'Pulsa el lápiz / «+» → «Escanear / pegar enlace» y escanea el código, o pega el enlace.': 'Tap the pencil / "+" → "Scan / paste link" and scan the code, or paste the link.',
+  'En un momento te llega el saludo del bot. Escríbele /estado cuando quieras.': 'The bot greets you in a moment. Send it /estado whenever you like.',
+  'Sirve una sola vez: quien lo use recibirá los avisos. No lo compartas por sitios públicos.': 'It works once: whoever uses it gets the alerts. Don\'t share it anywhere public.',
+  'Anular la invitación': 'Cancel the invitation', 'Informes y alertas': 'Reports and alerts', 'Informe cada': 'Report every', 'Empezando a las': 'Starting at',
+  'Avisar cuando': 'Alert when', 'Se cae un servicio': 'A service goes down', '(con error, o se reinicia solo)': '(failed, or restarts by itself)',
+  'Un nodo deja de sincronizar': 'A node stops syncing', '(sin bloques nuevos, sin conexiones, atascado, no contesta; y cuando termina de sincronizar)': '(no new blocks, no peers, stuck, not responding; and when it finishes syncing)',
+  'Un disco se llena': 'A disk fills up', 'Falla Ethereum': 'Ethereum fails', '(su LXC no contesta, o se cae Reth o Nimbus)': '(its LXC doesn\'t respond, or Reth or Nimbus go down)',
+  'Deja de salir por Nym': 'It stops going out via Nym', '(si alguna vez ha salido por Nym)': '(if it has ever gone out via Nym)',
+  'El nodo se vuelve a encender': 'The node comes back up', '(tras un reinicio o un corte de luz)': '(after a reboot or a power cut)',
+  'Mandar un mensaje de prueba': 'Send a test message', 'Mandar el informe ahora': 'Send the report now', 'Así es el informe ahora': 'The report right now',
+  'Desactivados.': 'Off.', 'simplex-chat no está en marcha ({s}). Mira «Servicios» o los registros.': 'simplex-chat is not running ({s}). Check "Services" or the logs.',
+  'simplex-chat está arrancando…': 'simplex-chat is starting…', 'Funcionando. El bot se llama «{n}».': 'Working. The bot is called "{n}".',
+  '{n} contacto(s) reciben los avisos.': '{n} contact(s) get the alerts.', 'Aún no lo recibe nadie: invita a alguien abajo.': 'Nobody gets them yet: invite someone below.',
+  'desde {f}': 'since {f}', 'Quitar': 'Remove', 'Nadie todavía.': 'Nobody yet.', 'Próximo informe: {f}': 'Next report: {f}', 'último: {f}': 'last: {f}',
+  'enviado': 'sent', 'no enviado': 'not sent', 'aún sin avisar (espera a ver si dura)': 'not alerted yet (waiting to see if it lasts)',
+  'Un informe al día, a las {h}.': 'One report a day, at {h}.', 'Informes a las {h}.': 'Reports at {h}.',
+  'Instalando: mira «Última tarea». Tarda un par de minutos.': 'Installing: see "Last task". It takes a couple of minutes.',
+  '¿Desactivar los avisos? Se para simplex-chat. Sus claves y contactos se quedan guardados por si los vuelves a activar.': 'Turn alerts off? simplex-chat stops. Its keys and contacts are kept in case you turn them on again.',
+  'Desactivando: mira «Última tarea».': 'Turning off: see "Last task".', '¿Quitar este contacto? Dejará de recibir los avisos.': 'Remove this contact? They will stop getting the alerts.',
+  'Guardado.': 'Saved.', 'Enviado a {n} contacto(s).': 'Sent to {n} contact(s).',
+});
+
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const STATE_TXT = { active: 'en marcha', inactive: 'parado', failed: 'con error', activating: 'arrancando', deactivating: 'parando', reloading: 'recargando' };
@@ -1199,7 +1309,7 @@ function showLogin() {
 }
 
 // ---------- pestañas ----------
-const TABS = ['servicios', 'red', 'horario', 'cadenas', 'copias', 'actualizar', 'ajustes', 'seguridad'];
+const TABS = ['servicios', 'red', 'horario', 'cadenas', 'copias', 'avisos', 'actualizar', 'ajustes', 'seguridad'];
 let tab = 'servicios', sub = 'btcxmr';
 function showTab() {
   const [h, s2] = location.hash.slice(1).split('/');
@@ -1215,6 +1325,7 @@ function showTab() {
   if (tab === 'cadenas' && sub === 'btcxmr' && !chainsLoaded) loadChains();
   if (tab === 'cadenas' && sub === 'ethereum') { ethFilled = false; renderEth(); }
   if (tab === 'cadenas' && sub === 'nodos') loadNodes();
+  if (tab === 'avisos') { avFilled = false; loadAvisos(); }
 }
 window.addEventListener('hashchange', showTab);
 
@@ -1241,6 +1352,7 @@ async function load(fillForms) {
   renderPower();
   if (tab === 'red') renderRedNodes();
   if (tab === 'cadenas' && sub === 'ethereum') renderEth();
+  if (tab === 'avisos') loadAvisos();
   renderNet();
   renderBackup();
   renderUpdates();
@@ -2122,6 +2234,89 @@ $('bkNow').addEventListener('click', async () => {
   catch (err) { msg($('bkMsg'), err.message, false); }
   finally { $('bkNow').disabled = false; }
 });
+
+// ---------- avisos por SimpleX ----------
+let AV = null, avFilled = false, avLink = null;
+const fFecha = (ms) => ms ? new Date(ms).toLocaleString(I18N.locale, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
+// El texto de SimpleX lleva *negrita*: se enseña igual en la vista previa
+const simplexHtml = (txt) => esc(txt).replace(/\*([^*\n]+)\*/g, '<b>$1</b>');
+async function loadAvisos() {
+  try { AV = await api('avisos'); renderAvisos(); } catch (err) { msg($('avMsg'), err.message, false); }
+}
+function renderAvisos() {
+  const a = AV; if (!a) return;
+  const n = (a.problemas || []).length;
+  $('avBadge').hidden = !n; $('avBadge').title = n ? t('{n} problema(s) ahora', { n }) : '';
+  const svcOk = a.servicio === 'active';
+  let est;
+  if (!a.instalado) est = `<p><span class="dot"></span>${esc(t('Desactivados.'))}</p>`;
+  else if (!svcOk) est = `<p><span class="dot" style="background:var(--bad)"></span>${esc(t('simplex-chat no está en marcha ({s}). Mira «Servicios» o los registros.', { s: a.servicio || '?' }))}</p>`;
+  else if (!a.conectado) est = `<p><span class="dot" style="background:var(--warn)"></span>${esc(t('simplex-chat está arrancando…'))}${a.error ? ` <small style="color:var(--dim)">${esc(a.error)}</small>` : ''}</p>`;
+  else est = `<p><span class="dot" style="background:var(--ok)"></span>${esc(t('Funcionando. El bot se llama «{n}».', { n: a.usuario || 'Nodo cripto' }))} ${esc(a.contactos.length ? t('{n} contacto(s) reciben los avisos.', { n: a.contactos.length }) : t('Aún no lo recibe nadie: invita a alguien abajo.'))}</p>`;
+  $('avEstado').innerHTML = est;
+  $('avOn').hidden = a.instalado; $('avOnNote').hidden = a.instalado; $('avOff').hidden = !a.instalado;
+  $('avContactos').hidden = !a.instalado; $('avConfig').hidden = !a.instalado; $('avPrev').hidden = !a.instalado;
+  $('avInvitar').disabled = !a.conectado;
+  $('avLista').innerHTML = a.contactos.length ? a.contactos.map((c) => `<li><span class="who"><b>${esc(c.nombre || '?')}</b> <small>${esc(t('desde {f}', { f: fFecha(c.desde) }))}</small></span><button data-avq="${esc(c.id)}">${esc(t('Quitar'))}</button></li>`).join('')
+    : `<li><span class="who" style="color:var(--muted)">${esc(t('Nadie todavía.'))}</span></li>`;
+  const inv = a.invitacion;
+  $('avInv').hidden = !inv;
+  if (inv && inv.enlace !== avLink) {
+    avLink = inv.enlace;
+    $('avLink').textContent = inv.enlace;
+    $('avQr').hidden = !inv.qr; $('avQr').innerHTML = inv.qr || '';
+  }
+  if (!inv) avLink = null;
+  if (!avFilled) {
+    avFilled = true;
+    $('avCada').value = String(a.cadaHoras); $('avHora').value = a.hora;
+    document.querySelectorAll('[data-al]').forEach((c) => { c.checked = !!a.alertas[c.dataset.al]; });
+    avHoraHelp();
+  }
+  $('avCuando').innerHTML = `${esc(t('Próximo informe: {f}', { f: fFecha(a.proximo) }))}${a.ultimo ? ` · ${esc(t('último: {f}', { f: fFecha(a.ultimo.ts) }))} <b style="color:var(--${a.ultimo.ok ? 'ok' : 'bad'})">${esc(t(a.ultimo.ok ? 'enviado' : 'no enviado'))}</b>${a.ultimo.error ? ` (${esc(a.ultimo.error)})` : ''}` : ''}`;
+  $('avProblemas').innerHTML = n ? `<div class="warnbox" style="color:var(--warn);margin-bottom:8px">${a.problemas.map((p) => `<div>${simplexHtml(p.texto)} <small style="color:var(--dim)">· ${esc(t('desde {f}', { f: fFecha(p.desde) }))}${p.avisado ? '' : ` · ${esc(t('aún sin avisar (espera a ver si dura)'))}`}</small></div>`).join('')}</div>` : '';
+  $('avVista').innerHTML = simplexHtml(a.vista || '');
+}
+function avHoraHelp() {
+  const cada = +$('avCada').value, [h, m] = ($('avHora').value || '09:00').split(':').map(Number);
+  const horas = []; for (let i = 0; i < 24 / cada && i < 24; i++) { const x = (h + i * cada) % 24; horas.push(`${String(x).padStart(2, '0')}:${String(m).padStart(2, '0')}`); }
+  $('avHoraHelp').textContent = cada >= 24 ? t('Un informe al día, a las {h}.', { h: horas[0] }) : t('Informes a las {h}.', { h: horas.sort().join(', ') });
+}
+$('avCada').addEventListener('change', avHoraHelp); $('avHora').addEventListener('input', avHoraHelp);
+async function avBoton(b, out, fn) {
+  b.disabled = true; out.textContent = '…'; out.className = 'msg';
+  try { await fn(); } catch (err) { msg(out, err.message, false); } finally { b.disabled = false; }
+}
+$('avOn').addEventListener('click', () => avBoton($('avOn'), $('avMsg'), async () => {
+  await api('avisos/activar', { on: true }); msg($('avMsg'), t('Instalando: mira «Última tarea». Tarda un par de minutos.'), true); load(false).catch(() => {});
+}));
+$('avOff').addEventListener('click', () => {
+  if (!confirm(t('¿Desactivar los avisos? Se para simplex-chat. Sus claves y contactos se quedan guardados por si los vuelves a activar.'))) return;
+  avBoton($('avOff'), $('avMsg'), async () => { await api('avisos/activar', { on: false }); msg($('avMsg'), t('Desactivando: mira «Última tarea».'), true); load(false).catch(() => {}); });
+});
+$('avInvitar').addEventListener('click', () => avBoton($('avInvitar'), $('avInvMsg'), async () => {
+  AV = await api('avisos/invitar', {}); renderAvisos(); $('avInvMsg').textContent = '';
+  $('avInv').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}));
+$('avCancel').addEventListener('click', () => avBoton($('avCancel'), $('avInvMsg'), async () => { AV = await api('avisos/cancelar', {}); renderAvisos(); $('avInvMsg').textContent = ''; }));
+$('avLista').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-avq]'); if (!b) return;
+  if (!confirm(t('¿Quitar este contacto? Dejará de recibir los avisos.'))) return;
+  avBoton(b, $('avInvMsg'), async () => { AV = await api('avisos/quitar', { id: b.dataset.avq }); renderAvisos(); $('avInvMsg').textContent = ''; });
+});
+$('avCopy').addEventListener('click', async () => {
+  let ok = false;
+  try { await navigator.clipboard.writeText($('avLink').textContent); ok = true; } catch { /* sin portapapeles en http:// */ }
+  if (!ok) { const r = document.createRange(); r.selectNodeContents($('avLink')); const s2 = getSelection(); s2.removeAllRanges(); s2.addRange(r); try { ok = document.execCommand('copy'); } catch { ok = false; } }
+  msg($('avInvMsg'), t(ok ? 'Copiado.' : 'Selecciónalo y cópialo a mano.'), ok);
+});
+$('avSave').addEventListener('click', () => {
+  if (!$('avForm').reportValidity()) return;
+  const alertas = {}; document.querySelectorAll('[data-al]').forEach((c) => { alertas[c.dataset.al] = c.checked; });
+  avBoton($('avSave'), $('avCfgMsg'), async () => { AV = await api('avisos/config', { cadaHoras: +$('avCada').value, hora: $('avHora').value, alertas }); renderAvisos(); msg($('avCfgMsg'), t('Guardado.'), true); });
+});
+$('avTest').addEventListener('click', () => avBoton($('avTest'), $('avCfgMsg'), async () => { const r = await api('avisos/probar', { que: 'prueba' }); msg($('avCfgMsg'), t('Enviado a {n} contacto(s).', { n: r.enviados }), true); }));
+$('avNow').addEventListener('click', () => avBoton($('avNow'), $('avCfgMsg'), async () => { const r = await api('avisos/probar', { que: 'informe' }); msg($('avCfgMsg'), t('Enviado a {n} contacto(s).', { n: r.enviados }), true); }));
 
 // ---------- actualizaciones ----------
 function renderUpdates() {

@@ -12,6 +12,7 @@ const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
 const eth = require('./eth');
+const avisos = require('./avisos');
 
 const HOME = os.homedir();
 const HASH_FILE = path.join(HOME, '.nodo-admin');
@@ -146,7 +147,7 @@ const SETTINGS = {
 };
 // Qué pasos de install.sh aplican cada grupo de ajustes (vacío: no hace falta; el horario lo lee nodo-horario)
 // node: el certificado se vuelve a emitir con el nombre nuevo (y reinicia las webs con SSL) y el panel lo muestra
-const APPLY = { bitcoin: ['bitcoin'], monero: ['rpcproxy', 'panel'], node: ['ssl', 'panel'], red: ['tor', 'i2p', 'bitcoin', 'knots', 'monero', 'panel'], horario: [], backup: ['backups'] };
+const APPLY = { bitcoin: ['bitcoin'], monero: ['rpcproxy', 'panel'], node: ['ssl', 'panel'], red: ['tor', 'i2p', 'bitcoin', 'knots', 'monero', 'avisos', 'panel'], horario: [], backup: ['backups'] };
 
 // Comprobaciones entre ajustes del mismo grupo (con los valores que quedarían)
 function crossCheck(group, v, secretsIn) {
@@ -676,6 +677,18 @@ async function handle(req, res, url, services) {
     }
 
     if (route === 'eth' || route.startsWith('eth/')) return eth.admin(req, res, route, send, readBody);
+
+    // Avisos por SimpleX: activar o desactivar (nodo.conf + ./install.sh avisos); lo demás, en avisos.js
+    if (req.method === 'POST' && route === 'avisos/activar') {
+      if (!CONF || !fs.existsSync(CONF)) return send(res, 409, { error: 'No encuentro nodo.conf (NODO_REPO).' });
+      const { on } = await readBody(req);
+      if (typeof on !== 'boolean') return send(res, 400, { error: 'Petición no válida.' });
+      if (await busy()) return send(res, 409, { error: 'Ya hay una tarea en marcha: espera a que termine.' });
+      writeConf({ INSTALL_AVISOS: on ? '1' : '0' });
+      const j = await startJob(['avisos']);
+      return send(res, 200, { ok: true, job: j.unit });
+    }
+    if (route === 'avisos' || route.startsWith('avisos/')) return avisos.admin(req, res, route, send, readBody);
 
     if (req.method === 'GET' && route === 'job') return send(res, 200, { job: await jobState() });
 
