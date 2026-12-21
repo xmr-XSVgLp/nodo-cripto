@@ -54,6 +54,9 @@ PANEL_PORT=8090
 # Redes que entran al RPC de Monero (18081/18089) SIN contraseña. Separadas por comas, IPs o CIDR.
 # El resto de IPs tiene que dar usuario y contraseña (se generan en ~/.monero-rpc-login).
 ALLOW_IPS=192.168.0.0/16
+# Multicartera (app aparte, en otro LXC): IPs o redes CIDR IPv4, separadas por comas, que pueden leer
+# http://IP:PANEL_PORT/api/nodos.json (dónde está cada nodo, sin contraseñas). Vacío = nadie (salvo 127.0.0.1).
+CARTERA_IPS=
 
 # --- Qué instalar (1 = sí, 0 = no) --------------------------------------------
 INSTALL_BITCOIN=1

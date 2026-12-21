@@ -38,6 +38,12 @@ cargar_config() {
   LAN_IP="${LAN_IP:-$(detectar_ip)}"
   [[ -n "$LAN_IP" ]] || fallo "No se pudo detectar la IP de red. Ponla en LAN_IP en nodo.conf."
   export LAN_IP
+  # Multicartera (otro LXC): IPs o redes CIDR IPv4 que pueden leer http://LAN_IP:PANEL_PORT/api/nodos.json
+  : "${CARTERA_IPS:=}"
+  CARTERA_IPS="${CARTERA_IPS// /}"
+  [[ -z "$CARTERA_IPS" || "$CARTERA_IPS" =~ ^([0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?)(,[0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?)*$ ]] \
+    || fallo "CARTERA_IPS no es válido: IPs o redes CIDR IPv4 separadas por comas (la IP del LXC de la cartera)."
+  export CARTERA_IPS
   export BTC_RPC_USER=mempool
   export REPO_DIR="$REPO"
   : "${BITCOIN_BLOCKSDIR:=}" "${EXTRA_SANS:=}" "${JOBS:=}" "${DATA_DISCO_UUID:=}"

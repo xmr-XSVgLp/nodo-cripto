@@ -601,6 +601,88 @@ require('./avisos').iniciar(() => ({ ...snapshot, ethereum: eth.snapshot(), nym:
 require('./vigilancia').iniciar({ aviso: require('./avisos').avisar, ipEth: () => { const s = eth.snapshot(); return s && s.fase === 'instalado' ? s.ip : null; } });
 require('./analizador').iniciar({ ipEth: () => { const s = eth.snapshot(); return s && s.fase === 'instalado' ? s.ip : null; } });
 
+// ---------- nodos.json: dónde está cada nodo, para la multicartera (app aparte, en otro LXC) ----------
+// Solo direcciones, puertos, si cada nodo está activo y al día, y la huella del certificado: sin contraseñas.
+// Se sirve en /api/nodos.json solo a CARTERA_IPS (IPs o redes CIDR IPv4, separadas por comas) y a 127.0.0.1.
+// También se deja una copia en ~/.config/nodo-cripto/nodos.json (por si se monta en el LXC de la cartera).
+const LAN_IP = process.env.LAN_IP || '';
+const NODOS_JSON = path.join(HOME, '.config', 'nodo-cripto', 'nodos.json');
+const ip4n = (ip) => {
+  const m = String(ip || '').replace(/^::ffff:/, '').match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m || m.slice(1).some((x) => +x > 255)) return null;
+  return ((+m[1] << 24) | (+m[2] << 16) | (+m[3] << 8) | +m[4]) >>> 0;
+};
+function redes(lista) {
+  return String(lista || '').split(',').map((x) => x.trim()).filter(Boolean).map((e) => {
+    const [ip, bits = '32'] = e.split('/'); const n = ip4n(ip), b = +bits;
+    if (n === null || !/^\d{1,2}$/.test(bits) || b > 32) { console.error(`entrada no válida en la lista de IPs: "${e}"`); return null; }
+    const mask = b === 0 ? 0 : (0xffffffff << (32 - b)) >>> 0;
+    return { net: (n & mask) >>> 0, mask };
+  }).filter(Boolean);
+}
+const enRedes = (nets, ip) => { const n = ip4n(ip); return n !== null && nets.some((a) => ((n & a.mask) >>> 0) === a.net); };
+const CARTERA_NETS = redes(process.env.CARTERA_IPS);
+const MONERO_LIBRE_NETS = redes(ALLOW_IPS);   // las mismas redes que monero-rpc-auth deja entrar sin contraseña
+const hayServicio = (u) => SERVICES.some(([x]) => x === u);
+const sinError = (x) => (x && !x.error ? x : null);
+const btcAlDia = (b) => (b ? !b.ibd && b.headers > 0 && b.blocks === b.headers : null);
+
+// ipCliente: para decir si Monero le pedirá contraseña (null = la copia en disco, que no sabe quién la lee)
+function nodosJson(ipCliente = null) {
+  const s = snapshot, cert = s.cert || null;
+  const b = sinError(s.bitcoin), k = sinError(s.knots), x = sinError(s.monero);
+  const e = eth.snapshot(), est = e && e.estado, reth = est && sinError(est.reth), nimbus = est && sinError(est.nimbus);
+  const electrum = (tcp, ssl) => ({ host: LAN_IP, puerto_tcp: hayServicio(tcp[0]) ? tcp[1] : null, puerto_ssl: hayServicio(ssl[0]) ? ssl[1] : null });
+  return {
+    version: 1,
+    generado: new Date().toISOString(),
+    actualizado: s.updatedAt ? new Date(s.updatedAt).toISOString() : null,
+    nodo: { nombre: NODE_NAME || os.hostname(), ip: LAN_IP, panel: `http://${LAN_IP}:${PORT}` },
+    // Certificado autofirmado de electrs SSL, la web de mempool (443/8443) y el explorador de Monero: fijar esta huella
+    tls: cert ? { sha256: cert.sha256, caduca: cert.validTo } : null,
+    bitcoin: {
+      activo: BTC_ON, red: 'mainnet', sincronizado: BTC_ON ? btcAlDia(b) : null, bloques: b ? b.blocks : null,
+      electrum: ELECTRS_ON ? electrum(['electrs', 50001], ['electrs-ssl', 50002]) : null,
+      mempool: MEMPOOL_ON ? { api: `https://${LAN_IP}/api/v1/`, api_http: `http://${LAN_IP}/api/v1/` } : null,
+    },
+    knots: {
+      activo: KNOTS_ON, red: 'mainnet', sincronizado: KNOTS_ON ? btcAlDia(k) : null, bloques: k ? k.blocks : null,
+      electrum: KNOTS_ON && KNOTS_WEB ? electrum(['electrs-knots', 50011], ['electrs-knots-ssl', 50012]) : null,
+      mempool: KNOTS_ON && KNOTS_WEB ? { api: `https://${LAN_IP}/knots/api/v1/`, api_http: `http://${LAN_IP}/knots/api/v1/` } : null,
+    },
+    monero: {
+      activo: MONERO_ON, red: 'mainnet', sincronizado: MONERO_ON && x ? !!x.synchronized : null, bloques: x ? x.height : null,
+      // RPC restringido para carteras (18089) y completo (18081), los dos a través de monero-rpc-auth (Digest)
+      rpc: MONERO_ON && hayServicio('monero-rpc-auth') ? {
+        url: `http://${LAN_IP}:18089`, url_completo: `http://${LAN_IP}:18081`, auth: 'digest',
+        requiere_password: ipCliente ? !enRedes(MONERO_LIBRE_NETS, ipCliente) : null,
+      } : null,
+    },
+    ethereum: {
+      activo: !!(e && e.fase === 'instalado'), red: 'mainnet',
+      sincronizado: reth ? !reth.syncing && !(nimbus && (nimbus.isSyncing || nimbus.elOffline)) : null,
+      chain_id: reth && reth.chainId != null ? reth.chainId : (e && e.fase === 'instalado' ? 1 : null),
+      rpc: e && e.fase === 'instalado' && e.ip ? { url: `http://${e.ip}:8545`, apis: ['eth', 'net', 'web3'] } : null,
+    },
+  };
+}
+
+// Copia en disco: se reescribe solo si cambia algo (sin contar las horas)
+let nodosGuardado = '';
+function guardarNodosJson() {
+  try {
+    const j = nodosJson(); const clave = JSON.stringify({ ...j, generado: null, actualizado: null });
+    if (clave === nodosGuardado) return;
+    fs.mkdirSync(path.dirname(NODOS_JSON), { recursive: true });
+    const tmp = `${NODOS_JSON}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(j, null, 2) + '\n', { mode: 0o644 });
+    fs.renameSync(tmp, NODOS_JSON);
+    nodosGuardado = clave;
+  } catch (e) { console.error(`nodos.json: ${e.message}`); }
+}
+setTimeout(guardarNodosJson, 15000);
+setInterval(guardarNodosJson, 60 * 1000);
+
 // ---------- servidor web ----------
 const INDEX = path.join(__dirname, 'index.html');
 // ¿El visitante está en la red local? (IPv4 privadas, enlace local, ULA de IPv6, localhost)
@@ -621,6 +703,15 @@ http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     if (nymInfo) leerNym();   // por si el agente de Ethereum ha dado su IP después de la última comprobación
     return res.end(JSON.stringify({ ...snapshot, ethereum: eth.snapshot(), nym: nymInfo }));
+  }
+  if (url === '/api/nodos.json') {
+    const ip = String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+    if (ip !== '127.0.0.1' && ip !== '::1' && !enRedes(CARTERA_NETS, ip)) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: `Esta IP (${ip}) no está en CARTERA_IPS de nodo.conf` }));
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify(nodosJson(ip), null, 2));
   }
   if (url === '/api/logs') {
     const q = new URL(req.url, 'http://x').searchParams;
