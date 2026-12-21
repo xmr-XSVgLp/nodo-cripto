@@ -81,6 +81,23 @@
   .act li div { white-space: pre-wrap; word-break: break-word; }
   .warnbox { border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); background: color-mix(in srgb, var(--warn) 8%, transparent); color: var(--warn); border-radius: 8px; padding: 8px 12px; font-size: 12.5px; margin-top: 10px; }
   .warnbox a { color: inherit; font-weight: 600; }
+  .tool svg { stroke: var(--info); }
+  /* Analizador */
+  .drop { border: 1.5px dashed var(--line); border-radius: 10px; padding: 26px 16px; text-align: center; color: var(--muted); transition: border-color .15s, background .15s; }
+  .drop.over { border-color: var(--info); background: color-mix(in srgb, var(--info) 7%, transparent); }
+  .drop svg { width: 34px; height: 34px; fill: none; stroke: var(--dim); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .drop p { margin: 8px 0 12px; } .drop b { color: var(--text); }
+  .upbar { height: 7px; border-radius: 4px; background: var(--panel2); overflow: hidden; margin-top: 10px; }
+  .upbar i { display: block; height: 100%; background: var(--info); width: 0; transition: width .2s; }
+  .wtype { display: inline-flex; align-items: center; gap: 7px; } .wtype img { width: 17px; height: 17px; }
+  .lock { font-size: 13px; } .lock.enc { color: var(--warn); } .lock.open { color: var(--ok); }
+  .fn { font-weight: 600; word-break: break-all; } .fo { font-size: 12px; color: var(--dim); }
+  .modal { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; padding: 20px; }
+  .modal[hidden] { display: none; }
+  .modal-card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; max-width: 620px; width: 100%; max-height: 85vh; overflow: auto; padding: 18px 20px; }
+  .modal-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; } .modal-head b { flex: 1; font-size: 15px; }
+  .modal-head button { border: 0; background: none; color: var(--muted); font-size: 18px; cursor: pointer; }
+  .kv { display: grid; grid-template-columns: 150px 1fr; gap: 6px 12px; font-size: 13px; } .kv dt { color: var(--muted); } .kv dd { margin: 0; word-break: break-all; font-variant-numeric: tabular-nums; }
   @media (max-width: 760px) {
     .addform { grid-template-columns: 1fr; }
     main { padding: 16px 12px 50px; }
@@ -112,16 +129,17 @@
 
   <div id="app" hidden>
     <div class="tools">
-      <a class="tool on" href="#vigilar">
+      <a class="tool" data-tool="vigilar" href="#vigilar">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
         <span><b data-i18n>Vigilar direcciones</b><small data-i18n>Aviso por SimpleX cuando entra o sale dinero</small></span>
       </a>
-      <div class="tool soon">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
-        <span><b data-i18n>Más herramientas</b><small data-i18n>Próximamente</small></span>
-      </div>
+      <a class="tool" data-tool="analizar" href="#analizar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><circle cx="11" cy="14" r="3"/><path d="M13.2 16.2 15 18"/></svg>
+        <span><b data-i18n>Analizador de carteras</b><small data-i18n>Busca carteras en archivos y carpetas</small></span>
+      </a>
     </div>
 
+    <div data-panel="vigilar">
     <section id="vigilar">
       <h2 data-i18n>Vigilar direcciones</h2>
       <p class="note" data-i18n>Cada minuto se miran en tus propios nodos (nada sale a servicios de fuera): Bitcoin en su explorador (mempool), también lo que aún está sin confirmar; Ethereum en Reth (solo ETH, no tokens); Monero con la clave de visualización, en una cartera de solo lectura (solo las entradas). Si entra o sale algo, lo apunta abajo y te avisa por SimpleX.</p>
@@ -160,8 +178,48 @@
       <div style="display:flex;align-items:baseline;gap:10px"><h2 style="flex:1" data-i18n>Movimientos</h2><button id="borrar" data-i18n>Borrar la lista</button></div>
       <ul class="act" id="actividad"></ul>
     </section>
+    </div>
+
+    <div data-panel="analizar" hidden>
+    <section>
+      <h2 data-i18n>Analizador de carteras</h2>
+      <p class="note" data-i18n>Sube archivos, una carpeta o un <code>.zip</code> y el panel busca carteras: <b>wallet.dat</b> de Bitcoin, <b>keystore</b> de Ethereum y archivos <b>.keys</b> de Monero. Dice de qué tipo son y si están protegidas con contraseña (🔒). Las que no estén cifradas se intentan leer. No se piden ni se prueban contraseñas. Todo pasa en el nodo: los archivos se guardan en una carpeta temporal y se borran al salir o con «Borrar».</p>
+      <div class="drop" id="drop">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M5 20h14"/></svg>
+        <p><b data-i18n>Arrastra aquí</b> <span data-i18n>archivos, una carpeta o un .zip</span></p>
+        <div class="row" style="justify-content:center">
+          <button id="pickFiles" data-i18n>Elegir archivos</button>
+          <button id="pickDir" data-i18n>Elegir carpeta</button>
+        </div>
+        <input type="file" id="inFiles" multiple hidden>
+        <input type="file" id="inDir" webkitdirectory hidden>
+      </div>
+      <div class="msg" id="upMsg" style="margin-top:10px"></div>
+      <div id="upBar" class="upbar" hidden><i></i></div>
+      <div class="row" id="anaActions" hidden>
+        <span class="note" id="anaInfo" style="margin:0;flex:1"></span>
+        <button id="borrarAna" data-i18n>Borrar todo</button>
+      </div>
+      <div id="anaWarn"></div>
+    </section>
+
+    <section id="resultBox" hidden>
+      <h2 data-i18n>Carteras encontradas</h2>
+      <table>
+        <thead><tr><th data-i18n>Archivo</th><th data-i18n>Tipo</th><th data-i18n>Protección</th><th></th></tr></thead>
+        <tbody id="resLista"></tbody>
+      </table>
+    </section>
+    </div>
   </div>
-</main>
+  </main>
+
+  <div id="modal" class="modal" hidden>
+    <div class="modal-card">
+      <div class="modal-head"><b id="modalTit"></b><button id="modalClose" aria-label="Cerrar">✕</button></div>
+      <div id="modalBody"></div>
+    </div>
+  </div>
 
 <script>
 I18N.add({
@@ -187,6 +245,21 @@ I18N.add({
   'Avisar también cuando se confirma una transacción (Bitcoin y Monero)': 'Also alert when a transaction confirms (Bitcoin and Monero)',
   'recibido (solo ve entradas)': 'received (incoming only)', '{n} entradas': '{n} incoming',
   'Falta monero-wallet-rpc en el nodo: actualiza (Admin → Actualizaciones) y vuelve aquí.': 'monero-wallet-rpc is missing on the node: update (Admin → Updates) and come back.',
+  'Analizador de carteras': 'Wallet analyzer', 'Busca carteras en archivos y carpetas': 'Finds wallets in files and folders',
+  'Sube archivos, una carpeta o un <code>.zip</code> y el panel busca carteras: <b>wallet.dat</b> de Bitcoin, <b>keystore</b> de Ethereum y archivos <b>.keys</b> de Monero. Dice de qué tipo son y si están protegidas con contraseña (🔒). Las que no estén cifradas se intentan leer. No se piden ni se prueban contraseñas. Todo pasa en el nodo: los archivos se guardan en una carpeta temporal y se borran al salir o con «Borrar».': 'Upload files, a folder or a <code>.zip</code> and the panel looks for wallets: Bitcoin <b>wallet.dat</b>, Ethereum <b>keystore</b> and Monero <b>.keys</b> files. It tells you the type and whether they are password-protected (🔒). Ones that are not encrypted are read. No passwords are asked for or tried. Everything stays on the node: files go to a temporary folder and are deleted on leaving or with «Delete».',
+  'Arrastra aquí': 'Drag here', 'archivos, una carpeta o un .zip': 'files, a folder or a .zip', 'Elegir archivos': 'Choose files', 'Elegir carpeta': 'Choose folder',
+  'Borrar todo': 'Delete all', 'Carteras encontradas': 'Wallets found', 'Archivo': 'File', 'Tipo': 'Type', 'Protección': 'Protection', 'Ver detalle': 'Details',
+  'Subiendo {n} de {t}…': 'Uploading {n} of {t}…', 'Analizando…': 'Analyzing…', 'Nada subido todavía.': 'Nothing uploaded yet.',
+  'No se encontró ninguna cartera en lo subido.': 'No wallet found in what was uploaded.', '{n} archivos · {s}': '{n} files · {s}',
+  'Se encontraron {n} carteras.': 'Found {n} wallets.', 'Se encontró 1 cartera.': 'Found 1 wallet.',
+  '🔒 Con contraseña': '🔒 Password-protected', '🔓 Sin contraseña': '🔓 No password', 'no se pudo saber': 'could not tell',
+  'dentro de {z}': 'inside {z}', 'cifrado dentro del zip': 'encrypted inside the zip',
+  '¿Borrar todos los archivos subidos del nodo?': 'Delete all uploaded files from the node?',
+  'Saldo': 'Balance', 'Envíos (nº de transacciones salientes)': 'Sent (number of outgoing transactions)', 'Direcciones': 'Addresses', 'Direccion': 'Address',
+  'Ethereum aún se está sincronizando: el saldo saldrá cuando acabe.': 'Ethereum is still syncing: the balance will show when it finishes.',
+  'Leer el saldo y las direcciones de carteras de Bitcoin y Monero es un paso que aún no está hecho.': 'Reading the balance and addresses of Bitcoin and Monero wallets is a step that is not done yet.',
+  'Esta cartera está cifrada; aun así, la dirección de Ethereum va en claro y por eso se puede ver su saldo.': 'This wallet is encrypted; even so, the Ethereum address is in the clear, so its balance can be shown.',
+  'Subida fallida: {e}': 'Upload failed: {e}',
 });
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -206,6 +279,7 @@ async function empezar() {
   const s = await api('session');
   if (!s.configured || !s.auth) return verLogin();
   $('loginBox').hidden = true; $('app').hidden = false; $('logout').hidden = false;
+  anaCargado = false; mostrarTool();
   await cargar();
   api('avisos').then((a) => { $('avisosWarn').innerHTML = a.conectado && a.contactos.length ? '' : `<div class="warnbox">${t('Los avisos por SimpleX no están activados o nadie los recibe: los movimientos solo se apuntan aquí. Actívalos en <a href="admin#avisos">Admin → Avisos</a>.')}</div>`; }).catch(() => {});
   if (!timer) timer = setInterval(() => cargar().catch(() => {}), 15000);
@@ -281,6 +355,95 @@ $('loginForm').addEventListener('submit', async (e) => {
   try { await api('login', { password: $('pass').value }); $('pass').value = ''; $('loginMsg').textContent = ''; await empezar(); } catch (err) { $('loginMsg').textContent = err.message; }
 });
 $('logout').addEventListener('click', async () => { try { await api('logout', {}); } catch { /* nada */ } verLogin(); });
+
+// ---------- cambio de herramienta ----------
+let anaCargado = false;
+function mostrarTool() {
+  const tool = (location.hash.slice(1) === 'analizar') ? 'analizar' : 'vigilar';
+  document.querySelectorAll('[data-panel]').forEach((d) => { d.hidden = d.dataset.panel !== tool; });
+  document.querySelectorAll('.tool[data-tool]').forEach((a) => a.classList.toggle('on', a.dataset.tool === tool));
+  if (tool === 'analizar' && !anaCargado) { anaCargado = true; cargarAna().catch(() => {}); }
+}
+window.addEventListener('hashchange', mostrarTool);
+
+// ---------- analizador de carteras ----------
+const gb = (b) => b == null ? '—' : b >= 1e9 ? `${(b / 1e9).toLocaleString(I18N.locale, { maximumFractionDigits: 1 })} GB` : b >= 1e6 ? `${Math.round(b / 1e6)} MB` : b >= 1e3 ? `${Math.round(b / 1e3)} kB` : `${b} B`;
+const REDNOM = { btc: 'Bitcoin', eth: 'Ethereum', xmr: 'Monero', otro: 'Otra' };
+let A = null;
+async function cargarAna() { A = await api('analizar'); pintarAna(); }
+function pintarAna() {
+  if (!A) return;
+  $('anaActions').hidden = !A.subidos;
+  $('anaInfo').textContent = A.subidos ? t('{n} archivos · {s}', { n: A.subidos, s: gb(A.bytes) }) : t('Nada subido todavía.');
+  const its = A.items || [];
+  $('resultBox').hidden = !A.subidos;
+  if (A.subidos && !its.length) { $('resLista').innerHTML = `<tr><td colspan="4" class="empty">${esc(t('No se encontró ninguna cartera en lo subido.'))}</td></tr>`; return; }
+  $('resLista').innerHTML = its.map((it) => {
+    const lock = it.cifrado === true ? `<span class="lock enc">${esc(t('🔒 Con contraseña'))}</span>` : it.cifrado === false ? `<span class="lock open">${esc(t('🔓 Sin contraseña'))}</span>` : `<span class="lock">${esc(t('no se pudo saber'))}</span>`;
+    const zip = /\(zip\)/.test(it.origen || '') ? ` <span class="fo">· ${esc(t('dentro de {z}', { z: (it.origen || '').replace(/ \(zip\)$/, '') }))}</span>` : '';
+    const puede = it.tipo === 'eth' && it.direccion;
+    return `<tr>
+      <td><div class="fn">${esc(it.nombre.split('/').pop())}</div><div class="fo">${esc(it.nombre.includes('/') ? it.nombre : '')}${zip}</div></td>
+      <td>${it.error ? '—' : `<span class="wtype"><img src="${it.tipo === 'otro' ? 'btc' : it.tipo}.svg" alt="" onerror="this.style.display='none'">${esc(REDNOM[it.tipo] || '?')}</span><div class="fo">${esc(it.que || '')}</div>`}</td>
+      <td>${it.error ? `<span class="sub err">${esc(it.error)}</span>` : it.zipCifrado ? `<span class="lock">${esc(t('cifrado dentro del zip'))}</span>` : lock}</td>
+      <td class="acts">${puede ? `<button data-det="${esc(it.id)}">${esc(t('Ver detalle'))}</button>` : ''}</td></tr>`;
+  }).join('');
+}
+async function subirArchivos(files) {
+  const lista = [...files];
+  if (!lista.length) return;
+  $('upBar').hidden = false; const bar = $('upBar').firstElementChild;
+  for (let i = 0; i < lista.length; i++) {
+    const f = lista[i];
+    msg($('upMsg'), t('Subiendo {n} de {t}…', { n: i + 1, t: lista.length }), true);
+    bar.style.width = `${Math.round((i / lista.length) * 100)}%`;
+    try {
+      const r = await fetch('api/admin/analizar/subir', { method: 'POST', headers: { 'X-Nodo-Admin': '1', 'X-Nombre': encodeURIComponent(f.webkitRelativePath || f.name) }, body: f, credentials: 'same-origin' });
+      if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(t(j.error || `Error ${r.status}`)); }
+    } catch (err) { bar.style.width = '0'; msg($('upMsg'), t('Subida fallida: {e}', { e: err.message }), false); return; }
+  }
+  bar.style.width = '100%';
+  msg($('upMsg'), t('Analizando…'), true);
+  try { A = await api('analizar/analizar', {}); pintarAna(); const n = (A.items || []).length; msg($('upMsg'), n === 1 ? t('Se encontró 1 cartera.') : t('Se encontraron {n} carteras.', { n }), true); }
+  catch (err) { msg($('upMsg'), err.message, false); }
+  finally { setTimeout(() => { $('upBar').hidden = true; bar.style.width = '0'; }, 800); }
+}
+$('pickFiles').addEventListener('click', () => $('inFiles').click());
+$('pickDir').addEventListener('click', () => $('inDir').click());
+$('inFiles').addEventListener('change', (e) => { subirArchivos(e.target.files); e.target.value = ''; });
+$('inDir').addEventListener('change', (e) => { subirArchivos(e.target.files); e.target.value = ''; });
+const drop = $('drop');
+['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); if (ev === 'dragleave' && drop.contains(e.relatedTarget)) return; drop.classList.remove('over'); }));
+drop.addEventListener('drop', (e) => { if (e.dataTransfer && e.dataTransfer.files.length) subirArchivos(e.dataTransfer.files); });
+$('borrarAna').addEventListener('click', async () => { if (!confirm(t('¿Borrar todos los archivos subidos del nodo?'))) return; try { A = await api('analizar/borrar', {}); pintarAna(); $('upMsg').textContent = ''; } catch (err) { msg($('upMsg'), err.message, false); } });
+$('resLista').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-det]'); if (!b) return;
+  b.disabled = true;
+  try {
+    const { item } = await api('analizar/detalle', { id: b.dataset.det });
+    verDetalle(item);
+  } catch (err) { alert(err.message); } finally { b.disabled = false; }
+});
+function verDetalle(it) {
+  $('modalTit').textContent = it.nombre.split('/').pop();
+  const d = it.detalle;
+  let h = '';
+  if (it.cifrado) h += `<p class="note">${esc(t('Esta cartera está cifrada; aun así, la dirección de Ethereum va en claro y por eso se puede ver su saldo.'))}</p>`;
+  if (it.detalleError) h += `<p class="msg err">${esc(it.detalleError)}</p>`;
+  else if (d && d.sincronizando) h += `<p class="sub wait">${esc(t('Ethereum aún se está sincronizando: el saldo saldrá cuando acabe.'))}</p>`;
+  else if (d) {
+    h += `<dl class="kv"><dt>${esc(t('Saldo'))}</dt><dd><b>${esc(d.saldo)}</b></dd><dt>${esc(t('Envíos (nº de transacciones salientes)'))}</dt><dd>${esc(String(d.txs))}</dd>`;
+    if (d.direcciones && d.direcciones.length) h += `<dt>${esc(t('Direcciones'))}</dt><dd>${d.direcciones.map((x) => `<div class="addr">${esc(x.direccion)}</div>`).join('')}</dd>`;
+    h += `</dl>`;
+  }
+  $('modalBody').innerHTML = h || `<p class="note">—</p>`;
+  $('modal').hidden = false;
+}
+$('modalClose').addEventListener('click', () => { $('modal').hidden = true; });
+$('modal').addEventListener('click', (e) => { if (e.target === $('modal')) $('modal').hidden = true; });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('modal').hidden = true; });
+
 document.title = `${t('Herramientas')} · nodo`;
 empezar().catch((err) => { document.querySelector('main').insertAdjacentHTML('afterbegin', `<p class="msg err">${esc(err.message)}</p>`); });
 fetch('api/status', { cache: 'no-store' }).then((r) => r.json()).then((d) => {

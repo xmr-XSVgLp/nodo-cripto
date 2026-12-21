@@ -14,6 +14,7 @@ const { execFile } = require('child_process');
 const eth = require('./eth');
 const avisos = require('./avisos');
 const vigilancia = require('./vigilancia');
+const analizador = require('./analizador');
 
 const HOME = os.homedir();
 const HASH_FILE = path.join(HOME, '.nodo-admin');
@@ -691,6 +692,7 @@ async function handle(req, res, url, services) {
     }
     if (route === 'avisos' || route.startsWith('avisos/')) return avisos.admin(req, res, route, send, readBody);
     if (route === 'vigilancia' || route.startsWith('vigilancia/')) return vigilancia.admin(req, res, route, send, readBody);
+    if (route === 'analizar' || route.startsWith('analizar/')) return analizador.admin(req, res, route, send, readBody);
 
     if (req.method === 'GET' && route === 'job') return send(res, 200, { job: await jobState() });
 

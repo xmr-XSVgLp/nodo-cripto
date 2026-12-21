@@ -599,6 +599,7 @@ setInterval(refresh, INTERVAL_MS);
 require('./avisos').iniciar(() => ({ ...snapshot, ethereum: eth.snapshot(), nym: nymInfo }));
 // Herramientas → Vigilar direcciones (avisa por SimpleX)
 require('./vigilancia').iniciar({ aviso: require('./avisos').avisar, ipEth: () => { const s = eth.snapshot(); return s && s.fase === 'instalado' ? s.ip : null; } });
+require('./analizador').iniciar({ ipEth: () => { const s = eth.snapshot(); return s && s.fase === 'instalado' ? s.ip : null; } });
 
 // ---------- servidor web ----------
 const INDEX = path.join(__dirname, 'index.html');

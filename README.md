@@ -292,6 +292,14 @@ En la página **Herramientas** del panel (con la contraseña de admin) puedes vi
 
 **Monero** necesita la dirección principal de la cartera (empieza por 4) y su **clave privada de visualización** (nunca la de gasto). Con ellas se crea una cartera de solo lectura en `monero-wallet-rpc` (del mismo paquete oficial que monerod, servicio `monero-vigilancia`, solo en `127.0.0.1:18086`) contra tu monerod; la clave no se guarda en ningún otro sitio. Ve las entradas (también sin confirmar, y las de sus subdirecciones), pero no las salidas: una cartera de solo lectura no sabe qué se ha gastado, así que muestra lo recibido. «Mirar desde» (la fecha en que creaste la cartera) decide desde qué bloque revisa la cadena la primera vez; vacío, desde hoy. Las carteras están en `~/.local/share/nodo-xmr-vigilancia/`.
 
+### Herramientas: analizador de carteras
+
+En **Herramientas → Analizador de carteras** (con la contraseña de admin) puedes subir archivos, una carpeta entera o un `.zip` y el panel busca dentro carteras: `wallet.dat` de Bitcoin (Berkeley DB o SQLite), keystore de Ethereum (JSON v3, incluidos los `UTC--…`) y archivos `.keys` de Monero. De cada una dice el tipo y si está **protegida con contraseña** (🔒) o no (🔓). **No se piden ni se prueban contraseñas**: si está cifrada, solo sale el candado.
+
+De las que se pueden leer sin contraseña saca el detalle: en **Ethereum** la dirección va en claro dentro del keystore aunque esté cifrado, así que muestra su **saldo** y su **número de envíos** preguntando a Reth (hace falta el LXC de Ethereum). Leer direcciones y saldo de `wallet.dat` de Bitcoin y de carteras de Monero es un paso que queda para más adelante.
+
+Todo pasa en el nodo: los archivos subidos se guardan en una carpeta temporal privada (`~/.cache/nodo-cripto/analizador`, permisos `700`) y se borran al reiniciar el panel, con el botón «Borrar todo» o al salir. Nada sale del nodo.
+
 ## Dónde está cada cosa
 
 | Qué | Ruta |
