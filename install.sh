@@ -118,13 +118,19 @@ cargar_config() {
   # Panel en su propio puerto (HTTP, solo red local)
   : "${PANEL_PORT:=8090}"
   [[ "$PANEL_PORT" =~ ^[0-9]{4,5}$ ]] && (( PANEL_PORT >= 1024 && PANEL_PORT <= 65535 )) || fallo "PANEL_PORT debe ser un puerto entre 1024 y 65535."
-  case "$PANEL_PORT" in 8080|8081|8082|8333|8334|8443|8444|8999|9050|9051|18080|18081|18082|18084|18085|18089|50001|50002)
+  case "$PANEL_PORT" in 5100|8080|8081|8082|8333|8334|8443|8444|8999|9050|9051|18080|18081|18082|18084|18085|18089|50001|50002)
     fallo "PANEL_PORT=$PANEL_PORT lo usa otro servicio del nodo: elige otro (p. ej. 8090)." ;; esac
   [[ "$PANEL_PORT" != "$XMR_EXPLORER_PORT" ]] || fallo "PANEL_PORT no puede ser el puerto del explorador de Monero."
   XMR_WEB=0; if si "$INSTALL_XMR_EXPLORER" && si "$INSTALL_MONERO"; then XMR_WEB=1; fi
   # Explorador de Bitcoin (/btc/): Core + electrs + mempool. Sin Core, la web del puerto 80 sigue para Monero
   BTC_WEB=0; if si "$INSTALL_BITCOIN" && si "$INSTALL_ELECTRS" && si "$INSTALL_MEMPOOL"; then BTC_WEB=1; fi
   export PANEL_PORT XMR_WEB BTC_WEB
+
+  # Explorador de Ethereum (Otterscan): se compila con el paso de mempool y lo sirve la web de los exploradores
+  # en el puerto 5100 cuando el LXC de Ethereum está instalado. Versión fijada por etiqueta y por commit.
+  : "${INSTALL_OTTERSCAN:=1}" "${OTTERSCAN_VERSION:=v2.11.0}" "${OTTERSCAN_COMMIT:=ea21871253a688612c561a73b07491f571633f88}"
+  [[ "$OTTERSCAN_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fallo "OTTERSCAN_VERSION no parece una versión (p. ej. v2.11.0)."
+  [[ "$OTTERSCAN_COMMIT" =~ ^[0-9a-f]{40}$ ]] || fallo "OTTERSCAN_COMMIT tiene que ser el commit completo (40 caracteres)."
 
   # Avisos por SimpleX (Admin → Avisos): simplex-chat como bot local, el panel le habla por WebSocket (127.0.0.1:5225)
   : "${INSTALL_AVISOS:=0}" "${SIMPLEX_VERSION:=v7.1.10}" "${SIMPLEX_RED:=}"
@@ -762,6 +768,34 @@ SQL
   done
   # El icono del panel también para la página de inicio y los exploradores (lo sirve serve-frontend.js)
   if ! cmp -s "$REPO/apps/panel/favicon.svg" "$d/favicon.svg"; then install -m 644 "$REPO/apps/panel/favicon.svg" "$d/favicon.svg"; fi
+  # Explorador de Ethereum: Otterscan compilado en ~/otterscan/dist; serve-frontend.js lo sirve en el puerto 5100
+  # (con /rpc de solo lectura hacia el Reth del LXC) cuando Ethereum está instalado desde el panel.
+  # Código de GitHub en la etiqueta y el commit fijados; dependencias con el pnpm-lock.yaml (hashes de integridad).
+  local o="$HOME/otterscan"
+  if ! si "$INSTALL_OTTERSCAN"; then
+    [[ -d "$o/dist" ]] && { rm -rf "$o/dist"; info "Otterscan desactivado (INSTALL_OTTERSCAN=0): quitado"; }
+  elif [[ "$(cat "$o/.nodo-version" 2>/dev/null)" != "$OTTERSCAN_VERSION $OTTERSCAN_COMMIT" || ! -f "$o/dist/index.html" ]]; then
+    titulo "Otterscan $OTTERSCAN_VERSION (explorador de Ethereum)"
+    # Si la descarga o la compilación fallan, se avisa y se sigue: el resto de la web no depende de Otterscan
+    if ! clonar https://github.com/otterscan/otterscan.git "$o/src" "$OTTERSCAN_VERSION"; then
+      aviso "no se ha podido descargar Otterscan: el explorador de Ethereum queda sin instalar (el resto sigue)"
+    elif [[ "$(git -C "$o/src" rev-parse HEAD)" != "$OTTERSCAN_COMMIT" ]]; then
+      fallo "Otterscan $OTTERSCAN_VERSION no está en el commit esperado ($OTTERSCAN_COMMIT): no se compila"
+    else
+      info "compilando Otterscan (unos minutos)…"
+      rm -rf "$o/src/dist"
+      if (cd "$o/src" && export CYPRESS_INSTALL_BINARY=0 NODE_OPTIONS=--max-old-space-size=3072 \
+            && npx --yes pnpm@10.15.1 install --frozen-lockfile --reporter=silent \
+            && npx --yes pnpm@10.15.1 run build) >"$o/compilacion.log" 2>&1 && [[ -f "$o/src/dist/index.html" ]]; then
+        rm -rf "$o/dist.nuevo"; cp -a "$o/src/dist" "$o/dist.nuevo"; rm -rf "$o/dist"; mv "$o/dist.nuevo" "$o/dist"
+        echo "$OTTERSCAN_VERSION $OTTERSCAN_COMMIT" > "$o/.nodo-version"
+        ok "Otterscan compilado: http://$LAN_IP:5100 (cuando el LXC de Ethereum esté instalado)"
+      else
+        tail -n 20 "$o/compilacion.log" >&2
+        aviso "no se ha podido compilar Otterscan (detalles en ~/otterscan/compilacion.log): el explorador de Ethereum queda sin instalar (el resto sigue)"
+      fi
+    fi
+  fi
   servicio mempool-frontend && f=1 || true
   if si "$BTC_WEB"; then
     servicio mempool-backend && c=1 || true

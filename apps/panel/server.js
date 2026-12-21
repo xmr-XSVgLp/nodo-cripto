@@ -662,7 +662,7 @@ function nodosJson(ipCliente = null) {
       activo: !!(e && e.fase === 'instalado'), red: 'mainnet',
       sincronizado: reth ? !reth.syncing && !(nimbus && (nimbus.isSyncing || nimbus.elOffline)) : null,
       chain_id: reth && reth.chainId != null ? reth.chainId : (e && e.fase === 'instalado' ? 1 : null),
-      rpc: e && e.fase === 'instalado' && e.ip ? { url: `http://${e.ip}:8545`, apis: ['eth', 'net', 'web3'] } : null,
+      rpc: e && e.fase === 'instalado' && e.ip ? { url: `http://${e.ip}:8545`, apis: ['eth', 'net', 'web3', 'ots'] } : null,
     },
   };
 }

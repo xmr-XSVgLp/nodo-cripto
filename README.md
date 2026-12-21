@@ -8,6 +8,7 @@ Instala en **Debian 13** un nodo propio de **Bitcoin** y **Monero** que sale a i
 | **electrs** | Servidor Electrum para Electrum, Sparrow, Trezor Suite… (50001 sin cifrar, 50002 con SSL) |
 | **mempool** | Explorador de bloques de Bitcoin (`http://<IP>/btc/`) |
 | **Monero** (`monerod`) | Nodo Monero: P2P por Tor (o por internet, si lo eliges), transacciones y entradas solo por Tor e I2P |
+| **Otterscan** | [Otterscan](https://github.com/otterscan/otterscan), explorador de Ethereum sobre tu Reth (`http://<IP>:5100`), si tienes el LXC de Ethereum |
 | **Explorador de Monero** | [onion-monero-blockchain-explorer](https://github.com/moneroexamples/onion-monero-blockchain-explorer), un "mempool de Monero" (`http://<IP>/xmr/`, y HTTPS en el 8081) |
 | **Proxy RPC de Monero** | RPC completo de Monero en la red local (18081 / 18089): sin contraseña desde las redes que elijas y con contraseña desde el resto |
 | **Tor** e **I2P** (`i2pd`) | Instancias propias del usuario, con direcciones `.onion` para electrs, mempool, Monero y el explorador |
@@ -169,7 +170,9 @@ Un nodo completo de Ethereum (**Reth** + **Nimbus**) en un contenedor LXC aparte
 3. El script crea el LXC (Debian 13, sin privilegios), descarga Reth y Nimbus de sus releases oficiales y comprueba su SHA-256 (fijado en `ethereum/versiones.env`, comprobado con la firma PGP de Reth y el SHA-512 de Nimbus). Nimbus arranca desde un checkpoint: pide el último bloque final a dos servidores públicos distintos, tienen que coincidir y Nimbus lo verifica con su cliente ligero. El panel enseña el avance paso a paso; si algo falla, se arregla y se vuelve a ejecutar el mismo comando.
 4. Al terminar, el panel entra en el LXC por SSH (`eth@IP`, con su clave y la del LXC fijada) **solo** para las órdenes de `nodo-eth-agente`: estado, arrancar/parar/reiniciar Reth y Nimbus, logs y actualizar a las versiones del repositorio. No tiene una shell en el LXC. El LXC no acepta contraseñas por SSH.
 
-Desde entonces Ethereum sale en la página de estado, en Admin → Servicios (y en «Parar todos los nodos»), en Logs y en su página de Admin. El RPC para carteras de la red local es `http://<IP del LXC>:8545` (`eth`, `net`, `web3`). Ethereum **no va por Tor** (Reth y Nimbus usan la red directamente) y el horario de conexión no lo corta. RAM: Reth + Nimbus usan unos 10–12 GB.
+Desde entonces Ethereum sale en la página de estado, en Admin → Servicios (y en «Parar todos los nodos»), en Logs y en su página de Admin. El RPC para carteras de la red local es `http://<IP del LXC>:8545` (`eth`, `net`, `web3` y `ots`). Ethereum **no va por Tor** (Reth y Nimbus usan la red directamente) y el horario de conexión no lo corta. RAM: Reth + Nimbus usan unos 10–12 GB.
+
+**Explorador de Ethereum**: [Otterscan](https://github.com/otterscan/otterscan) en `http(s)://<IP>:5100`, con su tarjeta en la página de inicio de los exploradores. Se compila en el nodo (`INSTALL_OTTERSCAN`, versión y commit fijados en `nodo.conf`) y lee de tu Reth por la API `ots`, que el panel activa solo en el LXC (pone al día `reth.service` desde el repositorio y reinicia Reth una vez). El navegador solo habla con el nodo: un `/rpc` que deja pasar consultas de lectura (nunca enviar ni firmar transacciones) y una política CSP que bloquea cualquier web de fuera (sin Sourcify, Kleros ni IPFS). Limitaciones de Reth en modo `--full`: la lista de transacciones de una dirección no está disponible (`ots_searchTransactions*` no lo implementa Reth) y el detalle interno de transacciones antiguas puede fallar porque su estado ya está podado; bloques, transacciones, saldos y contratos sí funcionan.
 
 ### Proxmox: contenedor LXC
 
@@ -211,6 +214,7 @@ Al terminar, `./install.sh` muestra un resumen con todas las direcciones. Siempr
 | Explorador de Bitcoin | `http://<IP>/btc/` |
 | Explorador de Bitcoin Knots | `http://<IP>/knots/` (si `KNOTS_EXPLORADOR=1`) |
 | Explorador de Monero | `http://<IP>/xmr/` (o `https://<IP>:8081`) |
+| Explorador de Ethereum | `http://<IP>:5100` o `https://<IP>:5100` (Otterscan, si el LXC de Ethereum está instalado) |
 | Electrum / Sparrow / Trezor Suite | `<IP>:50002:s` (SSL) o `<IP>:50001:t`; con Knots, `<IP>:50012:s` o `<IP>:50011:t` |
 | Carteras Monero | `<IP>:18089` (o `:18081`) |
 | Atomic swaps (eigenwallet, asb) | Electrum `tcp://<IP>:50001` y nodo Monero `http://<IP>:18089` |
@@ -259,6 +263,7 @@ El certificado SSL de electrs (50002) y del explorador de Monero (8081) es **aut
 | 443, 8443 | Lo mismo por HTTPS |
 | 8090 | Panel (`PANEL_PORT`), HTTP, solo IPs de la red local |
 | 8081 | Explorador de Monero (HTTPS, directo) |
+| 5100 | Explorador de Ethereum (Otterscan), HTTP y HTTPS, solo IPs de la red local |
 | 50001, 50002 | electrs (sin cifrar / SSL) |
 | 50011, 50012 | electrs de Bitcoin Knots (sin cifrar / SSL), si `KNOTS_EXPLORADOR=1` |
 | 18081, 18089 | RPC de Monero (proxy con contraseña fuera de `ALLOW_IPS`) |
@@ -316,6 +321,7 @@ Todo pasa en el nodo: los archivos subidos se guardan en una carpeta temporal pr
 | Bitcoin | `DATA_DIR/Bitcoin/` o `BITCOIN_DIR` (`bitcoin.conf`, `debug.log`), binarios en `~/.local/bin/` |
 | electrs | `~/electrs/` (`electrs.toml`), base en `DATA_DIR/electrs-db/` o `ELECTRS_DIR` |
 | mempool | `~/mempool/` (`backend/mempool-config.json`, `serve-frontend.js`), base MariaDB `mempool` |
+| Otterscan | `~/otterscan/dist` (la web compilada; código en `~/otterscan/src`, registro en `~/otterscan/compilacion.log`) |
 | Monero | `DATA_DIR/Monero/` o `MONERO_DIR` (`bitmonero.conf`, `lmdb/`, `bitmonero.log`), `~/.local/bin/monerod` |
 | Explorador de Monero | `~/onion-monero-blockchain-explorer/build/xmrblocks` (compilado con `~/monero-src`) |
 | Tor | `~/.tor-nodo/` (`torrc`, claves de las `.onion` en `hs-*`) |

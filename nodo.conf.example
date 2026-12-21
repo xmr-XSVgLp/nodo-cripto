@@ -106,6 +106,14 @@ KNOTS_EXPLORADOR=0
 ELECTRS_VERSION=v0.12.1
 MEMPOOL_VERSION=v3.3.2
 
+# --- Explorador de Ethereum (Otterscan) -----------------------------------------
+# Se compila con el paso de mempool (unos minutos) y la web de los exploradores lo sirve en el puerto 5100
+# (http y https) cuando el LXC de Ethereum está instalado. Lee de tu Reth (API «ots») por un /rpc de solo
+# lectura; el navegador no habla con ninguna web de fuera. Versión fijada por etiqueta y por commit de GitHub.
+INSTALL_OTTERSCAN=1
+OTTERSCAN_VERSION=v2.11.0
+OTTERSCAN_COMMIT=ea21871253a688612c561a73b07491f571633f88
+
 # --- Monero -------------------------------------------------------------------
 MONERO_VERSION=0.18.5.5
 # 1 = cadena podada (~110 GB en vez de ~250 GB). El explorador funciona, pero en

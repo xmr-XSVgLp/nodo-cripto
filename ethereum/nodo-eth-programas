@@ -6,6 +6,9 @@
 #       actualiza el agente del panel (nodo-eth-agente) y este mismo programa desde el repositorio de nodo-cripto en
 #       GitHub, en ese commit: solo de /etc/ethereum/repo («usuario/repositorio», lo escribe la instalación y el
 #       panel no lo puede cambiar) y solo si los SHA-256 coinciden con los que da el panel.
+#   nodo-eth-programas reth-servicio COMMIT SHA256
+#       pone /etc/systemd/system/reth.service igual que ethereum/reth.service de ese commit (mismo repositorio y
+#       misma comprobación del SHA-256); si cambia y Reth estaba en marcha, lo reinicia.
 # Solo descarga de las releases oficiales en GitHub (paradigmxyz/reth y status-im/nimbus-eth2) y solo
 # instala si el SHA-256 coincide con el que se le da (el del repositorio nodo-cripto, comprobado con la
 # firma PGP de Reth y el SHA-512 de Nimbus). Si el servicio estaba en marcha, lo reinicia con la versión nueva.
@@ -42,6 +45,26 @@ if [[ "$prog" == agente ]]; then
   exit 0
 fi
 
+# --- reth.service, desde el repositorio (ver arriba) ---
+if [[ "$prog" == reth-servicio ]]; then
+  (( $# == 3 )) || fallo "uso: nodo-eth-programas reth-servicio COMMIT SHA256"
+  commit="$2" sha="$3"
+  [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || fallo "commit no válido"
+  [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || fallo "SHA-256 no válido"
+  repo="$(tr -d '[:space:]' < /etc/ethereum/repo 2>/dev/null || true)"
+  [[ "$repo" =~ ^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$ ]] || fallo "falta /etc/ethereum/repo (usuario/repositorio de nodo-cripto en GitHub)"
+  t="$(mktemp -d)"; trap 'rm -rf "$t"' EXIT
+  curl -fsSL --retry 3 --proto '=https' -o "$t/reth.service" "https://raw.githubusercontent.com/$repo/$commit/ethereum/reth.service" || fallo "no se pudo descargar reth.service de $repo@$commit"
+  echo "$sha  $t/reth.service" | sha256sum -c --quiet - || fallo "el SHA-256 de reth.service no coincide: no se instala"
+  grep -q '^ExecStart=/usr/local/bin/reth node ' "$t/reth.service" || fallo "reth.service descargado no parece válido"
+  if cmp -s "$t/reth.service" /etc/systemd/system/reth.service; then echo "reth.service ya al día"; exit 0; fi
+  install -m 644 "$t/reth.service" /etc/systemd/system/reth.service.nuevo && mv -f /etc/systemd/system/reth.service.nuevo /etc/systemd/system/reth.service
+  systemctl daemon-reload
+  echo "reth.service actualizado a ${commit:0:7}"
+  if systemctl is-active --quiet reth.service; then echo "reiniciando reth…"; systemctl restart --no-block reth.service; fi
+  exit 0
+fi
+
 case "$prog" in
   reth)
     (( $# == 3 )) || fallo "uso: nodo-eth-programas reth VERSIÓN SHA256"
@@ -57,7 +80,7 @@ case "$prog" in
     [[ "$archivo" =~ ^nimbus-eth2_Linux_amd64_${ver#v}_[0-9a-f]{7,12}\.tar\.gz$ ]] || fallo "archivo de Nimbus no válido: $archivo"
     url="https://github.com/status-im/nimbus-eth2/releases/download/${ver}/${archivo}"
     unidad=nimbus ;;
-  *) fallo "uso: nodo-eth-programas reth|nimbus|agente …" ;;
+  *) fallo "uso: nodo-eth-programas reth|nimbus|agente|reth-servicio …" ;;
 esac
 [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || fallo "SHA-256 no válido"
 

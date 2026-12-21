@@ -12,9 +12,13 @@
 //   /favicon.svg  el icono del panel (favicon.svg, copiado de apps/panel): lo usan la página de inicio y los
 //           exploradores (/btc/, /knots/, /xmr/), cuyos iconos propios se cambian por este
 // Por el servicio onion (PORT, 8080 en local) mempool sigue en la raíz, como siempre, y nada más.
+// Ethereum va aparte, en su propio puerto (ETH_EXPLORER_PORT, 5100; http:// y https:// en el mismo): Otterscan
+// (~/otterscan/dist, lo compila install.sh) en la raíz y /rpc, que reenvía al Reth del LXC solo las consultas
+// de lectura (eth_, net_, web3_, ots_, erigon_; nunca enviar ni firmar). Otterscan necesita estar en la raíz.
 const http = require('http');
 const net = require('net');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 const PORT = parseInt(process.env.PORT || '8080', 10);
@@ -210,7 +214,7 @@ const tlsOrigen = new Map();
 function origen(req) {
   const s = req.socket;
   if (s.localPort === INTERNAL_TLS_PORT && tlsOrigen.has(s.remotePort)) return tlsOrigen.get(s.remotePort);
-  return { remote: s.remoteAddress, local: s.localAddress };
+  return { remote: s.remoteAddress, local: s.localAddress, port: s.localPort };
 }
 
 function inicio(req, res) {
@@ -224,11 +228,131 @@ function inicio(req, res) {
       .replace('__PANEL__', local && ip ? `http://${host}:${PANEL_PORT}/` : '')
       .replace('__XMR__', process.env.XMR_EXPLORER === '0' ? '0' : '1')
       .replace('__KNOTS__', KNOTS_ON ? '1' : '0')
-      .replace('__BTC__', BTC_ON ? '1' : '0');
+      .replace('__BTC__', BTC_ON ? '1' : '0')
+      .replace('__ETH__', otterscanListo() ? String(ETH_PORT) : '');
     html = conFavicon(html);
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
     res.end(html);
   } catch { res.writeHead(302, { Location: BTC_ON ? '/btc/' : '/xmr/' }); res.end(); }
+}
+
+// ---------- Explorador de Ethereum (Otterscan) ----------
+const ETH_PORT = parseInt(process.env.ETH_EXPLORER_PORT || '5100', 10);
+const OTS_ROOT = path.join(os.homedir(), 'otterscan', 'dist');
+// La IP del LXC de Ethereum la guarda el panel (Admin → Cadenas → Ethereum) al instalarlo
+const ETH_ESTADO = path.join(os.homedir(), '.config', 'nodo-cripto', 'ethereum.json');
+function ethIp() {
+  try {
+    const j = JSON.parse(fs.readFileSync(ETH_ESTADO, 'utf8'));
+    const ip = j && j.fase === 'instalado' && j.lxc && String(j.lxc.ip || '').replace(/\/\d+$/, '');
+    if (ip && /^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) return ip;
+  } catch { /* sin Ethereum */ }
+  return null;
+}
+const otterscanListo = () => ETH_PORT > 0 && !!ethIp() && isFileIn(OTS_ROOT, path.join(OTS_ROOT, 'index.html'));
+function isFileIn(root, f) {
+  try { return f.startsWith(root + path.sep) && fs.statSync(f).isFile(); } catch { return false; }
+}
+// El navegador solo puede hablar con esta misma web: nada de Sourcify, Kleros, IPFS ni otras webs de fuera
+const OTS_CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; "
+  + "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; "
+  + "frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+// Solo consultas de lectura: ni enviar transacciones ni firmar
+const RPC_OK = /^(eth|net|web3|ots|erigon)_[A-Za-z]+$/;
+const RPC_NO = /^eth_(send|sign|submit)/i;
+
+function otsConfig(req) {
+  const o = origen(req);
+  const tls = req.socket.encrypted || req.socket.localPort === INTERNAL_TLS_PORT;
+  const host = (req.headers.host || '').replace(/[^A-Za-z0-9.\-[\]:]/g, '') || `${o.local}:${ETH_PORT}`;
+  return {
+    erigonURL: `${tls ? 'https' : 'http'}://${host}/rpc`,
+    experimentalFixedChainId: 1,
+    chainInfo: { name: 'Ethereum', faucets: [], nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 } },
+    branding: { siteName: 'Otterscan', networkTitle: 'nodo', hideAnnouncements: true },
+    // Sin Sourcify (preguntaría a sourcify.dev por cada contrato que mires): una fuente local que no existe
+    sourcify: { sources: { 'Sin Sourcify (privacidad)': { url: '/sin-sourcify', backendFormat: 'RepositoryV1' } },
+      localContractVerification: { enabled: false } },
+    revertTraces: { enabled: false },
+    externalDataSources: { ccip: { ensLookups: false }, kleros: { enabled: false } },
+  };
+}
+
+function ethRpc(req, res) {
+  const ip = ethIp();
+  const fin = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+  if (!ip) return fin(503, { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Ethereum no está instalado' } });
+  if (req.method !== 'POST') return fin(405, { error: 'solo POST' });
+  const chunks = []; let n = 0;
+  req.on('data', (c) => { n += c.length; if (n > 1024 * 1024) req.destroy(); else chunks.push(c); });
+  req.on('end', () => {
+    let body;
+    try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return fin(400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'JSON no válido' } }); }
+    const lista = Array.isArray(body) ? body : [body];
+    if (!lista.length || lista.length > 100) return fin(400, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'petición no válida' } });
+    for (const r of lista) {
+      const m = r && typeof r.method === 'string' ? r.method : '';
+      if (!RPC_OK.test(m) || RPC_NO.test(m)) {
+        return fin(403, { jsonrpc: '2.0', id: r && r.id != null ? r.id : null, error: { code: -32601, message: `método no permitido: ${m.slice(0, 60)}` } });
+      }
+    }
+    const datos = Buffer.from(JSON.stringify(body));
+    const p = http.request({ host: ip, port: 8545, method: 'POST', path: '/', timeout: 60000,
+      headers: { 'Content-Type': 'application/json', 'Content-Length': datos.length } }, (r) => {
+      res.writeHead(r.statusCode, { 'Content-Type': r.headers['content-type'] || 'application/json' }); r.pipe(res);
+    });
+    p.on('timeout', () => p.destroy(new Error('timeout')));
+    p.on('error', () => { if (!res.headersSent) fin(502, { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Reth no responde' } }); else res.end(); });
+    p.end(datos);
+  });
+}
+
+// Altura de Ethereum para la página de inicio (la pide a Reth el servidor: la página no puede ir a otro puerto)
+function ethAltura(req, res) {
+  const ip = ethIp();
+  const no = () => { if (!res.headersSent) { res.writeHead(503); res.end(); } };
+  if (!ip || !otterscanListo()) return no();
+  const datos = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_blockNumber', params: [] });
+  const p = http.request({ host: ip, port: 8545, method: 'POST', path: '/', timeout: 5000,
+    headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(datos) } }, (r) => {
+    const c = []; r.on('data', (d) => c.push(d));
+    r.on('end', () => {
+      let h = NaN; try { h = parseInt(JSON.parse(Buffer.concat(c).toString()).result, 16); } catch { /* nada */ }
+      if (!(h > 0)) return no();
+      res.writeHead(200, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' }); res.end(String(h));
+    });
+  });
+  p.on('timeout', () => p.destroy(new Error('timeout')));
+  p.on('error', no);
+  p.end(datos);
+}
+
+function otterscan(req, res) {
+  res.setHeader('Content-Security-Policy', OTS_CSP);
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  if (!ipLocal(origen(req).remote)) { res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('Solo desde la red local'); }
+  let u;
+  try { u = decodeURIComponent(req.url.split('?')[0]); } catch { res.writeHead(400); return res.end(); }
+  if (u === '/rpc') return ethRpc(req, res);
+  if (u === '/favicon.svg' || u === '/favicon.ico') return favicon(req, res);
+  if (!otterscanListo()) {
+    res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' });
+    return res.end('El explorador de Ethereum no está listo: hace falta el LXC de Ethereum instalado y Otterscan compilado (install.sh, paso otterscan).');
+  }
+  if (u === '/config.json') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
+    return res.end(JSON.stringify(otsConfig(req)));
+  }
+  const f = path.normalize(path.join(OTS_ROOT, u));
+  const file = u !== '/' && isFileIn(OTS_ROOT, f) ? f : path.join(OTS_ROOT, 'index.html');   // rutas de la app → index.html
+  const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
+  if (file.endsWith('index.html')) {
+    res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-cache' });
+    return res.end(conFavicon(fs.readFileSync(file, 'utf8')));
+  }
+  res.writeHead(200, { 'Content-Type': type, 'Cache-Control': /\/assets\//.test(u) ? 'public, max-age=31536000, immutable' : 'public, max-age=3600' });
+  fs.createReadStream(file).pipe(res);
 }
 
 function api(req, res) {
@@ -240,6 +364,8 @@ function api(req, res) {
 
 function handler(req, res) {
   const u = req.url;
+  // Por HTTPS todo llega aquí: lo que entró por el puerto de Ethereum es de Otterscan
+  if (ETH_PORT > 0 && origen(req).port === ETH_PORT) return otterscan(req, res);
   // Servicio onion: mempool en la raíz, como siempre
   if (req.socket.localPort === PORT) {
     if (u === '/api' || u === '/api/') return serveStatic(req, res);
@@ -248,6 +374,7 @@ function handler(req, res) {
   }
   if (u === '/' || u.startsWith('/?') || u === '/index.html') return inicio(req, res);
   if (u === '/panel' || u.startsWith('/panel/')) return panel(req, res);
+  if (u === '/eth-altura') return ethAltura(req, res);
   if (u === '/favicon.svg' || u === '/favicon.ico') return favicon(req, res);
   if (u === XMR_PREFIX || u.startsWith(`${XMR_PREFIX}/`)) return monero(req, res);
   if (KNOTS_ON && (u === KNOTS_PREFIX || u.startsWith(`${KNOTS_PREFIX}/`))) {
@@ -330,13 +457,13 @@ if (process.env.TLS_CERT && process.env.TLS_KEY) {
 
   // Mismo puerto para http:// y https://: si la conexión no empieza con un saludo TLS (0x16),
   // se responde con una redirección a https:// en vez de cortar la conexión.
-  const mux = (socket) => {
+  const mux = (socket, plain = redirectServer) => {
     socket.on('error', () => socket.destroy());
     socket.once('data', (buf) => {
       if (buf[0] === 0x16) {
         const upstream = net.connect(INTERNAL_TLS_PORT, '127.0.0.1', () => {
           const k = upstream.localPort;
-          tlsOrigen.set(k, { remote: socket.remoteAddress, local: socket.localAddress });
+          tlsOrigen.set(k, { remote: socket.remoteAddress, local: socket.localAddress, port: socket.localPort });
           upstream.on('close', () => tlsOrigen.delete(k));
           upstream.write(buf);
           socket.pipe(upstream); upstream.pipe(socket);
@@ -346,7 +473,7 @@ if (process.env.TLS_CERT && process.env.TLS_KEY) {
       } else {
         socket.pause();
         socket.unshift(buf);
-        redirectServer.emit('connection', socket);
+        plain.emit('connection', socket);
         socket.resume();
       }
     });
@@ -359,4 +486,14 @@ if (process.env.TLS_CERT && process.env.TLS_KEY) {
   };
   for (const p of HTTPS_PORTS) listen(net.createServer(mux), p, 'https (http:// redirige)');
   for (const p of REDIRECT_PORTS) listen(http.createServer((req, res) => redirectServer.emit('request', req, res)), p, 'http -> https');
+  // Ethereum: https:// y también http:// (sin redirigir) en el mismo puerto
+  if (ETH_PORT > 0) {
+    const ethHttp = http.createServer(otterscan);
+    listen(net.createServer((s) => mux(s, ethHttp)), ETH_PORT, 'Ethereum (Otterscan), https y http');
+  }
+} else if (ETH_PORT > 0) {
+  const ethHttp = http.createServer(otterscan);
+  const h = process.env.HTTPS_HOST || '0.0.0.0';
+  ethHttp.on('error', (e) => console.error(`No se pudo abrir ${h}:${ETH_PORT} (Ethereum): ${e.code}`));
+  ethHttp.listen(ETH_PORT, h, () => console.log(`Ethereum (Otterscan) en http://${h}:${ETH_PORT}`));
 }

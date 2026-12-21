@@ -230,21 +230,28 @@ async function pedirIp() {
 // ---------- agente del LXC al día con el repositorio ----------
 // Si el agente (o nodo-eth-programas) del LXC no es igual que el del repositorio, se le pide que se actualice
 // él mismo desde GitHub, en el commit actual del repositorio y con los SHA-256 de aquí (ver nodo-eth-programas agente).
+// Con el agente al día, lo mismo con reth.service (p. ej. la API ots del explorador): si cambia, Reth se reinicia.
 let agente = null;   // { aldia, actualizado, error, ts }
 async function revisarAgente() {
   if (E.fase !== 'instalado') { agente = null; return; }
   try {
-    const p = await ssh(['ping']);
+    let p = await ssh(['ping']);
     if (!p.agente) { agente = { error: 'el agente del LXC aún no sabe actualizarse: cópialo una vez a mano (pct pull/push)', ts: Date.now() }; return; }
     const sa = sha256(fs.readFileSync(path.join(DIR_ETH, 'nodo-eth-agente')));
     const sp = sha256(fs.readFileSync(path.join(DIR_ETH, 'nodo-eth-programas')));
-    if (p.agente === sa && p.programas === sp) { agente = { aldia: true, ts: Date.now() }; return; }
+    const sr = sha256(fs.readFileSync(path.join(DIR_ETH, 'reth.service')));
+    if (p.agente === sa && p.programas === sp && p.reth_servicio === sr) { agente = { aldia: true, ts: Date.now() }; return; }
     if (!p.repo) { agente = { error: 'falta /etc/ethereum/repo en el LXC (usuario/repositorio de nodo-cripto en GitHub)', ts: Date.now() }; return; }
     const commit = (await run('git', ['-C', REPO, 'rev-parse', 'HEAD'])).trim();
     const remotas = (await run('git', ['-C', REPO, 'branch', '-r', '--contains', commit])).trim();
     if (!/^[0-9a-f]{40}$/.test(commit) || !remotas) { agente = { error: 'el commit actual del repositorio no está en GitHub: no se puede actualizar el agente desde ahí', ts: Date.now() }; return; }
-    const r = await ssh(['actualizar-agente', commit, sa, sp], 200000);
-    agente = { aldia: true, actualizado: Date.now(), commit: commit.slice(0, 7), output: r.output, ts: Date.now() };
+    const out = [];
+    if (p.agente !== sa || p.programas !== sp) {
+      out.push((await ssh(['actualizar-agente', commit, sa, sp], 200000)).output);
+      p = await ssh(['ping']);
+    }
+    if (p.reth_servicio !== sr) out.push((await ssh(['actualizar-reth-servicio', commit, sr], 150000)).output);
+    agente = { aldia: true, actualizado: Date.now(), commit: commit.slice(0, 7), output: out.filter(Boolean).join('\n'), ts: Date.now() };
   } catch (e) { agente = { error: e.message, ts: Date.now() }; }
 }
 

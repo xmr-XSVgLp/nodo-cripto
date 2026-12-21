@@ -6,6 +6,7 @@
 <meta name="referrer" content="no-referrer">
 <title>Exploradores · nodo</title>
 <!-- Página de inicio de la web del nodo (puerto 80): elegir el explorador de Bitcoin (/btc/), Knots (/knots/) o Monero (/xmr/).
+     Ethereum (Otterscan) va en su propio puerto: serve-frontend.js lo pone en ETH (vacío si aún no está listo).
      Knots (sin KNOTS=1) y Ethereum salen como opción apagada mientras no tengan explorador.
      La sirve serve-frontend.js, que pone el enlace al panel solo si el visitante está en la red local. -->
 <style>
@@ -80,8 +81,8 @@
     <a class="card eth off" id="ce" aria-disabled="true">
       <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="#627eea"/><path fill="#fff" fill-opacity=".6" d="M32 8v17.7l15 6.7z"/><path fill="#fff" d="M32 8 17 32.4l15-6.7z"/><path fill="#fff" fill-opacity=".6" d="M32 43.9V56l15-20.8z"/><path fill="#fff" d="M32 56V43.9l-15-8.7z"/><path fill="#fff" fill-opacity=".2" d="m32 41.1 15-8.7-15-6.7z"/><path fill="#fff" fill-opacity=".6" d="m17 32.4 15 8.7V25.7z"/></svg>
       <b>Ethereum</b>
-      <span class="what" data-t="ew">Tu nodo Reth + Nimbus: aún no tiene explorador de bloques.</span>
-      <span class="h"></span>
+      <span class="what" data-t="ewOff">Tu nodo Reth + Nimbus: aún no tiene explorador de bloques.</span>
+      <span class="h" id="he"></span>
       <span class="go" data-t="soon">Próximamente</span>
     </a>
   </div>
@@ -89,17 +90,20 @@
 </main>
 <script>
 const PANEL = '__PANEL__', XMR = '__XMR__' === '1', KNOTS = '__KNOTS__' === '1', BTC = '__BTC__' !== '0';
+const ETH = '__ETH__', ETH_PORT = /^\d+$/.test(ETH) ? ETH : '';
 const T = {
   es: { t: 'Exploradores de bloques', s: 'Tu propio nodo: las búsquedas no salen de tu red.', bw: 'Bloques, transacciones, direcciones y comisiones (mempool).',
         xw: 'Bloques, transacciones y el pool de transacciones (xmrblocks).', go: 'Abrir →', p: 'Panel del nodo', blk: 'bloque',
         kw: 'La cadena de tu nodo Knots (mempool).', soon: 'Próximamente',
         kwOff: 'Aún sin explorador: mempool no lee la cadena de Knots.',
-        ew: 'Tu nodo Reth + Nimbus: aún no tiene explorador de bloques.' },
+        ewOff: 'Tu nodo Reth + Nimbus: aún no tiene explorador de bloques.',
+        ew: 'Bloques, transacciones y contratos (Otterscan).' },
   en: { t: 'Block explorers', s: 'Your own node: your searches never leave your network.', bw: 'Blocks, transactions, addresses and fees (mempool).',
         xw: 'Blocks, transactions and the transaction pool (xmrblocks).', go: 'Open →', p: 'Node panel', blk: 'block',
         kw: 'Your Knots node\'s chain (mempool).', soon: 'Coming soon',
         kwOff: 'No explorer yet: mempool can\'t read the Knots chain.',
-        ew: 'Your Reth + Nimbus node: no block explorer yet.' },
+        ewOff: 'Your Reth + Nimbus node: no block explorer yet.',
+        ew: 'Blocks, transactions and contracts (Otterscan).' },
 };
 let lang; try { lang = localStorage.getItem('nodo-lang'); } catch { lang = null; }
 if (lang !== 'es' && lang !== 'en') lang = /^es\b/i.test(navigator.language || 'es') ? 'es' : 'en';
@@ -120,11 +124,19 @@ if (!KNOTS) {
   k.querySelector('.what').dataset.t = 'kwOff'; k.querySelector('.go').dataset.t = 'soon';
 }
 document.getElementById('cb').hidden = !BTC;
+// Ethereum: Otterscan en su puerto, con el mismo protocolo (http/https) y la misma dirección que esta página
+if (ETH_PORT) {
+  const e = document.getElementById('ce');
+  e.classList.remove('off'); e.removeAttribute('aria-disabled');
+  e.href = `${location.protocol}//${location.hostname.includes(':') ? `[${location.hostname}]` : location.hostname}:${ETH_PORT}/`;
+  e.querySelector('.what').dataset.t = 'ew'; e.querySelector('.go').dataset.t = 'go';
+}
 if (PANEL) { const a = document.getElementById('panel'); a.href = PANEL; a.hidden = false; document.getElementById('panelUrl').textContent = PANEL.replace(/^http:\/\//, '').replace(/\/$/, ''); }
 paint();
 // Altura actual de cada cadena (si el explorador está en marcha)
 if (BTC) fetch('/api/blocks/tip/height', { cache: 'no-store' }).then((r) => r.ok ? r.text() : Promise.reject()).then((h) => { if (/^\d+$/.test(h.trim())) { heights.hb = +h; paint(); } }).catch(() => {});
 if (KNOTS) fetch('/knots/api/blocks/tip/height', { cache: 'no-store' }).then((r) => r.ok ? r.text() : Promise.reject()).then((h) => { if (/^\d+$/.test(h.trim())) { heights.hk = +h; paint(); } }).catch(() => {});
+if (ETH_PORT) fetch('/eth-altura', { cache: 'no-store' }).then((r) => r.ok ? r.text() : Promise.reject()).then((h) => { if (/^\d+$/.test(h.trim())) { heights.he = +h; paint(); } }).catch(() => {});
 if (XMR) fetch('/xmr/api/networkinfo', { cache: 'no-store' }).then((r) => r.json()).then((j) => { const h = j && j.data && j.data.height; if (h) { heights.hx = h - 1; paint(); } }).catch(() => {});
 </script>
 </body>
