@@ -160,7 +160,6 @@ paso_sistema() {
   si "$INSTALL_MEMPOOL" && p+=(nodejs npm mariadb-server rsync cargo rustc)
   if si "$INSTALL_PANEL" || si "$INSTALL_MONERO_RPC_PROXY"; then p+=(nodejs); fi
   si "$INSTALL_PANEL" && p+=(openssh-client)   # el panel administra el LXC de Ethereum por SSH
-  si "$INSTALL_PANEL" && p+=(qrencode)          # código QR de la invitación de SimpleX (Admin → Avisos)
   si "$INSTALL_AVISOS" && p+=(libgmp10 zlib1g)  # simplex-chat
   [[ "$NAS_TIPO" == nfs ]] && p+=(nfs-common)
   [[ "$NAS_TIPO" == smb ]] && p+=(cifs-utils)
@@ -925,7 +924,7 @@ paso_panel() {
   titulo "Panel de estado"
   mkdir -p "$HOME/panel"
   local c=0 f
-  for f in server.js admin.js eth.js avisos.js i18n.js sincro.js index.html logs.html precios.html admin.html btc.svg knots.svg xmr.svg eth.svg favicon.svg; do
+  for f in server.js admin.js eth.js avisos.js qr.js i18n.js sincro.js index.html logs.html precios.html admin.html btc.svg knots.svg xmr.svg eth.svg favicon.svg; do
     if ! cmp -s "$REPO/apps/panel/$f" "$HOME/panel/$f"; then install -m 644 "$REPO/apps/panel/$f" "$HOME/panel/$f"; c=1; fi
   done
   servicio panel && c=1 || true
@@ -960,12 +959,6 @@ paso_avisos() {
   if (( ${#falta[@]} )); then
     necesita_sudo "instalar las librerías de simplex-chat (${falta[*]})"
     sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libgmp10 zlib1g libssl3t64 >/dev/null
-  fi
-  # qrencode (el QR de la invitación) es opcional: sin sudo a mano, se avisa y la invitación sale solo como enlace
-  if ! command -v qrencode >/dev/null; then
-    # Solo con terminal (pide la contraseña); desde el panel no se intenta: sudo -n deja una línea de error en el registro
-    if [[ -t 0 ]]; then sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq qrencode >/dev/null || true; fi
-    command -v qrencode >/dev/null || aviso "sin qrencode, la invitación sale solo como enlace (para el QR: ./install.sh sistema en el nodo)"
   fi
   mkdir -p "$d" "$HOME/.local/bin" "$HOME/.local/share/nodo-simplex"; chmod 700 "$HOME/.local/share/nodo-simplex"
   if [[ "$(cat "$d/version" 2>/dev/null)" == "$SIMPLEX_VERSION $SIMPLEX_SHA256" && -x "$bin" ]] \

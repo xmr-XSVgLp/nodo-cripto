@@ -444,17 +444,12 @@ function informe() {
   return l.join('\n');
 }
 
-// ---------- QR de la invitación (qrencode, si está) ----------
+// ---------- QR de la invitación (generado aquí, sin programas externos) ----------
+const { qrSvg } = require('./qr');
 const qrCache = new Map();
 function qr(texto) {
-  if (qrCache.has(texto)) return Promise.resolve(qrCache.get(texto));
-  return new Promise((resolve) => {
-    execFile('qrencode', ['-t', 'SVG', '-m', '2', '-l', 'M', '-o', '-', texto], { timeout: 10000, maxBuffer: 4 * 1024 * 1024 }, (err, out) => {
-      const svg = !err && /^<\?xml|^<svg/.test(String(out)) ? String(out).replace(/<\?xml[^>]*>\s*/, '').replace(/<!--[\s\S]*?-->/g, '') : null;
-      if (svg) qrCache.set(texto, svg);
-      resolve(svg);
-    });
-  });
+  if (!qrCache.has(texto)) { let svg = null; try { svg = qrSvg(texto); } catch (e) { console.error('avisos: QR', e.message); } qrCache.set(texto, svg); }
+  return qrCache.get(texto);
 }
 
 // ---------- página de admin ----------
@@ -465,7 +460,7 @@ async function datos() {
   return {
     instalado: instalado(), servicio: instalado() ? await servicioActivo() : null, conectado, usuario: usuario ? usuario.nombre : null, error: conectado ? null : ultimoError,
     contactos: Object.entries(A.contactos || {}).map(([id, c]) => ({ id, nombre: c.nombre, desde: c.desde })),
-    invitacion: A.invitacion ? { enlace: A.invitacion.enlace, creada: A.invitacion.creada, qr: await qr(A.invitacion.enlace) } : null,
+    invitacion: A.invitacion ? { enlace: A.invitacion.enlace, creada: A.invitacion.creada, qr: qr(A.invitacion.enlace) } : null,
     cadaHoras: A.cadaHoras, hora: A.hora, alertas: A.alertas, proximo: A.proximo, ultimo: A.ultimo ? { ts: A.ultimo.ts, ok: A.ultimo.ok, error: A.ultimo.error || null } : null,
     problemas: Object.values(A.activos || {}).map((x) => ({ texto: x.texto, desde: x.desde, avisado: x.avisado })),
     vista: informe(),
