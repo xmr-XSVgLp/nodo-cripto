@@ -656,8 +656,9 @@ paso_electrs() {
   si "$INSTALL_ELECTRS" && si "$INSTALL_BITCOIN" || { info "electrs desactivado (o Bitcoin Core desactivado)"; quitar electrs-ssl.service electrs.service; return 0; }
   titulo "electrs $ELECTRS_VERSION (servidor Electrum)"
   local d="$HOME/electrs"
-  clonar https://github.com/romanz/electrs.git "$d" "$ELECTRS_VERSION"
+  # Ya compilado en esta versión: ni se vuelve a descargar (git fetch por la red, lento por Tor) ni se compila
   if [[ "$(cat "$d/.nodo-version" 2>/dev/null)" != "$ELECTRS_VERSION" || ! -x "$d/target/release/electrs" ]]; then
+    clonar https://github.com/romanz/electrs.git "$d" "$ELECTRS_VERSION"
     info "compilando electrs (10–30 min)…"
     (cd "$d" && cargo build --locked --release -j "$(nucleos)")
     echo "$ELECTRS_VERSION" > "$d/.nodo-version"
@@ -735,8 +736,9 @@ SQL
   fi
 
   local d="$HOME/mempool"
-  clonar https://github.com/mempool/mempool.git "$d" "$MEMPOOL_VERSION"
+  # Ya compilado en esta versión: ni se vuelve a descargar ni se compila
   if [[ "$(cat "$d/.nodo-version" 2>/dev/null)" != "$MEMPOOL_VERSION" || ! -f "$d/backend/dist/index.js" || ! -d "$d/frontend/dist/mempool/browser" ]]; then
+    clonar https://github.com/mempool/mempool.git "$d" "$MEMPOOL_VERSION"
     info "compilando el backend (incluye la parte en Rust)…"
     # La parte en Rust (rust/gbt) se compila y se copia a backend/rust-gbt antes de instalar el
     # backend: con el npm de Debian (< 9.4.2) "npm ci" busca esa carpeta antes de crearla.

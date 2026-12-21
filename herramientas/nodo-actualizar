@@ -16,13 +16,90 @@ PASOS=(ssl tor i2p bitcoin knots electrs mempool monero rpcproxy explorador pane
 # Último commit aplicado entero y bien (lo escriben esta herramienta e install.sh sin pasos)
 APLICADO="$CACHE/aplicado"
 
-# Qué pasos hacen falta según los archivos que cambian entre dos commits. Si cambia algo que afecta a todo
-# (install.sh, lib/, nodo.conf.example…) o algo desconocido, todos. Imprime los pasos, en orden, o «todos».
+# Pasos que tocan los cambios de install.sh, según la función donde cae cada trozo cambiado (la cabecera
+# «@@ … @@ función() {» de git diff). Fuera de una función conocida (cargar_config, utilidades que usan
+# varios pasos, código suelto) o si el trozo crea o borra una función: «todos».
+pasos_install() { # desde hasta
+  local cab fn cuerpo vars v
+  while IFS=$'\t' read -r cab cuerpo vars; do
+    if [[ "$cuerpo" == 1 ]]; then echo todos; return; fi
+    fn="${cab%%(*}"; fn="${fn##* }"
+    case "$fn" in
+      # Lectura de nodo.conf: según las variables que usan las líneas cambiadas; una línea de código sin
+      # ninguna variable reconocible (o ninguna en todo el trozo): «todos»
+      cargar_config)
+        [[ -n "$vars" && "$vars" != *'?'* ]] || { echo todos; return; }
+        for v in $vars; do pasos_var "$v"; done ;;
+      paso_ssl|paso_tor|paso_i2p|paso_bitcoin|paso_knots|paso_electrs|paso_mempool|paso_monero|paso_rpcproxy|paso_explorador|paso_panel|paso_avisos|paso_backups)
+        echo "${fn#paso_}" ;;
+      instalar_bitcoin_core) echo bitcoin ;;
+      instalar_knots|carpeta_knots) echo knots ;;
+      instalar_monerod) echo monero ;;
+      db_ok|necesita_sudo) echo mempool ;;
+      clonar) echo electrs; echo mempool; echo explorador ;;
+      # No los ejecuta el actualizador: «sistema» y «admin» se lanzan a mano, «resumen» solo informa
+      paso_sistema|ayudante_root|paso_admin|paso_resumen) ;;
+      *) echo todos; return ;;
+    esac
+  done < <(g diff -U0 "$1" "$2" -- install.sh | awk '
+    function fin() { if (h != "") print h "\t" n "\t" v }
+    /^@@/ { fin(); h = $0; sub(/^@@[^@]*@@ ?/, "", h); if (h == "") h = "?"; n = 0; v = ""; next }
+    /^(\+\+\+|---) / { next }
+    /^[+-][A-Za-z_][A-Za-z0-9_]*\(\)/ { n = 1 }
+    /^[+-]/ {
+      l = substr($0, 2); if (l ~ /^[ \t]*(#|$)/) next
+      # Variables de la línea: ${VAR…}, $VAR, VAR= y export VAR
+      t = l; k = 0
+      while (match(t, /\$\{?[A-Z_][A-Z0-9_]*|(^|[ \t;])[A-Z_][A-Z0-9_]*=|export[ \t]+[A-Z_][A-Z0-9_ \t]*/)) {
+        w = substr(t, RSTART, RLENGTH); t = substr(t, RSTART + RLENGTH)
+        sub(/^export[ \t]+/, "", w); gsub(/[${=; \t]+/, " ", w)
+        nw = split(w, ws, " "); for (i = 1; i <= nw; i++) if (ws[i] ~ /^[A-Z_][A-Z0-9_]*$/) { v = v " " ws[i]; k++ }
+      }
+      # Línea de código sin ninguna variable (salvo un fallo/aviso de validación): no se sabe a qué afecta
+      if (k == 0 && l !~ /^[ \t]*\|\|[ \t]*(fallo|aviso)[ \t]/) v = v " ?"
+    }
+    END { fin() }')
+}
+
+# Pasos a los que afecta una variable de configuración (nodo.conf / cargar_config). Desconocida o de varios
+# pasos a la vez: «todos».
+pasos_var() { # VARIABLE
+  case "$1" in
+    BITCOIN_DBCACHE|BITCOIN_TXINDEX|BITCOIN_TOR_ONLY|BITCOIN_PRIVATEBROADCAST|BITCOIN_VERSION|BITCOIN_MIN_SIGS|BITCOIN_LISTEN|BITCOIN_MAXCONN|BITCOIN_MAXUPLOAD) echo bitcoin ;;
+    KNOTS_VERSION|KNOTS_MIN_SIGS|KNOTS_DBCACHE|KNOTS_SYNC) echo knots ;;
+    ELECTRS_VERSION) echo electrs ;;
+    MEMPOOL_VERSION) echo mempool ;;
+    MONERO_VERSION|MONERO_PRUNE|XMR_SYNC|XMR_TX|XMR_OUT_PEERS|XMR_IN_PEERS|XMR_LIMIT_UP|XMR_LIMIT_DOWN) echo monero ;;
+    XMR_EXPLORER_PORT|XMR_EXPLORER_COMMIT|XMR_EXPLORER_MONERO_SRC) echo explorador ;;
+    I2PD_VERSION|I2PD_DEB_SHA256|I2P_ACTIVO) echo i2p ;;
+    ALLOW_IPS) echo rpcproxy; echo panel ;;
+    EXTRA_SANS) echo ssl ;;
+    PANEL_PORT|CARTERA_IPS|HORARIO|HORARIO_*) echo panel ;;
+    BACKUP_*) echo backups ;;
+    SIMPLEX_*|INSTALL_AVISOS) echo avisos ;;
+    JOBS) ;;
+    *) echo todos ;;
+  esac
+}
+
+# Pasos que tocan los cambios de nodo.conf.example, por el nombre de cada variable cambiada (los comentarios
+# no cuentan).
+pasos_conf() { # desde hasta
+  local v
+  while IFS= read -r v; do pasos_var "$v"; done \
+    < <(g diff -U0 "$1" "$2" -- nodo.conf.example | sed -nE 's/^[+-]([A-Z_][A-Z0-9_]*)=.*/\1/p' | sort -u)
+}
+
+# Qué pasos hacen falta según los archivos que cambian entre dos commits. install.sh y nodo.conf.example se
+# miran por dentro (pasos_install, pasos_conf); si cambia algo que afecta a todo (lib/…) o algo desconocido,
+# todos. Imprime los pasos, en orden, o «todos».
 pasos_para() { # desde hasta
-  local f todo=0; declare -A p=()
+  local f x todo=0; declare -A p=()
   if [[ -z "$1" ]] || ! g cat-file -e "$1^{commit}" 2>/dev/null; then echo todos; return; fi
   while IFS= read -r f; do
     case "$f" in
+      install.sh) while IFS= read -r x; do [[ "$x" == todos ]] && todo=1 || p[$x]=1; done < <(pasos_install "$1" "$2") ;;
+      nodo.conf.example) while IFS= read -r x; do [[ "$x" == todos ]] && todo=1 || p[$x]=1; done < <(pasos_conf "$1" "$2") ;;
       apps/panel/*) p[panel]=1 ;;
       apps/mempool/*) p[mempool]=1 ;;
       apps/monero-rpc-auth/*) p[rpcproxy]=1 ;;
