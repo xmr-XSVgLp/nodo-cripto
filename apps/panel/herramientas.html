@@ -56,6 +56,11 @@
   /* Vigilar direcciones */
   .addform { display: grid; grid-template-columns: 130px 1fr 200px auto; gap: 8px; }
   .addform input.dir { font-family: var(--mono); font-size: 12.5px; }
+  .xmrform { display: grid; grid-template-columns: 130px 1fr 200px; gap: 8px; margin-top: 8px; align-items: center; }
+  .xmrform[hidden] { display: none; }
+  .xmrform input.vk { font-family: var(--mono); font-size: 12.5px; }
+  .xmrform .help { grid-column: 2 / 4; color: var(--dim); font-size: 12px; margin-top: -2px; }
+  .xmrform .lbl { color: var(--muted); font-size: 12.5px; }
   table { width: 100%; border-collapse: collapse; margin-top: 6px; }
   td, th { padding: 9px 6px; border-top: 1px solid var(--line); vertical-align: middle; text-align: left; }
   th { color: var(--muted); font-weight: 500; font-size: 12.5px; border-top: 0; }
@@ -119,13 +124,24 @@
 
     <section id="vigilar">
       <h2 data-i18n>Vigilar direcciones</h2>
-      <p class="note" data-i18n>Cada minuto se miran en tus propios nodos (nada sale a servicios de fuera): Bitcoin en su explorador (mempool), también lo que aún está sin confirmar; Ethereum en Reth (solo ETH, no tokens). Si entra o sale algo, lo apunta abajo y te avisa por SimpleX.</p>
+      <p class="note" data-i18n>Cada minuto se miran en tus propios nodos (nada sale a servicios de fuera): Bitcoin en su explorador (mempool), también lo que aún está sin confirmar; Ethereum en Reth (solo ETH, no tokens); Monero con la clave de visualización, en una cartera de solo lectura (solo las entradas). Si entra o sale algo, lo apunta abajo y te avisa por SimpleX.</p>
       <form id="addForm" class="addform">
-        <select id="red" aria-label="Red" data-i18n-attr="aria-label"><option value="btc">Bitcoin</option><option value="eth">Ethereum</option></select>
-        <input class="dir" id="dir" placeholder="Dirección (bc1…, 1…, 3… o 0x…)" data-i18n-attr="placeholder" spellcheck="false" autocomplete="off" required>
+        <select id="red" aria-label="Red" data-i18n-attr="aria-label"><option value="btc">Bitcoin</option><option value="eth">Ethereum</option><option value="xmr">Monero</option></select>
+        <input class="dir" id="dir" placeholder="Dirección (bc1…, 1…, 3…, 0x… o 4…)" data-i18n-attr="placeholder" spellcheck="false" autocomplete="off" required>
         <input id="nombre" placeholder="Nombre (opcional)" data-i18n-attr="placeholder" maxlength="40" autocomplete="off">
         <button class="primary" id="addBtn" data-i18n>Vigilar</button>
       </form>
+      <div class="xmrform" id="xmrForm" hidden>
+        <label class="lbl" for="vk" data-i18n>Clave de visualización</label>
+        <input class="vk" id="vk" type="password" placeholder="Clave privada de visualización (64 caracteres)" data-i18n-attr="placeholder" spellcheck="false" autocomplete="off" form="addForm">
+        <span></span>
+        <div class="help" data-i18n>La clave privada de visualización (view key), nunca la de gasto. En la cartera: Ajustes → Claves (en Feather: Cartera → Claves). Solo sirve para ver lo que entra; no puede mover fondos. Se usa para crear una cartera de solo lectura en el nodo y no se guarda aparte.</div>
+        <label class="lbl" for="desde" data-i18n>Mirar desde</label>
+        <input id="desde" type="date" form="addForm">
+        <span></span>
+        <div class="help" data-i18n>Vacío: desde hoy (rápido). Con la fecha en que creaste la cartera, el saldo sale completo, pero la primera vez tarda más (minutos u horas si es muy antigua). Monero tiene que estar sincronizado.</div>
+        <div class="help" id="xmrWarn" style="color:var(--warn)" hidden></div>
+      </div>
       <div class="msg" id="addMsg" style="margin-top:8px"></div>
       <div id="avisosWarn"></div>
       <table>
@@ -133,7 +149,7 @@
         <tbody id="lista"></tbody>
       </table>
       <div class="row">
-        <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="optConf"> <span data-i18n>Avisar también cuando se confirma una transacción de Bitcoin</span></label>
+        <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="optConf"> <span data-i18n>Avisar también cuando se confirma una transacción (Bitcoin y Monero)</span></label>
         <span style="flex:1"></span>
         <button id="revisar" data-i18n>Revisar ahora</button>
         <span class="msg" id="optMsg"></span>
@@ -163,6 +179,14 @@ I18N.add({
   '¿Dejar de vigilar {n}?': 'Stop watching {n}?', 'Nombre para {d}:': 'Name for {d}:', 'Añadida. Lo que ya tenía no se avisa: solo lo nuevo.': 'Added. Existing activity is not alerted: only new movements.',
   '¿Borrar la lista de movimientos? (Solo la de esta página; los avisos ya enviados se quedan en SimpleX.)': 'Clear the activity list? (Only on this page; alerts already sent stay in SimpleX.)',
   'Guardado.': 'Saved.', 'Revisado.': 'Checked.',
+  'Cada minuto se miran en tus propios nodos (nada sale a servicios de fuera): Bitcoin en su explorador (mempool), también lo que aún está sin confirmar; Ethereum en Reth (solo ETH, no tokens); Monero con la clave de visualización, en una cartera de solo lectura (solo las entradas). Si entra o sale algo, lo apunta abajo y te avisa por SimpleX.': 'Checked every minute on your own nodes (nothing goes to outside services): Bitcoin in its explorer (mempool), including unconfirmed transactions; Ethereum in Reth (ETH only, no tokens); Monero with the view key, in a view-only wallet (incoming only). If anything comes in or goes out, it is logged below and you get a SimpleX alert.',
+  'Dirección (bc1…, 1…, 3…, 0x… o 4…)': 'Address (bc1…, 1…, 3…, 0x… or 4…)', 'Clave de visualización': 'View key', 'Mirar desde': 'Look from',
+  'Clave privada de visualización (64 caracteres)': 'Private view key (64 characters)',
+  'La clave privada de visualización (view key), nunca la de gasto. En la cartera: Ajustes → Claves (en Feather: Cartera → Claves). Solo sirve para ver lo que entra; no puede mover fondos. Se usa para crear una cartera de solo lectura en el nodo y no se guarda aparte.': 'The private view key, never the spend key. In your wallet: Settings → Keys (in Feather: Wallet → Keys). It can only see incoming funds; it cannot move them. It is used to create a view-only wallet on the node and is not stored anywhere else.',
+  'Vacío: desde hoy (rápido). Con la fecha en que creaste la cartera, el saldo sale completo, pero la primera vez tarda más (minutos u horas si es muy antigua). Monero tiene que estar sincronizado.': 'Empty: from today (fast). With the date you created the wallet, the balance is complete, but the first scan takes longer (minutes, or hours if it is very old). Monero must be synced.',
+  'Avisar también cuando se confirma una transacción (Bitcoin y Monero)': 'Also alert when a transaction confirms (Bitcoin and Monero)',
+  'recibido (solo ve entradas)': 'received (incoming only)', '{n} entradas': '{n} incoming',
+  'Falta monero-wallet-rpc en el nodo: actualiza (Admin → Actualizaciones) y vuelve aquí.': 'monero-wallet-rpc is missing on the node: update (Admin → Updates) and come back.',
 });
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -202,9 +226,9 @@ function pintar() {
       : `<span class="sub">${esc(a.revisada ? t('revisada {t}', { t: hace(a.revisada) }) : t('aún sin revisar'))}</span>`;
     const s = a.saldo;
     return `<tr>
-      <td><div class="nm"><span class="chain"><img src="${a.red}.svg" alt="">${a.red === 'btc' ? 'Bitcoin' : 'Ethereum'}</span> ${esc(a.nombre || '')}<button data-nom="${esc(a.id)}" title="${esc(t('Cambiar el nombre'))}">✎</button></div>
+      <td><div class="nm"><span class="chain"><img src="${a.red}.svg" alt="">${{ btc: 'Bitcoin', eth: 'Ethereum', xmr: 'Monero' }[a.red]}</span> ${esc(a.nombre || '')}<button data-nom="${esc(a.id)}" title="${esc(t('Cambiar el nombre'))}">✎</button></div>
         <div class="addr">${enlace ? `<a href="${esc(enlace)}" target="_blank" rel="noopener noreferrer">${esc(a.dir)}</a>` : esc(a.dir)}</div></td>
-      <td class="num">${s ? `<b>${esc(s.texto)}</b>${s.pend ? `<span class="pend">${esc(t('sin confirmar: {v}', { v: s.pend }))}</span>` : ''}${s.txs != null ? `<span class="sub" style="display:block">${esc(t(a.red === 'btc' ? '{n} transacciones' : '{n} envíos', { n: s.txs }))}</span>` : ''}` : '—'}</td>
+      <td class="num">${s ? `<b>${esc(s.texto)}</b>${s.pend ? `<span class="pend">${esc(t('sin confirmar: {v}', { v: s.pend }))}</span>` : ''}${s.soloEntradas ? `<span class="sub" style="display:block">${esc(t('recibido (solo ve entradas)'))}</span>` : ''}${s.txs != null ? `<span class="sub" style="display:block">${esc(t(a.red === 'btc' ? '{n} transacciones' : a.red === 'xmr' ? '{n} entradas' : '{n} envíos', { n: s.txs }))}</span>` : ''}` : '—'}</td>
       <td>${estado}</td>
       <td class="acts"><button data-quitar="${esc(a.id)}">${esc(t('Quitar'))}</button></td></tr>`;
   }).join('') : `<tr><td colspan="4" class="empty">${esc(t('Aún no vigilas ninguna dirección.'))}</td></tr>`;
@@ -212,15 +236,33 @@ function pintar() {
   $('actividad').innerHTML = D.actividad.length ? D.actividad.map((x) => `<li class="${esc(x.tipo)}"><time>${esc(fecha(x.ts))}</time><div>${simplexHtml(x.texto)}</div></li>`).join('')
     : `<li><time></time><div style="color:var(--muted)">${esc(t('Sin movimientos desde que se vigilan.'))}</div></li>`;
   $('borrar').hidden = !D.actividad.length;
+  redForm();
 }
 $('addForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const b = $('addBtn'); b.disabled = true; $('addMsg').textContent = '…'; $('addMsg').className = 'msg';
-  try { D = await api('vigilancia/nueva', { red: $('red').value, dir: $('dir').value.trim(), nombre: $('nombre').value.trim() }); pintar(); $('dir').value = ''; $('nombre').value = ''; msg($('addMsg'), t('Añadida. Lo que ya tenía no se avisa: solo lo nuevo.'), true); }
+  try {
+    const body = { red: $('red').value, dir: $('dir').value.trim(), nombre: $('nombre').value.trim() };
+    if (body.red === 'xmr') { body.viewkey = $('vk').value.trim(); body.desde = $('desde').value; }
+    D = await api('vigilancia/nueva', body); pintar();
+    $('dir').value = ''; $('nombre').value = ''; $('vk').value = ''; $('desde').value = '';
+    msg($('addMsg'), t('Añadida. Lo que ya tenía no se avisa: solo lo nuevo.'), true);
+  }
   catch (err) { msg($('addMsg'), err.message, false); }
   finally { b.disabled = false; }
 });
-$('dir').addEventListener('input', () => { const v = $('dir').value.trim(); if (/^0x/i.test(v)) $('red').value = 'eth'; else if (/^(bc1|[13])/i.test(v)) $('red').value = 'btc'; });
+function redForm() {
+  const x = $('red').value === 'xmr';
+  $('xmrForm').hidden = !x; $('vk').required = x;
+  $('xmrWarn').hidden = !(x && D && !D.xmr); $('xmrWarn').textContent = t('Falta monero-wallet-rpc en el nodo: actualiza (Admin → Actualizaciones) y vuelve aquí.');
+}
+$('red').addEventListener('change', redForm);
+$('dir').addEventListener('input', () => {
+  const v = $('dir').value.trim();
+  if (/^0x/i.test(v)) $('red').value = 'eth'; else if (/^[48]/.test(v) && v.length > 60) $('red').value = 'xmr'; else if (/^(bc1|[13])/i.test(v)) $('red').value = 'btc';
+  redForm();
+});
+$('desde').max = new Date().toISOString().slice(0, 10);
 $('lista').addEventListener('click', async (e) => {
   const q = e.target.closest('[data-quitar]'), n = e.target.closest('[data-nom]');
   const a = D && D.direcciones.find((x) => x.id === (q || n || {}).dataset?.[q ? 'quitar' : 'nom']);

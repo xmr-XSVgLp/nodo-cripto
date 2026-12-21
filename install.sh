@@ -777,7 +777,9 @@ SQL
 # ---------------------------------------------------------------------------------------------
 instalar_monerod() {
   local v="$MONERO_VERSION" t f h
-  if "$HOME/.local/bin/monerod" --version 2>/dev/null | grep -q "v${v}[^0-9]"; then ok "monerod $v ya instalado"; return 0; fi
+  # monero-wallet-rpc (del mismo paquete) es para vigilar direcciones con su clave de visualización (Herramientas)
+  if "$HOME/.local/bin/monerod" --version 2>/dev/null | grep -q "v${v}[^0-9]" \
+     && "$HOME/.local/bin/monero-wallet-rpc" --version 2>/dev/null | grep -q "v${v}[^0-9]"; then ok "monerod $v ya instalado"; return 0; fi
   t="$(tmpdir)"; f="monero-linux-x64-v${v}.tar.bz2"
   export GNUPGHOME="$t/gnupg"; mkdir -m 700 "$GNUPGHOME"
   # Clave de binaryFate (firma los hashes oficiales); huella publicada en getmonero.org
@@ -798,11 +800,12 @@ instalar_monerod() {
   ok "SHA-256 correcto"
   tar -xjf "$t/$f" -C "$t"
   install -m 755 "$t"/monero-x86_64-linux-gnu-v"${v}"/monerod "$HOME/.local/bin/monerod"
-  ok "monerod $v instalado en ~/.local/bin"
+  install -m 755 "$t"/monero-x86_64-linux-gnu-v"${v}"/monero-wallet-rpc "$HOME/.local/bin/monero-wallet-rpc"
+  ok "monerod y monero-wallet-rpc $v instalados en ~/.local/bin"
 }
 
 paso_monero() {
-  si "$INSTALL_MONERO" || { info "Monero desactivado en nodo.conf"; quitar monerod.service; return 0; }
+  si "$INSTALL_MONERO" || { info "Monero desactivado en nodo.conf"; quitar monero-vigilancia.service monerod.service; return 0; }
   titulo "Monero $MONERO_VERSION (sincroniza por $XMR_SYNC, transacciones por $XMR_TX)"
   if si "$TOR_ON" && [[ ! -s "$HOME/.tor-nodo/hs-monero/hostname" ]]; then fallo "Falta la dirección onion de Monero: ejecuta antes el paso tor"; fi
   if si "$I2P_ON" && [[ ! -s "$HOME/.i2pd/monero-p2p.dat" ]]; then fallo "Faltan las claves I2P de Monero: ejecuta antes el paso i2p"; fi
@@ -853,6 +856,18 @@ paso_monero() {
   arrancar monerod "$c"
   if [[ -s "$MONERO_DIR/lmdb/data.mdb" ]]; then info "Monero sigue desde la cadena que ya hay en $MONERO_DIR."
   else info "Monero empieza a sincronizar desde cero (1–3 días)."; fi
+
+  # Vigilar direcciones de Monero (panel → Herramientas): monero-wallet-rpc con carteras de solo lectura (dirección +
+  # clave de visualización), contra este monerod. Solo en 127.0.0.1:18086 y con contraseña (en ~/.nodo-secretos).
+  local vc="$HOME/.config/nodo-cripto/xmr-vigilancia.conf" vd="$HOME/.local/share/nodo-xmr-vigilancia" vt cv=0
+  mkdir -p "$HOME/.config/nodo-cripto" "$vd"; chmod 700 "$HOME/.config/nodo-cripto" "$vd"
+  vt="$(mktemp "$vc.XXXXXX")"; chmod 600 "$vt"
+  printf '%s\n' "daemon-address=127.0.0.1:18081" "trusted-daemon=1" "rpc-bind-ip=127.0.0.1" "rpc-bind-port=18086" \
+    "rpc-login=vigilancia:$(secreto XMR_VIGILANCIA_PASS)" "wallet-dir=$vd" "non-interactive=1" \
+    "log-file=$vd/monero-wallet-rpc.log" "max-log-files=2" > "$vt"
+  if cmp -s "$vt" "$vc"; then rm -f "$vt"; else mv "$vt" "$vc"; cv=1; fi
+  servicio monero-vigilancia && cv=1 || true
+  arrancar monero-vigilancia "$cv"
 }
 
 # ---------------------------------------------------------------------------------------------

@@ -36,7 +36,7 @@ const KNOTS_WEB = process.env.KNOTS_WEB === '1';
 const SERVICES = [
   ['bitcoind', 'Bitcoin Core'], ['electrs', 'electrs'], ['electrs-ssl', 'electrs SSL'],
   ['mempool-backend', 'mempool backend'], ['mempool-frontend', 'mempool web'],
-  ['monerod', 'Monero'], ['monero-rpc-auth', 'Monero RPC (contraseña)'], ['xmr-explorer', 'Explorador Monero'], ['xmr-explorer-ssl', 'Explorador Monero SSL'],
+  ['monerod', 'Monero'], ['monero-vigilancia', 'Monero (vigilar direcciones)'], ['monero-rpc-auth', 'Monero RPC (contraseña)'], ['xmr-explorer', 'Explorador Monero'], ['xmr-explorer-ssl', 'Explorador Monero SSL'],
   ['bitcoind-knots', 'Bitcoin Knots'], ['electrs-knots', 'electrs (Knots)'], ['electrs-knots-ssl', 'electrs SSL (Knots)'], ['mempool-knots-backend', 'mempool backend (Knots)'],
   ['tor-nodo', 'Tor'], ['i2pd-nodo', 'I2P'], ['simplex-nodo', 'SimpleX (avisos)'], ['panel', 'Panel'],
 ].filter(([u]) => u === 'panel' || fs.existsSync(path.join(HOME, '.config/systemd/user', `${u}.service`)));

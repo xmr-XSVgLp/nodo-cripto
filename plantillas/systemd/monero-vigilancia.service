@@ -1,0 +1,13 @@
+[Unit]
+Description=Carteras de solo lectura de Monero para vigilar direcciones (panel → Herramientas; solo en 127.0.0.1:18086)
+After=monerod.service
+
+[Service]
+Type=simple
+ExecStart=${HOME_DIR}/.local/bin/monero-wallet-rpc --config-file ${HOME_DIR}/.config/nodo-cripto/xmr-vigilancia.conf
+Restart=on-failure
+RestartSec=30
+UMask=0077
+
+[Install]
+WantedBy=default.target

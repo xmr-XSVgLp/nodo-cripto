@@ -35,7 +35,7 @@ pasos_para() { # desde hasta
       plantillas/bitcoin-knots.conf|plantillas/systemd/bitcoind-knots.service|plantillas/systemd/nodo-knots.*) p[knots]=1 ;;
       plantillas/electrs*|plantillas/systemd/electrs*) p[electrs]=1 ;;
       plantillas/mempool*|plantillas/systemd/mempool*) p[mempool]=1 ;;
-      plantillas/bitmonero.conf|plantillas/systemd/monerod.service) p[monero]=1 ;;
+      plantillas/bitmonero.conf|plantillas/systemd/monerod.service|plantillas/systemd/monero-vigilancia.service) p[monero]=1 ;;
       plantillas/systemd/monero-rpc-auth.service) p[rpcproxy]=1 ;;
       plantillas/systemd/xmr-explorer*) p[explorador]=1 ;;
       plantillas/torrc|plantillas/systemd/tor-nodo.service) p[tor]=1 ;;
