@@ -597,6 +597,8 @@ setInterval(refresh, INTERVAL_MS);
 
 // Avisos por SimpleX (informes y alertas): leen el mismo estado que la página
 require('./avisos').iniciar(() => ({ ...snapshot, ethereum: eth.snapshot(), nym: nymInfo }));
+// Herramientas → Vigilar direcciones (avisa por SimpleX)
+require('./vigilancia').iniciar({ aviso: require('./avisos').avisar, ipEth: () => { const s = eth.snapshot(); return s && s.fase === 'instalado' ? s.ip : null; } });
 
 // ---------- servidor web ----------
 const INDEX = path.join(__dirname, 'index.html');
@@ -635,6 +637,10 @@ http.createServer((req, res) => {
   if (url.startsWith('/api/admin/')) return admin.handle(req, res, url, SERVICES);
   // El script de Proxmox que crea el LXC de Ethereum (con su contraseña de un solo uso)
   if (url.startsWith('/eth/')) return eth.publico(req, res, url);
+  if (url === '/herramientas' || url === '/herramientas.html') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Frame-Options': 'DENY' });
+    return fs.createReadStream(path.join(__dirname, 'herramientas.html')).pipe(res);
+  }
   if (url === '/admin' || url === '/admin.html') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Frame-Options': 'DENY' });
     return fs.createReadStream(path.join(__dirname, 'admin.html')).pipe(res);

@@ -57,7 +57,7 @@
   // Textos comunes (cabecera y navegación)
   Object.assign(EN, {
     'Panel de nodos': 'Node panel',
-    'Estado': 'Status', 'Precios': 'Prices', 'Logs': 'Logs', 'Admin': 'Admin',
+    'Estado': 'Status', 'Precios': 'Prices', 'Logs': 'Logs', 'Herramientas': 'Tools', 'Admin': 'Admin',
     'Explorador XMR ↗': 'XMR explorer ↗',
     'Explorador de Bitcoin (mempool)': 'Bitcoin explorer (mempool)',
     'Explorador de bloques de Monero': 'Monero block explorer',

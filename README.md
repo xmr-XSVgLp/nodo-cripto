@@ -286,6 +286,10 @@ En Admin → Avisos, «Activar los avisos» instala [simplex-chat](https://githu
 
 Si se apaga el nodo entero no puede avisar: lo notarás porque no llega el informe. La base de datos del bot (sus claves y contactos) está en `~/.local/share/nodo-simplex/` y no va en las copias de seguridad: si se pierde, se vuelve a invitar.
 
+### Herramientas: vigilar direcciones
+
+En la página **Herramientas** del panel (con la contraseña de admin) puedes vigilar direcciones de Bitcoin y de Ethereum. Cada minuto se consultan en tus propios nodos, sin servicios de fuera: Bitcoin en el backend de mempool del nodo (también lo que está sin confirmar) y Ethereum en Reth (solo ETH, no tokens, y cuando ya está sincronizado). Cuando entra o sale algo, se apunta en «Movimientos» y llega un aviso por SimpleX (si los avisos están activados), y otro cuando la transacción de Bitcoin se confirma. Al añadir una dirección no se avisa de lo que ya tenía. Las direcciones se guardan solo en el nodo (`~/.config/nodo-cripto/vigilancia.json`).
+
 ## Dónde está cada cosa
 
 | Qué | Ruta |

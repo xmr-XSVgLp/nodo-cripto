@@ -528,4 +528,4 @@ function iniciar(f) {
   setInterval(() => { if (conectado) contactos().catch(() => {}); }, 10 * MIN);
 }
 
-module.exports = { iniciar, admin, informe, _vigilar: () => vigilar() };
+module.exports = { iniciar, admin, informe, avisar, _vigilar: () => vigilar() };

@@ -924,7 +924,7 @@ paso_panel() {
   titulo "Panel de estado"
   mkdir -p "$HOME/panel"
   local c=0 f
-  for f in server.js admin.js eth.js avisos.js qr.js i18n.js sincro.js index.html logs.html precios.html admin.html btc.svg knots.svg xmr.svg eth.svg favicon.svg; do
+  for f in server.js admin.js eth.js avisos.js qr.js vigilancia.js i18n.js sincro.js index.html logs.html precios.html admin.html herramientas.html btc.svg knots.svg xmr.svg eth.svg favicon.svg; do
     if ! cmp -s "$REPO/apps/panel/$f" "$HOME/panel/$f"; then install -m 644 "$REPO/apps/panel/$f" "$HOME/panel/$f"; c=1; fi
   done
   servicio panel && c=1 || true
