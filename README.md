@@ -223,7 +223,7 @@ Al terminar, `./install.sh` muestra un resumen con todas las direcciones. Siempr
 
 ### nodos.json (para la multicartera)
 
-El panel publica en `http://<IP>:8090/api/nodos.json` dónde está cada nodo, para que una app aparte (la multicartera, en su propio LXC) se configure sola: IP y puertos de electrs (Core y Knots), la API de mempool, el RPC de Monero (18089/18081) y el de Ethereum (`<IP del LXC>:8545`), si cada nodo está activo y sincronizado, y la huella SHA-256 del certificado autofirmado para fijarla. **No lleva contraseñas**: para Monero dice si a esa IP le pedirá contraseña (`requiere_password`, según `ALLOW_IPS`).
+El panel publica en `http://<IP>:8090/api/nodos.json` dónde está cada nodo, para que una app aparte (la multicartera, en su propio LXC) se configure sola: IP y puertos de electrs (Core y Knots), la API de mempool, el RPC de Monero (18089/18081) y el de Ethereum (`<IP del LXC>:8545`), si cada nodo está activo y sincronizado, y la huella SHA-256 del certificado autofirmado para fijarla. También lleva, en `explorador` de cada moneda, las plantillas de enlace a los exploradores del nodo (`tx`, `direccion` y `bloque`, con `{txid}`, `{direccion}` y `{bloque}`; por `https` y por `http`), para abrir una transacción desde la cartera; Monero no tiene página de direcciones. **No lleva contraseñas**: para Monero dice si a esa IP le pedirá contraseña (`requiere_password`, según `ALLOW_IPS`).
 
 Solo lo sirve a las IPs o redes de `CARTERA_IPS` en `nodo.conf` (por defecto, toda la red `192.168.0.0/16`; se puede limitar a la IP del LXC de la cartera) y a 127.0.0.1; al resto le contesta 403. Tras cambiarlo, `./install.sh panel`. El panel deja además una copia en `~/.config/nodo-cripto/nodos.json`, que se reescribe cuando algo cambia.
 
