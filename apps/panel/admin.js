@@ -375,7 +375,26 @@ async function chainsState() {
     chains.push({ id: c, dir, exists, has: exists && hasChain(c, dir), bytes: exists ? await dirSize(dir) : null, fs: await dfInfo(dir) });
   }
   const blocks = readConf(['BITCOIN_BLOCKSDIR']).BITCOIN_BLOCKSDIR || '';
-  return { chains, mounts: await mountList(), blocksDir: blocks };
+  // Solo para ver tamaño y espacio libre: Bitcoin Knots (su carpeta se elige en Cadenas → Nodos) y Ethereum (en su LXC)
+  const extra = [];
+  const k = readConf(['INSTALL_KNOTS', 'KNOTS_DIR', 'KNOTS_ELECTRS_DIR', 'KNOTS_EXPLORADOR']);
+  if (k.INSTALL_KNOTS === '1') {
+    const dirs = [['knots', noSlash(k.KNOTS_DIR) || '/mnt/knots/Bitcoin', 'bitcoin'], ['knots-electrs', noSlash(k.KNOTS_ELECTRS_DIR) || '/mnt/knots/electrs-db', 'electrs']];
+    for (const [id, dir, tipo] of dirs) {
+      const exists = fs.existsSync(dir);
+      if (id === 'knots-electrs' && k.KNOTS_EXPLORADOR !== '1' && !exists) continue;
+      extra.push({ id, dir, exists, has: exists && hasChain(tipo, dir), bytes: exists ? await dirSize(dir) : null, fs: await dfInfo(dir) });
+    }
+  }
+  if (eth.instalado()) {
+    try {
+      for (const c of await eth.carpetas()) {
+        extra.push({ id: `eth-${c.id}`, dir: c.path, exists: true, has: c.bytes > 0, bytes: c.bytes, remoto: true,
+          fs: { mount: c.mount, total: c.total, free: c.free } });
+      }
+    } catch (e) { extra.push({ id: 'eth', error: e.message, remoto: true }); }
+  }
+  return { chains, extra, mounts: await mountList(), blocksDir: blocks };
 }
 
 // Discos montados donde podría ir una cadena (para sugerir destinos)
@@ -678,7 +697,7 @@ async function handle(req, res, url, services) {
       return send(res, 200, { ok: true });
     }
 
-    if (route === 'eth' || route.startsWith('eth/')) return eth.admin(req, res, route, send, readBody);
+    if (route === 'eth' || route.startsWith('eth/')) return await eth.admin(req, res, route, send, readBody);
 
     // Avisos por SimpleX: activar o desactivar (nodo.conf + ./install.sh avisos); lo demás, en avisos.js
     if (req.method === 'POST' && route === 'avisos/activar') {
@@ -690,9 +709,9 @@ async function handle(req, res, url, services) {
       const j = await startJob(['avisos']);
       return send(res, 200, { ok: true, job: j.unit });
     }
-    if (route === 'avisos' || route.startsWith('avisos/')) return avisos.admin(req, res, route, send, readBody);
-    if (route === 'vigilancia' || route.startsWith('vigilancia/')) return vigilancia.admin(req, res, route, send, readBody);
-    if (route === 'analizar' || route.startsWith('analizar/')) return analizador.admin(req, res, route, send, readBody);
+    if (route === 'avisos' || route.startsWith('avisos/')) return await avisos.admin(req, res, route, send, readBody);
+    if (route === 'vigilancia' || route.startsWith('vigilancia/')) return await vigilancia.admin(req, res, route, send, readBody);
+    if (route === 'analizar' || route.startsWith('analizar/')) return await analizador.admin(req, res, route, send, readBody);
 
     if (req.method === 'GET' && route === 'job') return send(res, 200, { job: await jobState() });
 

@@ -11,6 +11,8 @@
 #   ip                                       IP pública con la que sale este LXC a internet (según ipleak.net)
 #   actualizar-agente COMMIT SHA SHA         este agente y nodo-eth-programas, del repositorio de /etc/ethereum/repo
 #   actualizar-reth-servicio COMMIT SHA      reth.service del mismo repositorio (p. ej. para activar la API ots)
+#   carpetas                                 tamaño de las carpetas de Reth y Nimbus y espacio libre de su disco
+#   reiniciar-lxc                            reinicio seguro: para Nimbus y Reth (guardan lo que tienen) y reinicia el LXC
 #   test                                     IP pública + test de fugas de DNS (bash.ws) + /etc/resolv.conf de este LXC
 # Nada de esto pasa por una shell: cada argumento se valida y se ejecuta un programa fijo.
 import json
@@ -152,6 +154,35 @@ def discos():
     return out
 
 
+CARPETAS = (('reth', '/mnt/eth/reth'), ('nimbus', '/mnt/eth/nimbus'), ('historial', '/mnt/eth-historial/static_files'))
+
+
+def montaje(ruta):
+    d = os.path.realpath(ruta)
+    while d != '/' and not os.path.ismount(d):
+        d = os.path.dirname(d)
+    return d
+
+
+def carpetas():
+    out = []
+    for nombre, ruta in CARPETAS:
+        if not os.path.isdir(ruta):
+            continue
+        tam = None
+        try:
+            # du puede salir con error por algún archivo sin permiso, pero el total de la última línea vale
+            r = ejecutar(['du', '-sb', ruta], timeout=240)
+            ult = (r.stdout.strip().splitlines() or [''])[-1].split('\t')[0]
+            tam = int(ult) if ult.isdigit() else None
+        except Exception:
+            pass
+        m = montaje(ruta)
+        s = os.statvfs(m)
+        out.append({'id': nombre, 'path': ruta, 'bytes': tam, 'mount': m, 'total': s.f_blocks * s.f_frsize, 'free': s.f_bavail * s.f_frsize})
+    salir({'carpetas': out})
+
+
 def versiones():
     v = {}
     try:
@@ -277,6 +308,14 @@ def main():
         salir({'ok': True, 'output': salida})
     if o == 'estado' and not a:
         estado()
+    if o == 'carpetas' and not a:
+        carpetas()
+    if o == 'reiniciar-lxc' and not a:
+        r = ejecutar(['sudo', '-n', '/usr/local/sbin/nodo-eth-programas', 'reiniciar-lxc'], timeout=30)
+        salida = (r.stdout + r.stderr).strip()[-1000:]
+        if r.returncode:
+            salir(error=salida or 'no se pudo pedir el reinicio')
+        salir({'ok': True, 'output': salida})
     if o == 'test' and not a:
         test_red()
     if o == 'ip' and not a:

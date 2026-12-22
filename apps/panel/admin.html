@@ -494,6 +494,7 @@
     <section>
       <h2 data-i18n>Dónde están las cadenas</h2>
       <p class="note" data-i18n>Tamaño de cada cadena y espacio libre en su disco. El tamaño se calcula al abrir esta pestaña (puede tardar un poco).</p>
+      <p class="note" data-i18n>Bitcoin Knots y Ethereum salen solo para ver su tamaño: la carpeta de Knots se elige en Cadenas → Nodos y Ethereum va en su propio LXC.</p>
       <div class="cards" id="chainCards"><p class="st" data-i18n>Cargando…</p></div>
       <div class="row"><button id="chainRefresh" data-i18n>Actualizar</button></div>
     </section>
@@ -614,6 +615,11 @@
       <h2 data-i18n>Logs de Ethereum</h2>
       <div class="row" style="margin-top:0"><select id="ethLogSrc"><option value="reth">Reth</option><option value="nimbus">Nimbus</option></select><button id="ethLogGo" data-i18n>Ver las últimas 200 líneas</button><a href="logs" class="st" data-i18n>Todos los logs</a></div>
       <pre id="ethLog" class="term-body" style="border-radius:10px;margin-top:10px" hidden></pre>
+    </section>
+    <section>
+      <h2 data-i18n>Reiniciar el LXC</h2>
+      <p class="note" data-i18n>Reinicia el contenedor de Ethereum sin perder la sincronización (p. ej. tras cambiar los DNS): primero para Nimbus y luego Reth, esperando a que cada uno guarde lo que tiene en memoria (Reth puede tardar varios minutos), y después reinicia el LXC. Los servicios vuelven a arrancar solos.</p>
+      <div class="row" style="margin-top:0"><button id="ethReboot" data-i18n>Reiniciar el LXC de forma segura</button><span class="msg" id="ethRebootMsg"></span></div>
     </section>
     <section>
       <h2 data-i18n>Quitar del panel</h2>
@@ -1245,6 +1251,18 @@ I18N.add({
 });
 
 I18N.add({
+  'Bitcoin Knots y Ethereum salen solo para ver su tamaño: la carpeta de Knots se elige en Cadenas → Nodos y Ethereum va en su propio LXC.': 'Bitcoin Knots and Ethereum are shown only to see their size: the Knots folder is chosen in Chains → Nodes and Ethereum runs in its own LXC.',
+  'En el LXC de Ethereum': 'In the Ethereum LXC',
+  'Se elige en Cadenas → Nodos': 'Chosen in Chains → Nodes',
+  'Reiniciar el LXC': 'Restart the LXC',
+  'Reinicia el contenedor de Ethereum sin perder la sincronización (p. ej. tras cambiar los DNS): primero para Nimbus y luego Reth, esperando a que cada uno guarde lo que tiene en memoria (Reth puede tardar varios minutos), y después reinicia el LXC. Los servicios vuelven a arrancar solos.': 'Restarts the Ethereum container without losing sync progress (e.g. after changing DNS): it first stops Nimbus and then Reth, waiting for each to save what it has in memory (Reth may take several minutes), and then restarts the LXC. The services start again on their own.',
+  'Reiniciar el LXC de forma segura': 'Safely restart the LXC',
+  'Reiniciado: pedido a las {a}, de vuelta a las {b}.': 'Restarted: requested at {a}, back at {b}.',
+  'Reiniciando (pedido a las {a}): parando Nimbus y Reth, puede tardar unos minutos…': 'Restarting (requested at {a}): stopping Nimbus and Reth, this may take a few minutes…',
+  'El LXC no ha vuelto a contestar desde las {a}: míralo en Proxmox.': 'The LXC has not answered again since {a}: check it in Proxmox.',
+  '¿Reiniciar el LXC de Ethereum? Se paran Nimbus y Reth (guardando lo que tienen), se reinicia el contenedor y vuelven a arrancar solos. Mientras tanto, el RPC de Ethereum y su explorador no responden.': 'Restart the Ethereum LXC? Nimbus and Reth are stopped (saving their data), the container restarts and they start again on their own. Meanwhile the Ethereum RPC and its explorer do not respond.',
+});
+I18N.add({
   'Avisos': 'Alerts', 'Avisos por SimpleX': 'Alerts via SimpleX',
   'El nodo te escribe por SimpleX Chat: un informe cada pocas horas (cómo va la sincronización de cada cadena, servicios, discos, red) y un aviso en cuanto algo se cae o deja de avanzar, y otro cuando se arregla. Usa el programa oficial de SimpleX (simplex-chat) como bot, solo dentro del nodo; el bot no tiene dirección pública: solo le pueden escribir los contactos que invites desde aquí.': 'The node messages you on SimpleX Chat: a report every few hours (sync progress of each chain, services, disks, network) and an alert as soon as something goes down or stops progressing, and another when it is fixed. It runs the official SimpleX program (simplex-chat) as a bot, only inside the node; the bot has no public address: only contacts you invite from here can message it.',
   'Activar los avisos': 'Turn alerts on', 'Desactivar': 'Turn off',
@@ -1284,7 +1302,8 @@ const ICON = {
   // Engranaje (Feather Icons «settings», MIT)
   config: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
 };
-const CHAIN_NAME = { bitcoin: 'Bitcoin Core', electrs: 'electrs', monero: 'Monero' };
+const CHAIN_NAME = { bitcoin: 'Bitcoin Core', electrs: 'electrs', monero: 'Monero', knots: 'Bitcoin Knots', 'knots-electrs': 'electrs (Knots)',
+  eth: 'Ethereum', 'eth-reth': 'Ethereum: Reth', 'eth-nimbus': 'Ethereum: Nimbus', 'eth-historial': 'Ethereum: historial (disco duro)' };
 const CHAIN_STD = { bitcoin: 'Bitcoin', electrs: 'electrs-db', monero: 'Monero' };
 const DAYS = [['1', 'L'], ['2', 'M'], ['3', 'X'], ['4', 'J'], ['5', 'V'], ['6', 'S'], ['7', 'D']];
 const gb = (b) => b == null ? '—' : b >= 1e12 ? `${(b / 1e12).toLocaleString(I18N.locale, { maximumFractionDigits: 2 })} TB` : b >= 1e9 ? `${Math.round(b / 1e9).toLocaleString(I18N.locale)} GB` : b >= 1e6 ? `${Math.round(b / 1e6)} MB` : `${Math.round(b / 1e3)} kB`;
@@ -1887,6 +1906,15 @@ function renderEth() {
     $('ethVer').innerHTML += `<tr><td>${esc(t('Agente del panel'))}</td><td colspan="2">${!ag ? esc(t('comprobando…'))
       : ag.error ? `<span style="color:var(--warn)">${esc(ag.error)}</span>`
       : ag.actualizado ? esc(t('actualizado solo a {c}', { c: ag.commit })) : esc(t('igual que en el repositorio'))}</td><td class="acts">${ag && ag.aldia ? `<span class="st">${esc(t('al día'))}</span>` : ''}</td></tr>`;
+    const rb = E.reinicio;
+    const rbEnCurso = rb && !rb.hecho && Date.now() - rb.pedido < 30 * 60 * 1000;
+    $('ethReboot').disabled = !!rbEnCurso || !!(E.tarea && E.tarea.running);
+    if (rb) {
+      $('ethRebootMsg').className = 'msg';
+      $('ethRebootMsg').textContent = rb.hecho ? t('Reiniciado: pedido a las {a}, de vuelta a las {b}.', { a: hhmm(rb.pedido), b: hhmm(rb.hecho) })
+        : rbEnCurso ? t('Reiniciando (pedido a las {a}): parando Nimbus y Reth, puede tardar unos minutos…', { a: hhmm(rb.pedido) })
+        : t('El LXC no ha vuelto a contestar desde las {a}: míralo en Proxmox.', { a: hhmm(rb.pedido) });
+    }
     const tk = E.tarea;
     $('ethTask').hidden = !tk;
     if (tk) $('ethTask').innerHTML = ansiHtml(`==> ${tk.prog} ${tk.version}: ${tk.running ? t('actualizando… (descarga, comprobación y reinicio)') : tk.ok ? t('hecho') : t('error')}\n${tk.output || ''}`);
@@ -1916,6 +1944,12 @@ $('ethCancel').addEventListener('click', async () => {
 });
 $('ethRedo').addEventListener('click', () => { ethEditing = true; ethFilled = false; renderEth(); });
 $('ethSvc').addEventListener('click', ethSvcClick);
+$('ethReboot').addEventListener('click', async () => {
+  if (!confirm(t('¿Reiniciar el LXC de Ethereum? Se paran Nimbus y Reth (guardando lo que tienen), se reinicia el contenedor y vuelven a arrancar solos. Mientras tanto, el RPC de Ethereum y su explorador no responden.'))) return;
+  const b = $('ethReboot'); b.disabled = true; $('ethRebootMsg').textContent = '';
+  try { ETH = await api('eth/reiniciar-lxc', {}); renderEth(); }
+  catch (err) { msg($('ethRebootMsg'), err.message, false); b.disabled = false; }
+});
 $('ethVer').addEventListener('click', async (e) => {
   const b = e.target.closest('button[data-ethupd]'); if (!b) return;
   if (!confirm(t('¿Actualizar {p}? Se descarga la versión nueva, se comprueba y se reinicia el servicio.', { p: b.dataset.ethupd === 'reth' ? 'Reth' : 'Nimbus' }))) return;
@@ -2130,11 +2164,13 @@ async function loadChains() {
 }
 function renderChains() {
   const d = chainsData; if (!d) return;
-  $('chainCards').innerHTML = d.chains.map((c) => {
-    const f = c.fs; const used = f ? (f.total - f.free) / f.total * 100 : 0;
+  $('chainCards').innerHTML = [...d.chains, ...(d.extra || [])].map((c) => {
+    if (c.error) return `<div class="card"><b>${esc(CHAIN_NAME[c.id] || c.id)}</b><div class="meta"><span class="msg err">${esc(c.error)}</span></div></div>`;
+    const f = c.fs; const used = f && f.total ? (f.total - f.free) / f.total * 100 : 0;
+    const donde = c.remoto ? t('En el LXC de Ethereum') : c.id.startsWith('knots') ? t('Se elige en Cadenas → Nodos') : '';
     const tag = !c.exists ? `<span class="tag bad">${esc(t('no existe'))}</span>` : c.has ? `<span class="tag ok">${esc(t('con la cadena'))}</span>` : `<span class="tag warn">${esc(t('vacía'))}</span>`;
     return `<div class="card"><b>${esc(CHAIN_NAME[c.id])}</b>${tag}
-      <div class="path">${esc(c.dir)}</div>
+      <div class="path">${esc(c.dir)}</div>${donde ? `<div class="meta">${esc(donde)}</div>` : ''}
       <div class="meta">${esc(t('Tamaño'))}: <b>${esc(gb(c.bytes))}</b>${f ? ` · ${esc(t('Disco'))} ${esc(f.mount)}: ${esc(gb(f.free))} ${esc(t('libres'))} ${esc(t('de'))} ${esc(gb(f.total))}` : ''}</div>
       ${c.id === 'bitcoin' && d.blocksDir ? `<div class="meta">${esc(t('Bloques en {d}', { d: d.blocksDir }))}</div>` : ''}
       ${f ? `<div class="bar"><i style="width:${used.toFixed(1)}%;${used > 90 ? 'background:var(--bad)' : used > 80 ? 'background:var(--warn)' : ''}"></i></div>` : ''}</div>`;

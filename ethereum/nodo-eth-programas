@@ -6,6 +6,10 @@
 #       actualiza el agente del panel (nodo-eth-agente) y este mismo programa desde el repositorio de nodo-cripto en
 #       GitHub, en ese commit: solo de /etc/ethereum/repo («usuario/repositorio», lo escribe la instalación y el
 #       panel no lo puede cambiar) y solo si los SHA-256 coinciden con los que da el panel.
+#   nodo-eth-programas reiniciar-lxc
+#       reinicio seguro del LXC (p. ej. tras cambiar los DNS): para Nimbus y luego Reth, esperando a que cada uno
+#       termine de guardar (Reth vuelca lo que tiene en memoria; hasta 10 min), y reinicia el contenedor.
+#       Va en segundo plano (nodo-eth-reinicio.service): la conexión SSH del panel se corta al reiniciar.
 #   nodo-eth-programas reth-servicio COMMIT SHA256
 #       pone /etc/systemd/system/reth.service igual que ethereum/reth.service de ese commit (mismo repositorio y
 #       misma comprobación del SHA-256); si cambia y Reth estaba en marcha, lo reinicia.
@@ -45,6 +49,16 @@ if [[ "$prog" == agente ]]; then
   exit 0
 fi
 
+# --- Reinicio seguro del LXC (ver arriba) ---
+if [[ "$prog" == reiniciar-lxc ]]; then
+  (( $# == 1 )) || fallo "uso: nodo-eth-programas reiniciar-lxc"
+  systemctl is-active --quiet nodo-eth-reinicio.service && fallo "ya hay un reinicio en marcha"
+  systemd-run --unit=nodo-eth-reinicio --collect --no-block --description="nodo-cripto: reinicio seguro del LXC" \
+    /bin/bash -c 'systemctl stop nimbus.service; systemctl stop reth.service; sync; systemctl reboot'
+  echo "reinicio pedido: se paran Nimbus y Reth (pueden tardar unos minutos en guardar) y luego se reinicia el LXC"
+  exit 0
+fi
+
 # --- reth.service, desde el repositorio (ver arriba) ---
 if [[ "$prog" == reth-servicio ]]; then
   (( $# == 3 )) || fallo "uso: nodo-eth-programas reth-servicio COMMIT SHA256"
@@ -80,7 +94,7 @@ case "$prog" in
     [[ "$archivo" =~ ^nimbus-eth2_Linux_amd64_${ver#v}_[0-9a-f]{7,12}\.tar\.gz$ ]] || fallo "archivo de Nimbus no válido: $archivo"
     url="https://github.com/status-im/nimbus-eth2/releases/download/${ver}/${archivo}"
     unidad=nimbus ;;
-  *) fallo "uso: nodo-eth-programas reth|nimbus|agente|reth-servicio …" ;;
+  *) fallo "uso: nodo-eth-programas reth|nimbus|agente|reth-servicio|reiniciar-lxc …" ;;
 esac
 [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || fallo "SHA-256 no válido"
 

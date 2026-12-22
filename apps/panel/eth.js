@@ -215,7 +215,12 @@ let pidiendo = false;
 async function sondear() {
   if (E.fase !== 'instalado' || pidiendo) return;
   pidiendo = true;
-  try { ultimo = { estado: await ssh(['estado']), ts: Date.now(), error: null }; }
+  try {
+    ultimo = { estado: await ssh(['estado']), ts: Date.now(), error: null };
+    // Reinicio del LXC terminado: el contenedor lleva encendido menos tiempo del que hace que se pidió
+    const up = ultimo.estado && ultimo.estado.uptimeSec;
+    if (reinicio && !reinicio.hecho && up != null && up * 1000 < Date.now() - reinicio.pedido) reinicio = { ...reinicio, hecho: Date.now() };
+  }
   catch (e) { ultimo = { ...ultimo, error: e.message, errorTs: Date.now() }; }
   finally { pidiendo = false; }
 }
@@ -271,6 +276,27 @@ function iniciar() {
   // Cada 10 min; si la última vez falló (p. ej. el agente aún no estaba actualizado), cada minuto
   setTimeout(pedirIp, 5000);
   setInterval(() => { if (!ipSalida || ipSalida.error || Date.now() - ipSalida.ts > 10 * 60 * 1000 - 5000) pedirIp(); }, 60 * 1000);
+}
+
+// ---------- reinicio seguro del LXC y tamaño de sus carpetas ----------
+let reinicio = null;   // { pedido, hecho, output }
+async function reiniciarLxc() {
+  if (tarea && tarea.running) throw Object.assign(new Error('Hay una actualización en marcha: espera a que termine.'), { status: 409 });
+  if (reinicio && !reinicio.hecho && Date.now() - reinicio.pedido < 30 * 60 * 1000) throw Object.assign(new Error('Ya hay un reinicio en marcha.'), { status: 409 });
+  let j;
+  try { j = await ssh(['reiniciar-lxc'], 30000); }
+  catch (e) { throw new Error(/orden no permitida/.test(e.message) ? 'El agente del LXC aún no sabe reiniciarlo: espera unos minutos a que el panel lo actualice solo y vuelve a probar.' : e.message); }
+  reinicio = { pedido: Date.now(), hecho: null, output: j.output };
+  return reinicio;
+}
+let carpetasCache = null;   // { ts, datos }
+async function carpetas() {
+  if (carpetasCache && Date.now() - carpetasCache.ts < 10 * 60 * 1000) return carpetasCache.datos;
+  let j;
+  try { j = await ssh(['carpetas'], 5 * 60 * 1000); }
+  catch (e) { throw new Error(/orden no permitida/.test(e.message) ? 'El agente del LXC aún no sabe medir sus carpetas: espera unos minutos a que el panel lo actualice solo.' : e.message); }
+  carpetasCache = { ts: Date.now(), datos: j.carpetas || [] };
+  return carpetasCache.datos;
 }
 
 // Lo que va en /api/status (sin contraseñas ni claves)
@@ -365,7 +391,7 @@ function estadoAdmin() {
     estado: ultimo.estado, estadoTs: ultimo.ts, error: ultimo.error,
     repo: { reth: v.RETH_VERSION || null, nimbus: v.NIMBUS_VERSION || null },
     actualizable: { reth: !!(inst.reth && v.RETH_VERSION && inst.reth !== v.RETH_VERSION), nimbus: !!(inst.nimbus && v.NIMBUS_VERSION && inst.nimbus !== v.NIMBUS_VERSION) },
-    tarea, agente, checkpoints: CHECKPOINTS, repoOk: !!REPO && fs.existsSync(path.join(DIR_ETH, 'crear-lxc-eth.sh')),
+    tarea, agente, reinicio, checkpoints: CHECKPOINTS, repoOk: !!REPO && fs.existsSync(path.join(DIR_ETH, 'crear-lxc-eth.sh')),
   };
 }
 
@@ -416,6 +442,12 @@ async function admin(req, res, route, send, readBody) {
     return send(res, 200, { ok: true });
   }
 
+  if (req.method === 'POST' && route === 'eth/reiniciar-lxc') {
+    if (E.fase !== 'instalado') return send(res, 409, { error: 'Ethereum no está instalado.' });
+    await reiniciarLxc();
+    return send(res, 200, { ok: true, ...estadoAdmin() });
+  }
+
   if (req.method === 'POST' && route === 'eth/probar') {
     await sondear();
     return send(res, 200, estadoAdmin());
@@ -454,4 +486,4 @@ async function testRed() {
   catch (e) { return { error: /orden no permitida/.test(e.message) ? 'el agente del LXC es antiguo: cópialo de nuevo (pct pull/push)' : e.message, lxc: { ctid: E.lxc.ctid, ip: E.lxc.ip } }; }
 }
 
-module.exports = { publico, admin, snapshot, logs, todos, instalado, iniciar, SERVICIOS, validar, generarScript, ipSalida: () => ipSalida, testRed };
+module.exports = { publico, admin, snapshot, logs, todos, instalado, iniciar, SERVICIOS, validar, generarScript, ipSalida: () => ipSalida, testRed, carpetas };
