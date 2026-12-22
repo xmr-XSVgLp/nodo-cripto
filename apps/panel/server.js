@@ -45,13 +45,16 @@ const SERVICES = [
 function run(cmd, args, timeout = 8000) {
   return new Promise((resolve, reject) => {
     execFile(cmd, args, { timeout, maxBuffer: 32 * 1024 * 1024 }, (err, stdout, stderr) => {
+      // Si se acaba el tiempo, execFile mata el programa y el error no dice nada útil («Command failed: …»)
+      if (err && err.killed) return reject(new Error(`${path.basename(cmd)} ${args.find((a) => !a.startsWith('-')) || ''}: no ha contestado en ${Math.round(timeout / 1000)} s (el nodo está ocupado)`));
       if (err) return reject(new Error((stderr || err.message).toString().trim().split('\n')[0]));
       resolve(stdout.toString());
     });
   });
 }
 const btc = async (method, ...params) => JSON.parse(await run(BITCOIN_CLI, [`-datadir=${BTC_DATADIR}`, method, ...params]));
-const knotsRpc = async (method, ...params) => JSON.parse(await run(KNOTS_CLI, [`-datadir=${KNOTS_DATADIR}`, method, ...params]));
+// Knots suele tener la cadena en un disco duro: mientras conecta bloques puede tardar en contestar (más margen)
+const knotsRpc = async (method, ...params) => JSON.parse(await run(KNOTS_CLI, [`-datadir=${KNOTS_DATADIR}`, method, ...params], 30000));
 const KNOTS_ON = SERVICES.some(([u]) => u === 'bitcoind-knots');
 // Monero e I2P se pueden desactivar desde Admin: entonces no se consultan
 const MONERO_ON = SERVICES.some(([u]) => u === 'monerod');
@@ -584,11 +587,26 @@ setInterval(() => { const ei = eth.ipSalida(); const ip = ei && ei.ip; if (ip &&
 // ---------- caché ----------
 let snapshot = { updatedAt: null };
 let busy = false;
+// Knots va en su propio ciclo, para que una respuesta lenta no retrase el resto de la página. Si un día no
+// contesta a tiempo, se siguen enseñando sus últimos datos buenos (hasta 5 min) con el aviso en «lento».
+let knotsUltimo = null, knotsBueno = null, knotsOcupado = false;
+async function refreshKnots() {
+  if (knotsOcupado) return;
+  knotsOcupado = true;
+  try {
+    const k = await safe(knots);
+    if (k && !k.error) { knotsBueno = { datos: k, ts: Date.now() }; knotsUltimo = k; }
+    else if (knotsBueno && Date.now() - knotsBueno.ts < 5 * 60 * 1000) knotsUltimo = { ...knotsBueno.datos, lento: k.error };
+    else knotsUltimo = k;
+  } finally { knotsOcupado = false; }
+}
+if (KNOTS_ON) { refreshKnots(); setInterval(refreshKnots, INTERVAL_MS); }
+
 async function refresh() {
   if (busy) return;
   busy = true;
   try {
-    const [svc, b, e, m, x, i, k] = await Promise.all([safe(services), BTC_ON ? safe(bitcoin) : null, ELECTRS_ON ? safe(electrs) : null, MEMPOOL_ON ? safe(mempoolApi) : null, MONERO_ON ? safe(monero) : null, I2P_ON ? safe(i2p) : null, KNOTS_ON ? safe(knots) : null]);
+    const [svc, b, e, m, x, i, k] = await Promise.all([safe(services), BTC_ON ? safe(bitcoin) : null, ELECTRS_ON ? safe(electrs) : null, MEMPOOL_ON ? safe(mempoolApi) : null, MONERO_ON ? safe(monero) : null, I2P_ON ? safe(i2p) : null, KNOTS_ON ? knotsUltimo : null]);
     snapshot = { updatedAt: Date.now(), services: svc, bitcoin: b, electrs: e, mempool: m, monero: x, i2p: i, knots: k, tor: tor(), system: system(), cert: certInfo() };
   } finally { busy = false; }
 }
