@@ -3,7 +3,7 @@
 # Es el «command=» forzado de la clave del panel en ~eth/.ssh/authorized_keys: da igual qué comando pida
 # el otro lado, SSH ejecuta este programa y aquí solo se aceptan estas órdenes (en SSH_ORIGINAL_COMMAND):
 #   ping
-#   estado                                   JSON con servicios, sincronización, pares, disco y memoria
+#   estado                                   JSON con servicios, sincronización, pares (y su lista), disco y memoria
 #   servicio reth|nimbus start|stop|restart
 #   logs reth|nimbus N                       últimas N líneas del journal (JSON)
 #   actualizar reth VERSIÓN SHA256           (sudo nodo-eth-programas: descarga oficial + SHA-256)
@@ -18,6 +18,7 @@
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import time
@@ -48,6 +49,58 @@ def rpc(metodo, params=None):
     if 'error' in j:
         raise RuntimeError(j['error'].get('message', 'error'))
     return j.get('result')
+
+
+# Socket IPC de Reth (lo crea reth.service con --ipcpath, solo para el usuario eth): da también la API admin, que no
+# está en el RPC de la red (8545). Aquí solo se usa admin_peers, para la lista de nodos conectados del panel.
+RETH_IPC = '/mnt/eth/reth/reth.ipc'
+
+
+def rpc_ipc(metodo, params=None):
+    datos = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': metodo, 'params': params or []}).encode()
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
+        c.settimeout(5)
+        c.connect(RETH_IPC)
+        c.sendall(datos)
+        buf = b''
+        while len(buf) < 8 * 1024 * 1024:
+            trozo = c.recv(65536)
+            if not trozo:
+                break
+            buf += trozo
+            try:
+                j = json.loads(buf)
+                break
+            except ValueError:
+                continue
+        else:
+            raise RuntimeError('respuesta demasiado grande')
+    j = json.loads(buf)
+    if 'error' in j:
+        raise RuntimeError(j['error'].get('message', 'error'))
+    return j.get('result')
+
+
+def pares_reth():
+    if not os.path.exists(RETH_IPC):
+        raise RuntimeError('Reth aún no tiene el socket IPC (se activa solo al poner al día reth.service)')
+    out = []
+    for p in (rpc_ipc('admin_peers') or [])[:300]:
+        n = p.get('network') or {}
+        out.append({'addr': n.get('remoteAddress'), 'inbound': bool(n.get('inbound')), 'client': (p.get('name') or '')[:120],
+                    'eth': ((p.get('protocols') or {}).get('eth') or {}).get('version')})
+    return out
+
+
+def pares_nimbus():
+    out = []
+    for p in (beacon('/eth/v1/node/peers?state=connected') or [])[:300]:
+        # /ip4/1.2.3.4/tcp/9000/p2p/16U… → red e IP:puerto
+        m = re.match(r'/(ip4|ip6)/([^/]+)/(?:tcp|udp)/(\d+)', p.get('last_seen_p2p_address') or '')
+        out.append({'net': 'ipv6' if m and m.group(1) == 'ip6' else 'ipv4' if m else None,
+                    'addr': (f'[{m.group(2)}]:{m.group(3)}' if m.group(1) == 'ip6' else f'{m.group(2)}:{m.group(3)}') if m else None,
+                    'inbound': p.get('direction') == 'inbound'})
+    return out
 
 
 def beacon(ruta):
@@ -260,6 +313,7 @@ def estado():
         'ts': int(time.time() * 1000), 'hostname': os.uname().nodename, 'uptimeSec': round(up),
         'load': list(os.getloadavg()), 'cpus': os.cpu_count(), 'mem': memoria(), 'disks': discos(),
         'versions': versiones(), 'services': seguro(servicios), 'reth': seguro(reth), 'nimbus': seguro(nimbus),
+        'pares': {'reth': seguro(pares_reth), 'nimbus': seguro(pares_nimbus)},
         'rpcPort': 8545,
     })
 

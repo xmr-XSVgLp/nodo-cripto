@@ -545,7 +545,6 @@ function moneroPruned() {
 
 async function knots() {
   const [node, e, m] = await Promise.all([safe(() => bitcoin(knotsRpc)), KNOTS_WEB ? safe(() => electrs(50011)) : null, KNOTS_WEB ? safe(() => mempoolApi(8998)) : null]);
-  delete node.list;
   return { ...node, syncMode: KNOTS_SYNC, electrs: e, mempool: m };
 }
 
@@ -583,6 +582,27 @@ setInterval(comprobarNym, 10 * 60 * 1000);
 // Si la IP de Ethereum llega (o cambia) entre dos comprobaciones, se comprueba en ese momento
 let ipEthVista = null;
 setInterval(() => { const ei = eth.ipSalida(); const ip = ei && ei.ip; if (ip && ip !== ipEthVista) { ipEthVista = ip; comprobarNym(); } }, 60 * 1000);
+
+// ---------- nodos conectados de Ethereum ----------
+// El agente del LXC da los pares de Reth (ejecución, admin_peers por su IPC) y de Nimbus (consenso, API REST);
+// aquí se juntan en una lista como la de Bitcoin, con el país de la base GeoIP local.
+function ethConPares(e) {
+  const pa = e && e.estado && e.estado.pares;
+  if (!pa) return e;
+  const red = (host) => (host.includes(':') ? 'ipv6' : 'ipv4');
+  const list = [], errores = {};
+  for (const [capa, l] of [['reth', pa.reth], ['nimbus', pa.nimbus]]) {
+    if (!Array.isArray(l)) { if (l && l.error) errores[capa] = l.error; continue; }
+    for (const p of l) {
+      const host = p.addr ? splitAddr(p.addr).host : null;
+      const network = p.net || (host ? red(host) : null);
+      list.push({ capa, addr: p.addr || null, network, inbound: !!p.inbound, client: p.client || null, eth: p.eth ?? null,
+        country: host && (network === 'ipv4' || network === 'ipv6') ? country(host) : null });
+    }
+  }
+  const { pares, ...estado } = e.estado;
+  return { ...e, estado, list, listErrores: errores };
+}
 
 // ---------- caché ----------
 let snapshot = { updatedAt: null };
@@ -736,7 +756,7 @@ http.createServer((req, res) => {
   if (url === '/api/status') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     if (nymInfo) leerNym();   // por si el agente de Ethereum ha dado su IP después de la última comprobación
-    return res.end(JSON.stringify({ ...snapshot, ethereum: eth.snapshot(), nym: nymInfo }));
+    return res.end(JSON.stringify({ ...snapshot, ethereum: ethConPares(eth.snapshot()), nym: nymInfo }));
   }
   if (url === '/api/nodos.json') {
     const ip = String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');

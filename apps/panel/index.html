@@ -221,6 +221,9 @@ I18N.add({
   'entrante': 'inbound', 'saliente': 'outbound',
   'sincronizando': 'syncing', 'conectando': 'connecting', 'en espera': 'idle',
   'Nodos conectados': 'Connected nodes', 'sin conexiones': 'no connections',
+  'El agente del LXC aún no da la lista de pares: el panel lo pone al día solo en unos minutos.': 'The LXC agent does not give the peer list yet: the panel updates it by itself in a few minutes.',
+  'Capa': 'Layer', 'Reth · ejecución': 'Reth · execution', 'Nimbus · consenso': 'Nimbus · consensus',
+  'Reth (ejecución) y Nimbus (consenso) tienen cada uno sus pares.': 'Reth (execution) and Nimbus (consensus) each have their own peers.',
   'País según la base GeoIP local de Tor (no se consulta ningún servicio externo). Las direcciones .onion e I2P no tienen país.': "Country from Tor's local GeoIP database (no external service is queried). .onion and I2P addresses have no country.",
   'Los nodos IPv4 de Monero se contactan a través de Tor: ellos no ven tu IP.': 'Monero IPv4 nodes are contacted through Tor: they do not see your IP.',
 });
@@ -547,11 +550,15 @@ document.addEventListener('click', (e) => {
 });
 
 function renderPeers(d) {
-  const isBtc = peerTab === 'bitcoin';
-  const src = isBtc ? d.bitcoin : d.monero;
-  const list = (src && src.list) || [];
+  // Pestañas: Knots y Ethereum solo si están instalados
+  const E = d.ethereum && d.ethereum.fase === 'instalado' ? d.ethereum : null;
+  const tabs = [['bitcoin', 'Bitcoin', d.bitcoin], ['knots', 'Knots', d.knots], ['monero', 'Monero', d.monero], ['ethereum', 'Ethereum', E]].filter((x) => x[2]);
+  if (!tabs.some((x) => x[0] === peerTab)) peerTab = 'bitcoin';
+  const isBtc = peerTab === 'bitcoin' || peerTab === 'knots', isEth = peerTab === 'ethereum';
+  const src = isEth ? E : d[peerTab];
+  const list = [...((src && src.list) || [])];
   const order = { onion: 0, i2p: 1, ipv4: 2, ipv6: 3 };
-  list.sort((a, b) => (order[a.network] ?? 9) - (order[b.network] ?? 9) || (a.inbound - b.inbound) || ((a.country || 'zz').localeCompare(b.country || 'zz')));
+  list.sort((a, b) => (isEth ? (a.capa === 'reth' ? 0 : 1) - (b.capa === 'reth' ? 0 : 1) : 0) || (order[a.network] ?? 9) - (order[b.network] ?? 9) || (a.inbound - b.inbound) || ((a.country || 'zz').localeCompare(b.country || 'zz')));
 
   const byCountry = {};
   for (const p of list) {
@@ -560,7 +567,9 @@ function renderPeers(d) {
   }
   const summary = Object.entries(byCountry).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<span class="chip">${esc(k)} <b>${v}</b></span>`).join('');
 
-  const head = isBtc
+  const head = isEth
+    ? `<th>${t('País')}</th><th>${t('Dirección')}</th><th>${t('Red')}</th><th>${t('Sentido')}</th><th>${t('Capa')}</th><th>${t('Cliente')}</th>`
+    : isBtc
     ? `<th>${t('País')}</th><th>${t('Dirección')}</th><th>${t('Red')}</th><th>${t('Sentido')}</th><th>${t('Tipo')}</th><th>${t('Cliente')}</th><th>Ping</th><th>${t('Conectado')}</th>`
     : `<th>${t('País')}</th><th>${t('Dirección')}</th><th>${t('Red')}</th><th>${t('Sentido')}</th><th>${t('Altura')}</th><th>${t('Estado')}</th><th>${t('Conectado')}</th>`;
   const rows = list.map((p) => {
@@ -569,6 +578,7 @@ function renderPeers(d) {
     const net = `<span class="net ${esc(p.network)}">${esc(netLabel[p.network] || p.network)}</span>${p.viaTor ? ` <span class="muted" title="${t('Conexión hecha a través de Tor')}">${t('vía Tor')}</span>` : ''}`;
     const dir = p.inbound ? t('entrante') : t('saliente');
     const since = p.since ? dur(Math.max(0, Math.round(Date.now() / 1000 - p.since))) : '—';
+    if (isEth) return `<tr><td>${ctry}</td><td class="adr">${p.addr ? `<span title="${esc(p.addr)}">${esc(p.addr)}</span>` : '<span class="muted">—</span>'}</td><td>${p.network ? net : '<span class="muted">—</span>'}</td><td>${dir}</td><td>${p.capa === 'reth' ? t('Reth · ejecución') : t('Nimbus · consenso')}</td><td>${esc(p.client || '—')}</td></tr>`;
     return isBtc
       ? `<tr><td>${ctry}</td><td class="adr">${a}</td><td>${net}</td><td>${dir}</td><td class="muted">${esc((p.type || '').replace(/-/g, ' '))}</td><td>${esc(p.client || '—')}</td><td>${p.ping != null ? Math.round(p.ping * 1000) + ' ms' : '—'}</td><td>${since}</td></tr>`
       : `<tr><td>${ctry}</td><td class="adr">${a}</td><td>${net}</td><td>${dir}</td><td>${p.height ? num(p.height) : '—'}</td><td class="muted">${esc(({ normal: 'normal', synchronizing: t('sincronizando'), before_handshake: t('conectando'), idle: t('en espera') })[(p.state || '').replace(/^state_/, '').toLowerCase()] || (p.state || '').toLowerCase())}</td><td>${since}</td></tr>`;
@@ -576,11 +586,11 @@ function renderPeers(d) {
 
   $('c-peers').innerHTML = `
     <h2>${t('Nodos conectados')} <span class="muted" style="font-weight:400">(${list.length})</span>
-      <span class="tabs"><button data-tab="bitcoin" class="${isBtc ? 'on' : ''}">Bitcoin</button><button data-tab="monero" class="${isBtc ? '' : 'on'}">Monero</button></span></h2>
-    ${err(src)}
+      <span class="tabs">${tabs.map(([k, l]) => `<button data-tab="${k}" class="${peerTab === k ? 'on' : ''}">${l}</button>`).join('')}</span></h2>
+    ${err(src)}${isEth && !src.list && !src.error ? `<div class="muted">${t('El agente del LXC aún no da la lista de pares: el panel lo pone al día solo en unos minutos.')}</div>` : ''}${isEth ? Object.entries(src.listErrores || {}).map(([c, m]) => `<div class="err">⚠ ${c === 'reth' ? 'Reth' : 'Nimbus'}: ${esc(m)}</div>`).join('') : ''}
     <div class="summary">${summary || `<span class="muted">${t('sin conexiones')}</span>`}</div>
     <div class="tbl"><table class="peers"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div>
-    <div class="muted" style="font-size:11.5px;margin-top:10px">${t('País según la base GeoIP local de Tor (no se consulta ningún servicio externo). Las direcciones .onion e I2P no tienen país.')}${isBtc ? '' : ' ' + t('Los nodos IPv4 de Monero se contactan a través de Tor: ellos no ven tu IP.')}</div>`;
+    <div class="muted" style="font-size:11.5px;margin-top:10px">${t('País según la base GeoIP local de Tor (no se consulta ningún servicio externo). Las direcciones .onion e I2P no tienen país.')}${peerTab === 'monero' ? ' ' + t('Los nodos IPv4 de Monero se contactan a través de Tor: ellos no ven tu IP.') : isEth ? ' ' + t('Reth (ejecución) y Nimbus (consenso) tienen cada uno sus pares.') : ''}</div>`;
 }
 
 let last = null, offline = false;

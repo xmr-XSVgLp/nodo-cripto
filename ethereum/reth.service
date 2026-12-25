@@ -7,6 +7,7 @@ After=network-online.target
 User=eth
 Group=eth
 # ots: la API de Otterscan (solo lectura), para el explorador de Ethereum de la web del nodo.
+# IPC en /mnt/eth/reth (solo el usuario eth): el agente lee de ahí la lista de pares (admin_peers), que no sale al 8545.
 # Este archivo lo pone al día el panel (nodo-eth-programas reth-servicio) cuando cambia en el repositorio.
 # RETH_EXTRA: opciones de este LXC (p. ej. el historial en otro disco con --datadir.static-files)
 EnvironmentFile=-/etc/ethereum/reth.env
@@ -14,6 +15,7 @@ ExecStart=/usr/local/bin/reth node --chain mainnet --full \
   --datadir /mnt/eth/reth $RETH_EXTRA \
   --authrpc.addr 127.0.0.1 --authrpc.port 8551 --authrpc.jwtsecret /etc/ethereum/jwt.hex \
   --http --http.addr 0.0.0.0 --http.port 8545 --http.api eth,net,web3,ots \
+  --ipcpath /mnt/eth/reth/reth.ipc --ipc.permissions 0600 \
   --metrics 127.0.0.1:9001 \
   --port 30303 \
   --log.file.max-files 0 --color never
