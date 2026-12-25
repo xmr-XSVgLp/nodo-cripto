@@ -603,11 +603,20 @@ paso_knots() {
   titulo "Bitcoin Knots $KNOTS_VERSION (segunda cadena de Bitcoin)"
   instalar_knots
   carpeta_knots "$KNOTS_DATADIR"
+  # KNOTS_BLOCKSDIR (opcional, lo pone «nodo-cadena separar knots»): los bloques (blk/rev*.dat, ~800 GB) en otra
+  # carpeta, p. ej. un disco duro grande, y en KNOTS_DIR solo las bases de datos (chainstate, índices), en un SSD
+  local bloques="${KNOTS_BLOCKSDIR:-}"; bloques="${bloques%/}"
+  if [[ -n "$bloques" ]]; then
+    [[ "$bloques" == /* && "$bloques" != "$KNOTS_DATADIR" && "$bloques" != "$KNOTS_DATADIR"/* && "$KNOTS_DATADIR" != "$bloques"/* ]] \
+      || fallo "KNOTS_BLOCKSDIR ($bloques) tiene que ser una ruta absoluta fuera de KNOTS_DIR ($KNOTS_DATADIR)."
+    carpeta_knots "$bloques"
+  fi
   if [[ ! -d "$KNOTS_DATADIR/chainstate" ]]; then
-    local libre; libre="$(df -BG --output=avail "$KNOTS_DATADIR" | tail -n1 | tr -dc 0-9)"
-    (( libre >= 900 )) || aviso "En $KNOTS_DATADIR solo hay $libre GB libres: la cadena completa necesita ~850 GB (y su electrs ~100 GB más)."
+    local libre; libre="$(df -BG --output=avail "${bloques:-$KNOTS_DATADIR}" | tail -n1 | tr -dc 0-9)"
+    (( libre >= 900 )) || aviso "En ${bloques:-$KNOTS_DATADIR} solo hay $libre GB libres: la cadena completa necesita ~850 GB (y su electrs ~100 GB más)."
   fi
   local e=""
+  [[ -n "$bloques" ]] && e+="# Bloques en otra carpeta (KNOTS_BLOCKSDIR); aquí solo las bases de datos"$'\n'"blocksdir=$bloques"$'\n'
   if [[ "$KNOTS_SYNC" == local ]]; then
     e+=$'# Primera sincronización: SOLO desde tu Bitcoin Core, por la red interna (nodo-knots lo cambia al terminar)\nconnect=127.0.0.1:8333\nlisten=1\nlistenonion=0\nbind=127.0.0.1:8343\n'
   elif [[ "$KNOTS_SYNC" == internet ]]; then
@@ -631,6 +640,14 @@ paso_knots() {
   local c=0
   generar bitcoin-knots.conf "$KNOTS_DATADIR/bitcoin.conf" 600 && c=1 || true
   servicio bitcoind-knots && c=1 || true
+  # Que no arranque sin el disco de los bloques montado
+  local dropin="$UNIT_DIR/bitcoind-knots.service.d/bloques.conf"
+  if [[ -n "$bloques" ]]; then
+    if [[ "$(cat "$dropin" 2>/dev/null)" != "[Unit]"$'\n'"RequiresMountsFor=$bloques" ]]; then
+      mkdir -p "${dropin%/*}"; printf '[Unit]\nRequiresMountsFor=%s\n' "$bloques" > "$dropin"; c=1
+    fi
+  elif [[ -f "$dropin" ]]; then rm -f "$dropin"; c=1; fi
+  systemctl --user daemon-reload
   arrancar bitcoind-knots "$c"
   # Paso automático a la red cuando acabe la primera sincronización desde Core
   install -D -m 755 "$REPO/herramientas/nodo-knots" "$HOME/.local/bin/nodo-knots"

@@ -1,9 +1,13 @@
 #!/bin/bash
-# nodo-cadena — mover, copiar o cambiar la carpeta de una cadena (bitcoin, electrs o monero).
+# nodo-cadena — mover, copiar o cambiar la carpeta de una cadena (bitcoin, knots, electrs o monero).
 #   nodo-cadena mover   CADENA DESTINO [--borrar-origen]   copia a DESTINO, el nodo pasa a usarla
 #   nodo-cadena copiar  CADENA DESTINO                     copia a DESTINO, el nodo sigue con la actual
 #   nodo-cadena usar    CADENA DESTINO                     el nodo pasa a DESTINO sin copiar nada
 #                                                          (otra copia ya sincronizada, o vacía = desde cero)
+#   nodo-cadena separar CADENA DESTINO [--borrar-origen]   solo bitcoin y knots: las bases de datos (chainstate,
+#                                                          índices…) pasan a DESTINO (p. ej. un SSD) y los bloques
+#                                                          (blk/rev*.dat, lo que más ocupa) se quedan donde están
+#                                                          (BITCOIN_BLOCKSDIR / KNOTS_BLOCKSDIR = la carpeta actual)
 # DESTINO es la carpeta de la cadena (p. ej. /mnt/disco2/Bitcoin). Se copia con rsync en dos pasadas:
 # la primera con el nodo en marcha (lo largo) y la segunda con los servicios parados (solo lo que ha
 # cambiado). Al terminar se aplica con install.sh (configuración y servicios con la ruta nueva).
@@ -17,37 +21,47 @@ fallo() { echo "ERROR: $*" >&2; exit 1; }
 
 accion="${1:-}" cadena="${2:-}" destino="${3:-}" borrar=0
 [[ "${4:-}" == --borrar-origen ]] && borrar=1
-[[ "$accion" =~ ^(mover|copiar|usar)$ ]] || fallo "acción no válida (mover, copiar o usar)"
-[[ "$cadena" =~ ^(bitcoin|electrs|monero)$ ]] || fallo "cadena no válida (bitcoin, electrs o monero)"
+[[ "$accion" =~ ^(mover|copiar|usar|separar)$ ]] || fallo "acción no válida (mover, copiar, usar o separar)"
+[[ "$cadena" =~ ^(bitcoin|knots|electrs|monero)$ ]] || fallo "cadena no válida (bitcoin, knots, electrs o monero)"
+[[ "$accion" != separar || "$cadena" =~ ^(bitcoin|knots)$ ]] || fallo "separar bases de datos y bloques solo vale para Bitcoin Core y Bitcoin Knots"
 [[ "$destino" =~ ^(/[A-Za-z0-9._-]+)+$ && "$destino/" != *"/../"* && "$destino/" != *"/./"* ]] || fallo "carpeta de destino no válida"
 destino="${destino%/}"
 [[ -f "$CONF" ]] || fallo "no encuentro $CONF"
 
 conf() { grep -E "^$1=" "$CONF" | tail -n1 | cut -d= -f2- | tr -d '"' | sed 's/[[:space:]]*#.*$//; s/[[:space:]]*$//' || true; }
 DATA_DIR="$(conf DATA_DIR)"; DATA_DIR="${DATA_DIR:-/mnt/Blockchain}"; DATA_DIR="${DATA_DIR%/}"
-declare -A CLAVE=([bitcoin]=BITCOIN_DIR [electrs]=ELECTRS_DIR [monero]=MONERO_DIR)
-declare -A ESTANDAR=([bitcoin]=Bitcoin [electrs]=electrs-db [monero]=Monero)
-declare -A NOMBRE=([bitcoin]="Bitcoin Core" [electrs]=electrs [monero]=Monero)
-carpeta() { local v; v="$(conf "${CLAVE[$1]}")"; v="${v%/}"; echo "${v:-$DATA_DIR/${ESTANDAR[$1]}}"; }
+declare -A CLAVE=([bitcoin]=BITCOIN_DIR [knots]=KNOTS_DIR [electrs]=ELECTRS_DIR [monero]=MONERO_DIR)
+declare -A ESTANDAR=([bitcoin]=Bitcoin [knots]=/mnt/knots/Bitcoin [electrs]=electrs-db [monero]=Monero)
+declare -A NOMBRE=([bitcoin]="Bitcoin Core" [knots]="Bitcoin Knots" [electrs]=electrs [monero]=Monero)
+declare -A BLOQUES=([bitcoin]=BITCOIN_BLOCKSDIR [knots]=KNOTS_BLOCKSDIR)
+# Carpeta por defecto: dentro de DATA_DIR (la de Knots es una ruta fija)
+estandar() { [[ "${ESTANDAR[$1]}" == /* ]] && echo "${ESTANDAR[$1]}" || echo "$DATA_DIR/${ESTANDAR[$1]}"; }
+carpeta() { local v; v="$(conf "${CLAVE[$1]}")"; v="${v%/}"; echo "${v:-$(estandar "$1")}"; }
+bloques() { local v=""; [[ -n "${BLOQUES[$1]:-}" ]] && v="$(conf "${BLOQUES[$1]}")"; echo "${v%/}"; }
 origen="$(carpeta "$cadena")"
 
 # Servicios que usan la cadena, en el orden en que se paran (y al revés se arrancan)
 case "$cadena" in
   bitcoin) PARAR=(mempool-backend electrs bitcoind); PASOS=(bitcoin electrs panel) ;;
+  knots)   PARAR=(mempool-knots-backend electrs-knots bitcoind-knots); PASOS=(knots panel) ;;
   electrs) PARAR=(mempool-backend electrs); PASOS=(electrs panel) ;;
   monero)  PARAR=(xmr-explorer monerod); PASOS=(monero explorador panel) ;;
 esac
-CON_BLOQUES=""
-[[ "$cadena" == bitcoin ]] && CON_BLOQUES="$(conf BITCOIN_BLOCKSDIR)"
+CON_BLOQUES="$(bloques "$cadena")"
+[[ "$accion" != separar || -z "$CON_BLOQUES" ]] || fallo "los bloques de ${NOMBRE[$cadena]} ya van aparte (en $CON_BLOQUES): usa «mover» para llevar las bases de datos a otra carpeta"
 
 [[ "$destino" != "$origen" ]] || fallo "el destino es la carpeta que ya usa"
 [[ "$destino/" != "$origen/"* && "$origen/" != "$destino/"* ]] || fallo "el destino no puede estar dentro de la carpeta actual (ni al revés)"
-for c in bitcoin electrs monero; do
+for c in bitcoin knots electrs monero; do
   [[ "$c" == "$cadena" ]] && continue
+  [[ "$c" == knots && "$(conf INSTALL_KNOTS)" != 1 ]] && continue
   o="$(carpeta "$c")"
   [[ "$destino/" != "$o/"* && "$o/" != "$destino/"* ]] || fallo "el destino se solapa con la carpeta de ${NOMBRE[$c]} ($o)"
 done
-[[ -z "$CON_BLOQUES" || ( "$destino/" != "$CON_BLOQUES/"* && "$CON_BLOQUES/" != "$destino/"* ) ]] || fallo "el destino se solapa con los bloques de Bitcoin ($CON_BLOQUES)"
+for c in bitcoin knots; do
+  o="$(bloques "$c")"
+  [[ -z "$o" || ( "$destino/" != "$o/"* && "$o/" != "$destino/"* ) ]] || fallo "el destino se solapa con los bloques de ${NOMBRE[$c]} ($o)"
+done
 
 parar() {
   local u
@@ -75,9 +89,13 @@ preparar_destino() {
   [[ -w "$destino" ]] || fallo "no se puede escribir en $destino"
 }
 
+# Con «separar» no se copian los bloques (blk/rev*.dat y su xor.dat): se quedan en la carpeta actual
+SIN_BLOQUES=()
+[[ "$accion" == separar ]] && SIN_BLOQUES=(--exclude='/blocks/blk*.dat' --exclude='/blocks/rev*.dat' --exclude='/blocks/xor.dat')
+
 espacio() {
   local hace_falta libre ya
-  hace_falta="$(du -sb --exclude=debug.log --exclude=bitmonero.log "$origen" | cut -f1)"
+  hace_falta="$(du -sb --exclude=debug.log --exclude=bitmonero.log ${SIN_BLOQUES[@]+"${SIN_BLOQUES[@]/#--exclude=\/blocks\//--exclude=}"} "$origen" | cut -f1)"
   ya="$(du -sb "$destino" 2>/dev/null | cut -f1 || echo 0)"
   libre="$(df -B1 --output=avail "$destino" | tail -n1 | tr -d ' ')"
   info "tamaño de $origen: $((hace_falta / 1073741824)) GB · libres en el destino: $((libre / 1073741824)) GB"
@@ -90,7 +108,7 @@ sincronizar() { # pasada
   local rc=0
   set +o pipefail
   rsync -aH --delete --numeric-ids --info=progress2 --no-inc-recursive --exclude=debug.log --exclude=bitmonero.log \
-      "$origen/" "$destino/" 2>&1 \
+      ${SIN_BLOQUES[@]+"${SIN_BLOQUES[@]}"} "$origen/" "$destino/" 2>&1 \
     | tr '\r' '\n' | awk -v t0="$(date +%s)" '
         /%/ { now = systime(); if (now - last >= 30) { last = now; gsub(/^ +/, ""); printf "  %s\n", $0; fflush() } next }
         NF { print; fflush() }'
@@ -99,12 +117,19 @@ sincronizar() { # pasada
   (( rc == 0 )) || fallo "rsync ha terminado con error ($rc)"
 }
 
+poner_conf() { # CLAVE VALOR
+  if grep -qE "^$1=" "$CONF"; then sed -i "s|^$1=.*|$1=$2|" "$CONF"; else echo "$1=$2" >> "$CONF"; fi
+}
 cambiar_conf() {
   local valor="$destino" k="${CLAVE[$cadena]}"
-  [[ "$destino" == "$DATA_DIR/${ESTANDAR[$cadena]}" ]] && valor=""
+  [[ "$destino" == "$(estandar "$cadena")" && "$cadena" != knots ]] && valor=""
   cp -p "$CONF" "$CONF.bak-$(date +%Y%m%d-%H%M%S)"
-  if grep -qE "^$k=" "$CONF"; then sed -i "s|^$k=.*|$k=$valor|" "$CONF"; else echo "$k=$valor" >> "$CONF"; fi
+  poner_conf "$k" "$valor"
   info "nodo.conf: $k=${valor:-(por defecto: $destino)}"
+  if [[ "$accion" == separar ]]; then
+    poner_conf "${BLOQUES[$cadena]}" "$origen"
+    info "nodo.conf: ${BLOQUES[$cadena]}=$origen (los bloques se quedan ahí)"
+  fi
 }
 
 aplicar() {
@@ -121,8 +146,9 @@ case "$accion" in
     cambiar_conf
     aplicar
     ;;
-  copiar|mover)
+  copiar|mover|separar)
     [[ -d "$origen" ]] || fallo "no existe la carpeta actual $origen"
+    [[ "$accion" != separar || -d "$origen/blocks" ]] || fallo "en $origen no hay carpeta blocks: ¿es la carpeta de la cadena?"
     preparar_destino
     espacio
     sincronizar "1/2, con el nodo en marcha"
@@ -134,9 +160,17 @@ case "$accion" in
     else
       cambiar_conf
       aplicar
-      if (( borrar )); then
+      if (( borrar )) && [[ "$accion" == separar ]]; then
+        # Se queda solo lo que ahora es la carpeta de bloques: blocks/blk*.dat, rev*.dat y xor.dat
+        info "borrando de $origen lo que ya está en $destino (se quedan los bloques)…"
+        find "$origen" -mindepth 1 -maxdepth 1 ! -name blocks -exec rm -rf --one-file-system -- {} +
+        find "$origen/blocks" -mindepth 1 -maxdepth 1 ! -name 'blk*.dat' ! -name 'rev*.dat' ! -name xor.dat -exec rm -rf --one-file-system -- {} +
+        info "hecho: en $origen solo quedan los bloques"
+      elif (( borrar )); then
         info "borrando la carpeta antigua $origen…"
         rm -rf --one-file-system -- "$origen" && info "borrada"
+      elif [[ "$accion" == separar ]]; then
+        info "en $origen siguen también las bases de datos antiguas (chainstate, indexes, blocks/index…): ya no se usan, bórralas cuando compruebes que todo va bien"
       else
         info "la carpeta antigua $origen se queda como estaba: bórrala cuando compruebes que todo va bien"
       fi

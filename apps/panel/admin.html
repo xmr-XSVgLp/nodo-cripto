@@ -494,7 +494,7 @@
     <section>
       <h2 data-i18n>Dónde están las cadenas</h2>
       <p class="note" data-i18n>Tamaño de cada cadena y espacio libre en su disco. El tamaño se calcula al abrir esta pestaña (puede tardar un poco).</p>
-      <p class="note" data-i18n>Bitcoin Knots y Ethereum salen solo para ver su tamaño: la carpeta de Knots se elige en Cadenas → Nodos y Ethereum va en su propio LXC.</p>
+      <p class="note" data-i18n>Ethereum sale solo para ver su tamaño: va en su propio LXC.</p>
       <div class="cards" id="chainCards"><p class="st" data-i18n>Cargando…</p></div>
       <div class="row"><button id="chainRefresh" data-i18n>Actualizar</button></div>
     </section>
@@ -504,12 +504,13 @@
       <p class="note" data-i18n>La copia se hace con rsync en dos pasadas: la primera con el nodo en marcha (lo largo) y la segunda con los servicios de esa cadena parados (solo lo que ha cambiado). Al terminar se aplica con install.sh y los servicios vuelven a arrancar. El progreso sale abajo, en «Última tarea».</p>
       <form id="chainForm" class="grid">
         <label for="chainSel" data-i18n>Cadena</label>
-        <select id="chainSel"><option value="bitcoin">Bitcoin Core</option><option value="electrs">electrs</option><option value="monero">Monero</option></select>
+        <select id="chainSel"><option value="bitcoin">Bitcoin Core</option><option value="electrs">electrs</option><option value="monero">Monero</option><option value="knots" hidden>Bitcoin Knots</option></select>
         <span class="lbl" data-i18n>Qué hacer</span>
         <div class="seg">
           <input type="radio" name="chainAct" id="caMove" value="mover" checked><label for="caMove" data-i18n>Mover</label>
           <input type="radio" name="chainAct" id="caCopy" value="copiar"><label for="caCopy" data-i18n>Copiar</label>
           <input type="radio" name="chainAct" id="caUse" value="usar"><label for="caUse" data-i18n>Usar otra carpeta</label>
+          <input type="radio" name="chainAct" id="caSplit" value="separar"><label for="caSplit" data-i18n>Bases de datos a un disco rápido</label>
         </div>
         <div class="help" id="chainActHelp"></div>
         <label for="chainDest" data-i18n>Carpeta de destino</label>
@@ -1254,6 +1255,14 @@ I18N.add({
   'Bitcoin Knots y Ethereum salen solo para ver su tamaño: la carpeta de Knots se elige en Cadenas → Nodos y Ethereum va en su propio LXC.': 'Bitcoin Knots and Ethereum are shown only to see their size: the Knots folder is chosen in Chains → Nodes and Ethereum runs in its own LXC.',
   'En el LXC de Ethereum': 'In the Ethereum LXC',
   'Se elige en Cadenas → Nodos': 'Chosen in Chains → Nodes',
+  'Ethereum sale solo para ver su tamaño: va en su propio LXC.': 'Ethereum is shown only to see its size: it runs in its own LXC.',
+  'Bases de datos a un disco rápido': 'Databases to a fast disk', 'Llevar las bases de datos de': 'Move the databases of',
+  'Bases de datos (chainstate, índices)': 'Databases (chainstate, indexes)', 'Solo los bloques (blk/rev*.dat)': 'Blocks only (blk/rev*.dat)',
+  'Bitcoin Knots: bloques': 'Bitcoin Knots: blocks',
+  'Lleva a la carpeta nueva (p. ej. en un SSD o NVMe) solo las bases de datos que se consultan sin parar: chainstate, índices y el índice de bloques (unas decenas de GB). Los bloques (blk/rev*.dat, lo que más ocupa) se quedan en la carpeta actual. Sincroniza y contesta mucho más rápido.': 'Moves to the new folder (e.g. on an SSD or NVMe) only the databases that are read all the time: chainstate, indexes and the block index (a few tens of GB). The blocks (blk/rev*.dat, the bulk of it) stay in the current folder. It syncs and answers much faster.',
+  'Sus bloques ya van aparte, en {d}.': 'Its blocks are already separate, in {d}.',
+  'Borrar de la carpeta actual las bases de datos ya copiadas (los bloques se quedan)': 'Delete the copied databases from the current folder (the blocks stay)',
+  'Cuando termine, se borrarán de {o} las bases de datos ya copiadas (los bloques se quedan). ¿Seguro?': 'When finished, the copied databases will be deleted from {o} (the blocks stay). Sure?',
   'Reiniciar el LXC': 'Restart the LXC',
   'Reinicia el contenedor de Ethereum sin perder la sincronización (p. ej. tras cambiar los DNS): primero para Nimbus y luego Reth, esperando a que cada uno guarde lo que tiene en memoria (Reth puede tardar varios minutos), y después reinicia el LXC. Los servicios vuelven a arrancar solos.': 'Restarts the Ethereum container without losing sync progress (e.g. after changing DNS): it first stops Nimbus and then Reth, waiting for each to save what it has in memory (Reth may take several minutes), and then restarts the LXC. The services start again on their own.',
   'Reiniciar el LXC de forma segura': 'Safely restart the LXC',
@@ -1302,9 +1311,9 @@ const ICON = {
   // Engranaje (Feather Icons «settings», MIT)
   config: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
 };
-const CHAIN_NAME = { bitcoin: 'Bitcoin Core', electrs: 'electrs', monero: 'Monero', knots: 'Bitcoin Knots', 'knots-electrs': 'electrs (Knots)',
+const CHAIN_NAME = { bitcoin: 'Bitcoin Core', electrs: 'electrs', monero: 'Monero', knots: 'Bitcoin Knots', 'knots-bloques': 'Bitcoin Knots: bloques', 'knots-electrs': 'electrs (Knots)',
   eth: 'Ethereum', 'eth-reth': 'Ethereum: Reth', 'eth-nimbus': 'Ethereum: Nimbus', 'eth-historial': 'Ethereum: historial (disco duro)' };
-const CHAIN_STD = { bitcoin: 'Bitcoin', electrs: 'electrs-db', monero: 'Monero' };
+const CHAIN_STD = { bitcoin: 'Bitcoin', electrs: 'electrs-db', monero: 'Monero', knots: 'knots/Bitcoin' };
 const DAYS = [['1', 'L'], ['2', 'M'], ['3', 'X'], ['4', 'J'], ['5', 'V'], ['6', 'S'], ['7', 'D']];
 const gb = (b) => b == null ? '—' : b >= 1e12 ? `${(b / 1e12).toLocaleString(I18N.locale, { maximumFractionDigits: 2 })} TB` : b >= 1e9 ? `${Math.round(b / 1e9).toLocaleString(I18N.locale)} GB` : b >= 1e6 ? `${Math.round(b / 1e6)} MB` : `${Math.round(b / 1e3)} kB`;
 
@@ -2167,7 +2176,7 @@ function renderChains() {
   $('chainCards').innerHTML = [...d.chains, ...(d.extra || [])].map((c) => {
     if (c.error) return `<div class="card"><b>${esc(CHAIN_NAME[c.id] || c.id)}</b><div class="meta"><span class="msg err">${esc(c.error)}</span></div></div>`;
     const f = c.fs; const used = f && f.total ? (f.total - f.free) / f.total * 100 : 0;
-    const donde = c.remoto ? t('En el LXC de Ethereum') : c.id.startsWith('knots') ? t('Se elige en Cadenas → Nodos') : '';
+    const donde = c.remoto ? t('En el LXC de Ethereum') : c.id === 'knots' && d.knotsBlocksDir ? t('Bases de datos (chainstate, índices)') : c.id === 'knots-bloques' ? t('Solo los bloques (blk/rev*.dat)') : '';
     const tag = !c.exists ? `<span class="tag bad">${esc(t('no existe'))}</span>` : c.has ? `<span class="tag ok">${esc(t('con la cadena'))}</span>` : `<span class="tag warn">${esc(t('vacía'))}</span>`;
     return `<div class="card"><b>${esc(CHAIN_NAME[c.id])}</b>${tag}
       <div class="path">${esc(c.dir)}</div>${donde ? `<div class="meta">${esc(donde)}</div>` : ''}
@@ -2182,9 +2191,19 @@ function renderChains() {
   chainForm();
 }
 function chainForm() {
-  const c = $('chainSel').value, act = radio('chainAct');
-  $('chainActHelp').textContent = t({ mover: 'Copia la cadena a la carpeta nueva y el nodo pasa a usarla.', copiar: 'Hace una copia en otra carpeta (p. ej. para otro nodo o como copia de seguridad). El nodo sigue usando la actual.', usar: 'El nodo pasa a usar esa carpeta sin copiar nada: si ya tiene la cadena sincronizada, sigue desde ahí; si está vacía, sincroniza desde cero.' }[act]);
-  $('chainDelLbl').hidden = $('chainDelRow').hidden = act !== 'mover';
+  const d = chainsData || {};
+  const ko = document.querySelector('#chainSel option[value="knots"]'); ko.hidden = ko.disabled = !d.knots;
+  if (!d.knots && $('chainSel').value === 'knots') $('chainSel').value = 'bitcoin';
+  const c = $('chainSel').value;
+  // Separar: solo Core y Knots, y solo si sus bloques aún están dentro de su carpeta
+  const yaAparte = c === 'bitcoin' ? !!d.blocksDir : c === 'knots' ? !!d.knotsBlocksDir : true;
+  $('caSplit').disabled = !['bitcoin', 'knots'].includes(c) || yaAparte;
+  if ($('caSplit').disabled && $('caSplit').checked) $('caMove').checked = true;
+  const act = radio('chainAct');
+  $('chainActHelp').textContent = t({ mover: 'Copia la cadena a la carpeta nueva y el nodo pasa a usarla.', copiar: 'Hace una copia en otra carpeta (p. ej. para otro nodo o como copia de seguridad). El nodo sigue usando la actual.', usar: 'El nodo pasa a usar esa carpeta sin copiar nada: si ya tiene la cadena sincronizada, sigue desde ahí; si está vacía, sincroniza desde cero.', separar: 'Lleva a la carpeta nueva (p. ej. en un SSD o NVMe) solo las bases de datos que se consultan sin parar: chainstate, índices y el índice de bloques (unas decenas de GB). Los bloques (blk/rev*.dat, lo que más ocupa) se quedan en la carpeta actual. Sincroniza y contesta mucho más rápido.' }[act])
+    + (['bitcoin', 'knots'].includes(c) && yaAparte ? ' ' + t('Sus bloques ya van aparte, en {d}.', { d: c === 'bitcoin' ? d.blocksDir : d.knotsBlocksDir }) : '');
+  $('chainDelLbl').hidden = $('chainDelRow').hidden = act !== 'mover' && act !== 'separar';
+  $('chainDelRow').querySelector('span').textContent = act === 'separar' ? t('Borrar de la carpeta actual las bases de datos ya copiadas (los bloques se quedan)') : t('Borrarla al terminar (si no, se queda para que la borres tú)');
   const mounts = (chainsData && chainsData.mounts) || [];
   $('chainDestList').innerHTML = mounts.filter((m) => !m.system || mounts.length === 1).map((m) => `<option value="${esc(`${m.path === '/' ? '' : m.path}/${CHAIN_STD[c]}`)}"></option>`).join('');
   const ex = mounts.find((m) => !m.system);
@@ -2197,10 +2216,12 @@ $('chainRefresh').addEventListener('click', loadChains);
 $('chainGo').addEventListener('click', async () => {
   const chain = $('chainSel').value, action = radio('chainAct'), dest = $('chainDest').value.trim();
   if (!dest) return msg($('chainMsg'), t('Pon la carpeta de destino.'), false);
-  const accion = t({ mover: 'Mover', copiar: 'Copiar', usar: 'Usar otra carpeta' }[action]);
+  const accion = t({ mover: 'Mover', copiar: 'Copiar', usar: 'Usar otra carpeta', separar: 'Llevar las bases de datos de' }[action]);
   if (!confirm(t('{accion} {cadena} a {dest}. Los servicios de esa cadena se pararán un rato al final de la copia. ¿Seguir?', { accion, cadena: CHAIN_NAME[chain], dest }))) return;
-  const del = action === 'mover' && $('chainDel').checked;
-  if (del) { const o = chainsData?.chains.find((c) => c.id === chain)?.dir || ''; if (!confirm(t('Se borrará la carpeta antigua ({o}) cuando termine. ¿Seguro?', { o }))) return; }
+  const del = (action === 'mover' || action === 'separar') && $('chainDel').checked;
+  const o = [...(chainsData?.chains || []), ...(chainsData?.extra || [])].find((c) => c.id === chain)?.dir || '';
+  if (del && action === 'separar' && !confirm(t('Cuando termine, se borrarán de {o} las bases de datos ya copiadas (los bloques se quedan). ¿Seguro?', { o }))) return;
+  if (del && action === 'mover' && !confirm(t('Se borrará la carpeta antigua ({o}) cuando termine. ¿Seguro?', { o }))) return;
   $('chainGo').disabled = true; $('chainMsg').textContent = '';
   try { await api('chain', { action, chain, dest, deleteSource: del }); msg($('chainMsg'), t('Empezada: mira «Última tarea».'), true); load(false).catch(() => {}); }
   catch (err) { msg($('chainMsg'), err.message, false); }

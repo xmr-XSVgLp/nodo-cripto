@@ -94,6 +94,9 @@ KNOTS_MIN_SIGS=3
 # Carpetas de su cadena y de su electrs
 KNOTS_DIR=/mnt/knots/Bitcoin
 KNOTS_ELECTRS_DIR=/mnt/knots/electrs-db
+# Bloques de Knots en otra carpeta (blocksdir), p. ej. en un disco duro, con KNOTS_DIR en un SSD. Lo pone el panel
+# (Cadenas → Carpetas → «Bases de datos a un disco rápido»). Vacío = dentro de KNOTS_DIR.
+# KNOTS_BLOCKSDIR=
 KNOTS_DBCACHE=2048
 # Por dónde se conecta: tor (los otros nodos no ven tu IP) o internet (más rápido; ven tu IP).
 # local = solo desde tu Bitcoin Core (red interna); solo sirve con una versión de Knots de la misma cadena que Core.

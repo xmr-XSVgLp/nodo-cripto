@@ -217,6 +217,10 @@ function chainDir(c) {
   return own || `${(v.DATA_DIR || '/mnt/Blockchain').replace(/\/+$/, '')}/${CHAIN_KEYS[c][1]}`;
 }
 function chainDirs() { return Object.keys(CHAIN_KEYS).map(chainDir); }
+// Bitcoin Knots (no está en CHAIN_KEYS: su carpeta se elige en Cadenas → Nodos, pero se puede mover o separar)
+function knotsDir() { return noSlash(readConf(['KNOTS_DIR']).KNOTS_DIR) || '/mnt/knots/Bitcoin'; }
+// Carpetas de bloques aparte (BITCOIN_BLOCKSDIR / KNOTS_BLOCKSDIR)
+function blocksDirs() { const v = readConf(['BITCOIN_BLOCKSDIR', 'KNOTS_BLOCKSDIR']); return [noSlash(v.BITCOIN_BLOCKSDIR), noSlash(v.KNOTS_BLOCKSDIR)].filter(Boolean); }
 
 function readConf(keys = Object.keys(SETTINGS)) {
   const vals = {};
@@ -377,13 +381,16 @@ async function chainsState() {
   const blocks = readConf(['BITCOIN_BLOCKSDIR']).BITCOIN_BLOCKSDIR || '';
   // Solo para ver tamaño y espacio libre: Bitcoin Knots (su carpeta se elige en Cadenas → Nodos) y Ethereum (en su LXC)
   const extra = [];
-  const k = readConf(['INSTALL_KNOTS', 'KNOTS_DIR', 'KNOTS_ELECTRS_DIR', 'KNOTS_EXPLORADOR']);
+  const k = readConf(['INSTALL_KNOTS', 'KNOTS_DIR', 'KNOTS_ELECTRS_DIR', 'KNOTS_EXPLORADOR', 'KNOTS_BLOCKSDIR']);
   if (k.INSTALL_KNOTS === '1') {
-    const dirs = [['knots', noSlash(k.KNOTS_DIR) || '/mnt/knots/Bitcoin', 'bitcoin'], ['knots-electrs', noSlash(k.KNOTS_ELECTRS_DIR) || '/mnt/knots/electrs-db', 'electrs']];
+    const kb = noSlash(k.KNOTS_BLOCKSDIR);
+    const dirs = [['knots', noSlash(k.KNOTS_DIR) || '/mnt/knots/Bitcoin', 'bitcoin'], ...(kb ? [['knots-bloques', kb, 'bloques']] : []),
+      ['knots-electrs', noSlash(k.KNOTS_ELECTRS_DIR) || '/mnt/knots/electrs-db', 'electrs']];
     for (const [id, dir, tipo] of dirs) {
       const exists = fs.existsSync(dir);
       if (id === 'knots-electrs' && k.KNOTS_EXPLORADOR !== '1' && !exists) continue;
-      extra.push({ id, dir, exists, has: exists && hasChain(tipo, dir), bytes: exists ? await dirSize(dir) : null, fs: await dfInfo(dir) });
+      const has = exists && (tipo === 'bloques' ? fs.existsSync(path.join(dir, 'blocks')) : hasChain(tipo, dir));
+      extra.push({ id, dir, exists, has, bytes: exists ? await dirSize(dir) : null, fs: await dfInfo(dir) });
     }
   }
   if (eth.instalado()) {
@@ -394,7 +401,7 @@ async function chainsState() {
       }
     } catch (e) { extra.push({ id: 'eth', error: e.message, remoto: true }); }
   }
-  return { chains, extra, mounts: await mountList(), blocksDir: blocks };
+  return { chains, extra, mounts: await mountList(), blocksDir: blocks, knots: k.INSTALL_KNOTS === '1', knotsBlocksDir: noSlash(k.KNOTS_BLOCKSDIR) || '' };
 }
 
 // Discos montados donde podría ir una cadena (para sugerir destinos)
@@ -809,18 +816,20 @@ async function handle(req, res, url, services) {
       const { action, chain, dest, deleteSource } = await readBody(req);
       const bin = path.join(BIN, 'nodo-cadena');
       if (!fs.existsSync(bin)) return send(res, 409, { error: 'Falta nodo-cadena: ejecuta ./install.sh panel en el nodo.' });
-      if (!['mover', 'copiar', 'usar'].includes(action)) return send(res, 400, { error: 'Acción no válida.' });
-      if (!CHAIN_KEYS[chain]) return send(res, 400, { error: 'Cadena no válida.' });
+      if (!['mover', 'copiar', 'usar', 'separar'].includes(action)) return send(res, 400, { error: 'Acción no válida.' });
+      const conKnots = readConf(['INSTALL_KNOTS']).INSTALL_KNOTS === '1';
+      if (!CHAIN_KEYS[chain] && !(chain === 'knots' && conKnots)) return send(res, 400, { error: 'Cadena no válida.' });
+      if (action === 'separar' && !['bitcoin', 'knots'].includes(chain)) return send(res, 400, { error: 'Separar bases de datos y bloques solo vale para Bitcoin Core y Bitcoin Knots.' });
       const d = String(dest || '').trim().replace(/\/+$/, '');
       if (!RUTA(d)) return send(res, 400, { error: 'Pon una ruta absoluta sin espacios (p. ej. /mnt/disco2/Bitcoin).' });
-      const cur = chainDir(chain);
+      const cur = chain === 'knots' ? knotsDir() : chainDir(chain);
       if (d === cur) return send(res, 400, { error: 'Es la carpeta que ya usa.' });
-      for (const o of [...chainDirs(), readConf(['BITCOIN_BLOCKSDIR']).BITCOIN_BLOCKSDIR].filter(Boolean)) {
+      for (const o of [...chainDirs(), ...(conKnots ? [knotsDir()] : []), ...blocksDirs()].filter(Boolean)) {
         if (o !== cur && (d === o || d.startsWith(`${o}/`) || o.startsWith(`${d}/`))) return send(res, 400, { error: `Se solapa con ${o}.` });
       }
       if (d.startsWith(`${cur}/`) || cur.startsWith(`${d}/`)) return send(res, 400, { error: 'El destino no puede estar dentro de la carpeta actual (ni al revés).' });
       const args = [action, chain, d];
-      if (action === 'mover' && deleteSource === true) args.push('--borrar-origen');
+      if ((action === 'mover' || action === 'separar') && deleteSource === true) args.push('--borrar-origen');
       sizeCache.clear();
       const j = await startTask(`nodo-cadena ${args.join(' ')}`, bin, args);
       return send(res, 200, { ok: true, job: j.unit });
