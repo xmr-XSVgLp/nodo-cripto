@@ -114,6 +114,9 @@ sincronizar() { # pasada
         NF { print; fflush() }'
   rc=${PIPESTATUS[0]}
   set -o pipefail
+  # 24 = archivos que han desaparecido mientras se copiaban: normal en la 1.ª pasada, con el nodo en marcha
+  # (la 2.ª, con los servicios parados, copia lo que falte)
+  if (( rc == 24 )) && [[ "$1" == 1/2* ]]; then info "algunos archivos han cambiado durante la copia: se recogen en la 2.ª pasada"; rc=0; fi
   (( rc == 0 )) || fallo "rsync ha terminado con error ($rc)"
 }
 
