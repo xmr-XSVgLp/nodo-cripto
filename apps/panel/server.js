@@ -653,7 +653,7 @@ async function priceRound() {
 // se reintenta más tarde (1 h, 2 h… hasta 6 h; si la fuente limita las peticiones, 429, a los 15 min). Va dentro
 // de la vuelta de precios, así que no se cruza con ella. De CoinGecko, una sola por vuelta (su límite es bajo y ya
 // se le piden los precios y las gráficas), y ninguna mientras sus precios estén fallando.
-const descargas = { pendientes: [], errores: {} };   // estado para /api/precios.json
+const descargas = { pendientes: [], errores: {} };   // estado para /api/prices.json
 const reintentos = {};
 async function descargarHistorial(max) {
   const dir = admin.precioDir(), q = admin.precioPares();
@@ -736,7 +736,7 @@ function preciosVista() {
   }
   return v;
 }
-// /api/precios.json: todos los precios de todas las fuentes
+// /api/prices.json: todos los precios de todas las fuentes
 async function preciosJson() {
   const red = admin.precioRed();
   const activas = admin.precioFuentes();
@@ -1162,7 +1162,8 @@ http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     return res.end(JSON.stringify(preciosVista()));
   }
-  if (url === '/api/precios.json' || url === '/api/precios') {
+  // /api/precios.json es el nombre anterior: se mantiene para quien ya lo use
+  if (['/api/prices.json', '/api/precios.json', '/api/precios'].includes(url)) {
     preciosJson().then((j) => {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
       res.end(JSON.stringify(j, null, 2));

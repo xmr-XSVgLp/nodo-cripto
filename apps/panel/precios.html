@@ -310,7 +310,7 @@ function paintStatus() {
   $('note').innerHTML = esc(t('Precio de {fuentes}; pedidos por {via} desde el nodo cada {min} min.', { fuentes, via, min: Math.round((j.intervalMs || 300000) / 60000) })
     + ' ' + t(cg ? 'Gráficas y variaciones de CoinGecko (las gráficas cada 30 min, últimos 7 días).' : 'Sin gráficas: CoinGecko está desactivada o no responde.')
     + (j.nextAt ? ' ' + t('Próxima actualización en {t}.', { t: ago(Math.max(0, j.nextAt - Date.now())) }) : '') + ' ' + t('Se cambia en Admin → Precios.'))
-    + ` <a href="api/precios.json" target="_blank" rel="noopener">${esc(t('Todos los precios en JSON'))}</a>`;
+    + ` <a href="api/prices.json" target="_blank" rel="noopener">${esc(t('Todos los precios en JSON'))}</a>`;
 }
 const updatedLabel = () => { if (last) $('updated').textContent = t('precios de hace {t}', { t: ago(Date.now() - last) }); };
 setInterval(updatedLabel, 1000);
@@ -648,7 +648,7 @@ function pintarSwap(box, aviso, cargando) {
 }
 
 async function cargarFuentes() {
-  try { pj = await (await fetch('api/precios.json', { cache: 'no-store' })).json(); } catch { return; }
+  try { pj = await (await fetch('api/prices.json', { cache: 'no-store' })).json(); } catch { return; }
   pintarExtremos(); cargarExtremos(); pintarMenus(); pintarDetalle(); cargarHistorial();
 }
 function cambiarVista() {
