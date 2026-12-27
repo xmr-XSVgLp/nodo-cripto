@@ -480,7 +480,7 @@ async function getJson(url) {
   const proxy = red === 'tor' ? ['--socks5-hostname', '127.0.0.1:9050'] : [];
   let out;
   try {
-    out = await run('curl', ['-sS', '--fail', '--max-time', '45', ...proxy,
+    out = await run('curl', ['-sS', '--fail', '-L', '--max-redirs', '3', '-b', '', '--max-time', '45', ...proxy,
       '-H', 'Accept: application/json', '-A', 'Mozilla/5.0', url], 50000);
   } catch (e) {
     if (red === 'tor' && /\(7\)|\(97\)|port 9050/.test(e.message)) {
@@ -488,7 +488,14 @@ async function getJson(url) {
     }
     throw e;
   }
-  try { return JSON.parse(out); } catch { throw new Error('la respuesta no es JSON'); }
+  try { return JSON.parse(out); } catch {
+    // Suele ser una página de bloqueo (p. ej. de Cloudflare a las salidas de Tor): se enseña su principio
+    if (/incapsula|_Incapsula_|cf-chl|challenge-platform|<iframe/i.test(out)) {
+      throw new Error(`no deja pasar la petición: pide una comprobación anti-bots en el navegador${red === 'tor' ? ' (bloquea las salidas de Tor; desactívala o pide los precios por internet)' : ''}`);
+    }
+    const ini = out.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+    throw new Error(`la respuesta no es JSON${ini ? `: «${ini}»` : ' (vacía)'}`);
+  }
 }
 const cgGet = (pathq) => getJson(`${CG}${pathq}`);
 async function refreshCharts() {

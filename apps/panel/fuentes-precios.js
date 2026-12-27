@@ -63,7 +63,7 @@ async function xbtlive(get) {
 const FUENTES = [
   { id: 'coingecko', nombre: 'CoinGecko', web: 'https://www.coingecko.com', pares: ['btc_eur', 'xmr_eur', 'xmr_btc'], nota: 'Gráficas, variaciones y capitalización' },
   { id: 'kraken', nombre: 'Kraken', web: 'https://www.kraken.com', pares: PARES, pedir: kraken, nota: 'Monero no está en todos los países' },
-  { id: 'bitstamp', nombre: 'Bitstamp', web: 'https://www.bitstamp.net', pares: ['btc_eur', 'btc_usd'], pedir: bitstamp },
+  { id: 'bitstamp', nombre: 'Bitstamp', web: 'https://www.bitstamp.net', pares: ['btc_eur', 'btc_usd'], pedir: bitstamp, nota: 'Bloquea las peticiones por Tor' },
   { id: 'coinbase', nombre: 'Coinbase', web: 'https://www.coinbase.com', pares: ['btc_eur', 'btc_usd'], pedir: coinbase },
   { id: 'mempool', nombre: 'mempool.space', web: 'https://mempool.space', pares: ['btc_eur', 'btc_usd'], pedir: mempool },
   { id: 'xbtlive', nombre: 'xbt.live', web: 'https://xbt.live', pares: ['btc_eur', 'btc_usd'], pedir: xbtlive, nota: 'La que usa el mempool de Knots' },

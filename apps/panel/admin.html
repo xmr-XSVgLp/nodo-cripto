@@ -1116,6 +1116,7 @@ I18N.add({
   "Gráficas, variaciones y capitalización": "Charts, changes and market cap",
   "Monero no está en todos los países": "Monero isn't available in every country",
   "La que usa el mempool de Knots": "The one the Knots mempool uses",
+  "Bloquea las peticiones por Tor": "Blocks requests over Tor",
   "desactivada": "off", "esperando…": "waiting…", "hace {t}": "{t} ago", "Subir": "Move up", "Bajar": "Move down",
   "Orden": "Order", "Fuente": "Source", "Próxima vuelta": "Next round", "Por dónde se piden": "How they're fetched",
   "Programas": "Programs",
@@ -2369,7 +2370,7 @@ async function prNow() {
     const j = await (await fetch('api/precios.json', { cache: 'no-store' })).json();
     prUltimo = j;
     if (!prMeta) { prMeta = j.fuentes.map(({ id, nombre, web, pares }) => ({ id, nombre, web, pares })); }
-    prMeta.forEach((m) => { m.nota = { coingecko: 'Gráficas, variaciones y capitalización', kraken: 'Monero no está en todos los países', xbtlive: 'La que usa el mempool de Knots' }[m.id]; });
+    prMeta.forEach((m) => { m.nota = { coingecko: 'Gráficas, variaciones y capitalización', kraken: 'Monero no está en todos los países', bitstamp: 'Bloquea las peticiones por Tor', xbtlive: 'La que usa el mempool de Knots' }[m.id]; });
     const red = j.conexion === 'no' ? t('no se piden') : j.conexion === 'internet' ? t('internet (directo)') : 'Tor (127.0.0.1:9050)';
     const princ = Object.entries(j.precios || {}).map(([p, x]) => `${PR_PARES[p]} ${p === 'xmr_btc' ? nf(x.precio, 6) : nf(x.precio, x.precio >= 1000 ? 0 : 2)} (${String(x.fuente).split('+').map((f) => (prMeta.find((m) => m.id === f) || { nombre: f }).nombre).join(' + ')})`).join(' · ');
     $('prNow').innerHTML = `<span>${esc(t('Ahora'))}</span><span>${esc(red)}</span><span>${esc(t('Precios'))}</span><span>${esc(princ || '—')}</span>`
