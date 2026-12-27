@@ -413,8 +413,9 @@ async function chainsState() {
       ['knots-electrs', noSlash(k.KNOTS_ELECTRS_DIR) || '/mnt/knots/electrs-db', 'electrs']];
     for (const [id, dir, tipo] of dirs) {
       const exists = fs.existsSync(dir);
-      if (id === 'knots-electrs' && k.KNOTS_EXPLORADOR !== '1' && !exists) continue;
       const has = exists && (tipo === 'bloques' ? fs.existsSync(path.join(dir, 'blocks')) : hasChain(tipo, dir));
+      // electrs de Knots: solo si está activado o su carpeta tiene un índice (una carpeta vacía no cuenta)
+      if (id === 'knots-electrs' && k.KNOTS_EXPLORADOR !== '1' && !has) continue;
       extra.push({ id, dir, exists, has, bytes: exists ? await dirSize(dir) : null, fs: await dfInfo(dir) });
     }
   }
