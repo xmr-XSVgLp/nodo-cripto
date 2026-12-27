@@ -15,6 +15,7 @@ const eth = require('./eth');
 const avisos = require('./avisos');
 const vigilancia = require('./vigilancia');
 const analizador = require('./analizador');
+const FP = require('./fuentes-precios');
 
 const HOME = os.homedir();
 const HASH_FILE = path.join(HOME, '.nodo-admin');
@@ -132,6 +133,8 @@ const SETTINGS = {
   KNOTS_SYNC: { group: 'red', check: (v) => ['internet', 'tor', 'local'].includes(v) },
   // Precios (CoinGecko): por Tor, directos por internet o no pedirlos
   PRECIOS_RED: { group: 'precios', check: (v) => ['tor', 'internet', 'no'].includes(v) },
+  // Fuentes activas, en orden de prioridad (vacío: todas). Ver fuentes-precios.js
+  PRECIOS_FUENTES: { group: 'precios', check: (v) => FP.listaValida(v) },
   // Horario de conexión
   HORARIO: { group: 'horario', check: b01 },
   HORARIO_DESDE: { group: 'horario', check: HHMM },
@@ -159,10 +162,11 @@ function crossCheck(group, v, secretsIn) {
     if (v.TOR_ACTIVO === '0' && v.BITCOIN_TOR_ONLY === '1') return 'Sin Tor, Bitcoin no puede ir «solo por Tor».';
     if (v.TOR_ACTIVO === '0' && v.XMR_SYNC === 'tor') return 'Sin Tor, Monero no puede sincronizar por Tor.';
     if (v.TOR_ACTIVO === '0' && v.KNOTS_SYNC === 'tor' && readConf(['INSTALL_KNOTS']).INSTALL_KNOTS === '1') return 'Sin Tor, Bitcoin Knots no puede ir por Tor: elige «por internet».';
-    if (v.TOR_ACTIVO === '0' && precioRed() === 'tor') return 'Sin Tor, los precios no se pueden pedir por Tor: cámbialo antes en Red → Precios.';
+    if (v.TOR_ACTIVO === '0' && precioRed() === 'tor') return 'Sin Tor, los precios no se pueden pedir por Tor: cámbialo antes en Admin → Precios.';
     if (v.BITCOIN_PRIVATEBROADCAST === '1' && v.BITCOIN_TOR_ONLY !== '1') return 'El envío privado de transacciones necesita «solo por Tor».';
   }
   if (group === 'precios' && v.PRECIOS_RED === 'tor' && readConf(['TOR_ACTIVO']).TOR_ACTIVO === '0') return 'Tor está desactivado (Red → General): elige «Internet» o «No pedirlos».';
+  if (group === 'precios' && !FP.leerLista(v.PRECIOS_FUENTES).length) return 'Deja al menos una fuente activa (o elige «No pedirlos»).';
   if (group === 'horario' && v.HORARIO === '1' && v.HORARIO_DESDE === v.HORARIO_HASTA) return 'La franja no puede empezar y acabar a la misma hora.';
   if (group === 'backup') {
     const d = v.BACKUP_DESTINO;
@@ -920,11 +924,13 @@ function precioRed() {
   const v = CONF ? readConf(['PRECIOS_RED']).PRECIOS_RED : '';
   return ['tor', 'internet', 'no'].includes(v) ? v : 'tor';
 }
+// Fuentes activas en orden de prioridad
+function precioFuentes() { return FP.leerLista(CONF ? readConf(['PRECIOS_FUENTES']).PRECIOS_FUENTES : ''); }
 let preciosCb = null;
 const alCambiarPrecios = (fn) => { preciosCb = fn; };
 function avisarPrecios() { try { if (preciosCb) preciosCb(); } catch { /* el bucle de precios sigue con su horario */ } }
 
-module.exports = { handle, precioRed, alCambiarPrecios };
+module.exports = { handle, precioRed, precioFuentes, alCambiarPrecios };
 
 // "node admin.js --hash": lee la contraseña por la entrada estándar e imprime su hash (lo usa install.sh)
 if (require.main === module && process.argv[2] === '--hash') {
