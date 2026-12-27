@@ -242,7 +242,17 @@
   .term-bar:hover .td::after { opacity: 1; }
   .term-bar .td-close::after { content: '×'; font-size: 11px; } .term-bar .td-min::after { content: '−'; font-size: 11px; } .term-bar .td-max::after { content: '+'; font-size: 11px; }
   .term-bar .td:focus-visible { outline: 2px solid #58a6ff; outline-offset: 2px; }
-  .term.min pre.term-body { display: none; } .term.min .term-bar { border-bottom: 0; }
+  .term.min pre.term-body, .term.min .term-tabs { display: none; } .term.min .term-bar { border-bottom: 0; }
+  /* Pestañas de la terminal (como las de Terminal de macOS): «updates» (la última tarea) y «sincronización» */
+  .term-tabs { display: flex; gap: 6px; padding: 6px 8px; background: #11161d; border-bottom: 1px solid #21262d; }
+  .term-tabs button { flex: 1; min-width: 0; padding: 5px 10px; border: 0; border-radius: 8px; background: transparent; color: #8b949e; cursor: pointer;
+    font: 12px "JetBrains Mono", "Fira Code", "Cascadia Code", "DejaVu Sans Mono", ui-monospace, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .term-tabs button:hover { background: #1b222c; color: #c9d1d9; }
+  .term-tabs button.on { background: #2d333b; color: #e6edf3; font-weight: 600; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .06); }
+  .term-tabs button i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #3fb950; margin-right: 7px; vertical-align: 1px; animation: termpulso 1.2s ease-in-out infinite; }
+  .term-tabs button i[hidden] { display: none; }
+  .term.max .term-tabs { flex: none; }
+  pre.term-body[hidden] { display: none; }
   /* La terminal no va dentro de una tarjeta: flota sobre el fondo */
   #jobBox { background: none; border: 0; padding: 0; }
   #jobBox h2 { margin-left: 2px; } #jobBox .note { margin: 0 2px 4px; }
@@ -870,7 +880,9 @@
       <button type="button" class="td td-close" id="termClose" title="Cerrar (queda un icono abajo a la derecha)" aria-label="Cerrar la terminal" data-i18n-attr="title,aria-label"></button>
       <button type="button" class="td td-min" id="termMin" title="Minimizar" aria-label="Minimizar la terminal" data-i18n-attr="title,aria-label"></button>
       <button type="button" class="td td-max" id="termMax" title="Maximizar" aria-label="Maximizar la terminal" data-i18n-attr="title,aria-label"></button>
-      <span id="jobTitle">nodo@nodo-cripto</span></div><pre id="jobLog" class="term-body"></pre></div>
+      <span id="jobTitle">nodo@nodo-cripto</span></div>
+      <div class="term-tabs" role="tablist"><button type="button" role="tab" data-ttab="updates" id="ttUpd"><i id="ttUpdRun" hidden></i>updates</button><button type="button" role="tab" data-ttab="sincro" id="ttSin" data-i18n>sincronización</button></div>
+      <pre id="jobLog" class="term-body"></pre><pre id="syncLog" class="term-body" hidden></pre></div>
   </section>
   <button type="button" class="term-fab" id="termFab" hidden title="Mostrar la terminal" aria-label="Mostrar la terminal" data-i18n-attr="title,aria-label">
     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="2.5"/><path d="m7 9 3 3-3 3M12.5 15H17"/></svg><i></i></button>
@@ -1273,6 +1285,7 @@ I18N.add({
   'Cambiar contraseña': 'Change password', 'Las dos contraseñas nuevas no coinciden.': 'The two new passwords don\'t match.',
   'Contraseña cambiada. Las demás sesiones se han cerrado.': 'Password changed. Other sessions have been closed.',
   // Tareas y mensajes
+  'sincronización': 'sync', '(sin tareas todavía)': '(no tasks yet)', 'inicio': 'start', 'bloque': 'block', '(esperando a que avance alguna cadena…)': '(waiting for a chain to move…)',
   'Última tarea': 'Last task', 'en marcha…': 'running…', 'terminada bien': 'finished OK', 'terminada con error': 'finished with an error', '(sin salida todavía)': '(no output yet)',
   'No había nada que cambiar.': 'Nothing to change.', 'Guardado. Aplicando…': 'Saved. Applying…', 'Guardado.': 'Saved.',
   'Sesión caducada: vuelve a entrar.': 'Session expired: log in again.', 'Contraseña incorrecta.': 'Wrong password.',
@@ -1528,16 +1541,22 @@ function showJob(j) {
     (j.running ? `<b style="color:var(--warn)">${esc(t('en marcha…'))}</b>` : j.ok ? `<b style="color:var(--ok)">${esc(t('terminada bien'))}</b>` : `<b style="color:var(--bad)">${esc(t('terminada con error'))}</b>`);
   const pre = $('jobLog'); const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
   pre.innerHTML = j.log ? ansiHtml(j.log) : esc(t('(sin salida todavía)'));
-  $('jobTitle').textContent = `nodo@nodo-cripto:~/nodo-cripto$ ${j.steps.join(' ')}`;
+  if (termTab === 'updates') $('jobTitle').textContent = `nodo@nodo-cripto:~/nodo-cripto$ ${j.steps.join(' ')}`;
   if (atEnd) pre.scrollTop = pre.scrollHeight;
 }
 let lastJob = null, lastJobRunning = false;
 
 // Ventana de la terminal: normal, minimizada (solo la barra), maximizada o cerrada (solo el icono flotante).
 // Se recuerda en el navegador.
+let termTab = (() => { try { return localStorage.getItem('nodo-term-tab') === 'sincro' ? 'sincro' : 'updates'; } catch { return 'updates'; } })();
 let termEstado = (() => { try { return localStorage.getItem('nodo-term') || 'normal'; } catch { return 'normal'; } })();
 function aplicarTerm() {
-  const hay = !!lastJob;
+  const hay = true;   // con la pestaña «sincronización» la terminal tiene algo que enseñar aunque no haya tareas
+  $('ttUpdRun').hidden = !lastJobRunning;
+  for (const b of document.querySelectorAll('[data-ttab]')) { b.classList.toggle('on', b.dataset.ttab === termTab); b.setAttribute('aria-selected', b.dataset.ttab === termTab); }
+  $('jobLog').hidden = termTab !== 'updates'; $('syncLog').hidden = termTab !== 'sincro';
+  if (termTab === 'sincro') $('jobTitle').textContent = 'nodo@nodo-cripto: ' + t('sincronización');
+  else if (!lastJob) { $('jobTitle').textContent = 'nodo@nodo-cripto'; $('jobLog').textContent = t('(sin tareas todavía)'); }
   const cerrada = termEstado === 'cerrada';
   $('jobBox').hidden = !hay || cerrada;
   $('termFab').hidden = !hay || !cerrada;
@@ -1552,8 +1571,52 @@ function ponerTerm(e) {
   termEstado = e;
   try { localStorage.setItem('nodo-term', e); } catch { /* sin almacenamiento */ }
   aplicarTerm();
-  if (e !== 'cerrada' && e !== 'min') { const pre = $('jobLog'); pre.scrollTop = pre.scrollHeight; }
+  if (e !== 'cerrada' && e !== 'min') { const pre = $(termTab === 'sincro' ? 'syncLog' : 'jobLog'); pre.scrollTop = pre.scrollHeight; }
+  sincroPedir();
 }
+
+// Pestañas de la terminal. «sincronización»: una línea cada vez que avanza una cadena o un índice
+// ([hora] [cadena] [bloque] (+N)), de /api/sincro. Se pide cada 5 s solo mientras se ve esa pestaña.
+for (const b of document.querySelectorAll('[data-ttab]')) b.addEventListener('click', () => {
+  termTab = b.dataset.ttab;
+  try { localStorage.setItem('nodo-term-tab', termTab); } catch { /* sin almacenamiento */ }
+  if (termTab === 'updates' && lastJob) showJob(lastJob); else aplicarTerm();
+  const pre = $(termTab === 'sincro' ? 'syncLog' : 'jobLog'); pre.scrollTop = pre.scrollHeight;
+  sincroPedir();
+});
+const SINCRO_COL = { 'Bitcoin Core': 'y', electrs: 'y', 'Bitcoin Knots': 'm', 'electrs Knots': 'm', 'electrs Knots (tx)': 'm', 'electrs Knots (historial)': 'm', Monero: 'r', Ethereum: 'b' };
+let sincroDesde = 0, sincroOcupado = false;
+const sincroAncho = 26;
+function sincroLinea(l) {
+  const hora = new Date(l.ts).toLocaleTimeString(I18N.locale, { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const nom = l.cadena.length < sincroAncho ? l.cadena + ' '.repeat(sincroAncho - l.cadena.length) : l.cadena;
+  const mas = l.mas == null ? `<span class="a-k">(${esc(t('inicio'))})</span>` : l.mas > 0 ? `<span class="a-g">(+${l.mas.toLocaleString(I18N.locale)})</span>` : `<span class="a-r">(${l.mas.toLocaleString(I18N.locale)})</span>`;
+  return `<span class="a-k">[${esc(hora)}]</span> <span class="a-${SINCRO_COL[l.cadena] || 'c'}">${esc(nom)}</span> <span class="a-w">${esc(t('bloque'))} ${esc(l.bloque.toLocaleString(I18N.locale))}</span> ${mas}`;
+}
+async function sincroPedir() {
+  if (termTab !== 'sincro' || termEstado === 'cerrada' || termEstado === 'min' || document.hidden || sincroOcupado) return;
+  sincroOcupado = true;
+  try {
+    const r = await fetch(`api/sincro?desde=${sincroDesde}`, { cache: 'no-store' }).then((x) => x.json());
+    const ls = (r && r.lineas) || [];
+    const pre = $('syncLog');
+    if (!sincroDesde && !ls.length) pre.textContent = t('(esperando a que avance alguna cadena…)');
+    if (ls.length) {
+      const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
+      if (!sincroDesde) pre.innerHTML = '';
+      pre.insertAdjacentHTML('beforeend', ls.map((l) => sincroLinea(l) + '\n').join(''));
+      sincroDesde = ls[ls.length - 1].n;
+      // Como mucho 500 líneas en la página
+      const txt = pre.innerHTML.split('\n'); if (txt.length > 501) pre.innerHTML = txt.slice(-501).join('\n');
+      if (atEnd) pre.scrollTop = pre.scrollHeight;
+    }
+  } catch { /* panel reiniciándose: se reintenta en la siguiente vuelta */ }
+  finally { sincroOcupado = false; }
+}
+setInterval(sincroPedir, 5000);
+document.addEventListener('visibilitychange', sincroPedir);
+aplicarTerm();
+sincroPedir();
 $('termClose').addEventListener('click', () => ponerTerm('cerrada'));
 $('termMin').addEventListener('click', () => ponerTerm(termEstado === 'min' ? 'normal' : 'min'));
 $('termMax').addEventListener('click', () => ponerTerm(termEstado === 'max' ? 'normal' : 'max'));

@@ -668,6 +668,53 @@ async function refresh() {
 refresh();
 setInterval(refresh, INTERVAL_MS);
 
+// ---------- registro de sincronización (Admin → terminal → pestaña «Sincronización») ----------
+// Cada vez que cambia la altura de una cadena (o de un índice) se apunta una línea: hora, cadena y bloque. Se
+// miran los datos del estado cada 5 s; durante la sincronización salen varios bloques de golpe (+N). Solo son
+// alturas, lo mismo que ya da /api/status. Las últimas 500 líneas, en memoria.
+const SINCRO_MAX = 500;
+const sincroLineas = [];
+let sincroSeq = 0;
+const sincroVisto = {};
+let electrsKnotsIdx = {};   // altura del índice del electrs de Knots mientras indexa (de su registro)
+function sincroApuntar(cadena, altura) {
+  if (!Number.isFinite(altura) || altura < 0) return;
+  const antes = sincroVisto[cadena];
+  sincroVisto[cadena] = altura;
+  if (antes === altura) return;   // la primera vez se apunta también (mas: null), como punto de partida
+  sincroLineas.push({ n: ++sincroSeq, ts: Date.now(), cadena, bloque: altura, mas: antes === undefined ? null : altura - antes });
+  if (sincroLineas.length > SINCRO_MAX) sincroLineas.splice(0, sincroLineas.length - SINCRO_MAX);
+}
+// El electrs de Knots no contesta por Electrum hasta acabar el índice: mientras, se lee su registro
+// («Tx indexing is up to height=…», «History indexing is up to height=…»)
+function leerElectrsKnots() {
+  if (!KNOTS_WEB) return;
+  execFile('journalctl', ['--user', '-u', 'electrs-knots', '-o', 'cat', '-n', '60', '--no-pager'], { timeout: 8000 }, (err, out) => {
+    if (err || !out) return;
+    const r = {};
+    for (const m of String(out).matchAll(/(Tx|History) indexing is up to height=(\d+)/g)) r[m[1]] = +m[2];
+    electrsKnotsIdx = r;
+  });
+}
+function sincroVuelta() {
+  const s = snapshot || {};
+  if (s.bitcoin && !s.bitcoin.error) sincroApuntar('Bitcoin Core', s.bitcoin.blocks);
+  if (s.electrs && !s.electrs.error) sincroApuntar('electrs', s.electrs.height);
+  const k = KNOTS_ON ? knotsUltimo : null;
+  if (k && !k.error) sincroApuntar('Bitcoin Knots', k.blocks);
+  if (k && k.electrs && !k.electrs.error && Number.isFinite(k.electrs.height)) sincroApuntar('electrs Knots', k.electrs.height);
+  else {
+    if (electrsKnotsIdx.Tx !== undefined) sincroApuntar('electrs Knots (tx)', electrsKnotsIdx.Tx);
+    if (electrsKnotsIdx.History !== undefined) sincroApuntar('electrs Knots (historial)', electrsKnotsIdx.History);
+  }
+  if (s.monero && !s.monero.error && Number.isFinite(s.monero.height)) sincroApuntar('Monero', s.monero.height - 1);
+  const e = eth.snapshot();
+  const reth = e && e.estado && e.estado.reth;
+  if (reth && Number.isFinite(reth.block)) sincroApuntar('Ethereum', reth.block);
+  leerElectrsKnots();
+}
+setInterval(sincroVuelta, 5000);
+
 // Avisos por SimpleX (informes y alertas): leen el mismo estado que la página
 require('./avisos').iniciar(() => ({ ...snapshot, ethereum: eth.snapshot(), nym: nymInfo }));
 // Herramientas → Vigilar direcciones (avisa por SimpleX)
@@ -788,6 +835,11 @@ function ipLocal(ip) {
 http.createServer((req, res) => {
   if (!ipLocal(req.socket.remoteAddress)) { res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('Solo desde la red local'); }
   const url = req.url.split('?')[0];
+  if (url === '/api/sincro') {
+    const desde = Number(new URL(req.url, 'http://x').searchParams.get('desde')) || 0;
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify({ lineas: sincroLineas.filter((l) => l.n > desde) }));
+  }
   if (url === '/api/status') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     if (nymInfo) leerNym();   // por si el agente de Ethereum ha dado su IP después de la última comprobación
