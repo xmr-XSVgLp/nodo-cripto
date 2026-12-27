@@ -233,6 +233,11 @@ function chainDirs() { return Object.keys(CHAIN_KEYS).map(chainDir); }
 function knotsDir() { return noSlash(readConf(['KNOTS_DIR']).KNOTS_DIR) || '/mnt/knots/Bitcoin'; }
 // Carpetas de bloques aparte (BITCOIN_BLOCKSDIR / KNOTS_BLOCKSDIR)
 function blocksDirs() { const v = readConf(['BITCOIN_BLOCKSDIR', 'KNOTS_BLOCKSDIR']); return [noSlash(v.BITCOIN_BLOCKSDIR), noSlash(v.KNOTS_BLOCKSDIR)].filter(Boolean); }
+// Historial de precios (PRECIOS_DIR; por defecto DATA_DIR/precios): lo escribe el panel y se mueve en «Carpetas»
+function precioDir() {
+  const v = readConf(['DATA_DIR', 'PRECIOS_DIR']);
+  return noSlash(v.PRECIOS_DIR) || `${noSlash(v.DATA_DIR) || '/mnt/Blockchain'}/precios`;
+}
 
 function readConf(keys = Object.keys(SETTINGS)) {
   const vals = {};
@@ -439,6 +444,12 @@ async function chainsState() {
       if (id === 'knots-electrs' && k.KNOTS_EXPLORADOR !== '1' && !has) continue;
       extra.push({ id, dir, exists, has, bytes: exists ? await dirSize(dir) : null, fs: await dfInfo(dir) });
     }
+  }
+  {
+    const dir = precioDir(), exists = fs.existsSync(dir);
+    let has = false;
+    try { has = exists && fs.readdirSync(dir).length > 0; } catch { /* sin permiso */ }
+    extra.push({ id: 'precios', dir, exists, has, bytes: exists ? await dirSize(dir) : null, fs: await dfInfo(dir) });
   }
   if (eth.instalado()) {
     try {
@@ -898,15 +909,17 @@ async function handle(req, res, url, services) {
       const actual = { ...Object.fromEntries(Object.keys(CHAIN_KEYS).map((c) => [c, chainDir(c)])),
         ...(conKnots ? { knots: knotsDir(), 'knots-electrs': knotsElectrs } : {}),
         ...(noSlash(kc.BITCOIN_BLOCKSDIR) ? { 'bitcoin-bloques': noSlash(kc.BITCOIN_BLOCKSDIR) } : {}),
-        ...(conKnots && noSlash(kc.KNOTS_BLOCKSDIR) ? { 'knots-bloques': noSlash(kc.KNOTS_BLOCKSDIR) } : {}) };
+        ...(conKnots && noSlash(kc.KNOTS_BLOCKSDIR) ? { 'knots-bloques': noSlash(kc.KNOTS_BLOCKSDIR) } : {}),
+        precios: precioDir() };
       if (!actual[chain]) return send(res, 400, { error: 'Cadena no válida.' });
+      if (chain === 'precios' && action === 'separar') return send(res, 400, { error: 'Acción no válida.' });
       if (action === 'separar' && !['bitcoin', 'knots'].includes(chain)) return send(res, 400, { error: 'Separar bases de datos y bloques solo vale para Bitcoin Core y Bitcoin Knots.' });
       if (chain.endsWith('-bloques') && !['mover', 'copiar'].includes(action)) return send(res, 400, { error: 'Los bloques solo se pueden mover o copiar.' });
       const d = String(dest || '').trim().replace(/\/+$/, '');
       if (!RUTA(d)) return send(res, 400, { error: 'Pon una ruta absoluta sin espacios (p. ej. /mnt/disco2/Bitcoin).' });
       const cur = actual[chain];
       if (d === cur) return send(res, 400, { error: 'Es la carpeta que ya usa.' });
-      for (const o of [...chainDirs(), ...(conKnots ? [knotsDir(), knotsElectrs] : []), ...blocksDirs()].filter(Boolean)) {
+      for (const o of [...chainDirs(), ...(conKnots ? [knotsDir(), knotsElectrs] : []), ...blocksDirs(), precioDir()].filter(Boolean)) {
         if (o !== cur && (d === o || d.startsWith(`${o}/`) || o.startsWith(`${d}/`))) return send(res, 400, { error: `Se solapa con ${o}.` });
       }
       if (d.startsWith(`${cur}/`) || cur.startsWith(`${d}/`)) return send(res, 400, { error: 'El destino no puede estar dentro de la carpeta actual (ni al revés).' });
@@ -941,7 +954,7 @@ let preciosCb = null;
 const alCambiarPrecios = (fn) => { preciosCb = fn; };
 function avisarPrecios() { try { if (preciosCb) preciosCb(); } catch { /* el bucle de precios sigue con su horario */ } }
 
-module.exports = { handle, precioRed, precioFuentes, precioMinutos, precioPares, alCambiarPrecios };
+module.exports = { handle, precioRed, precioFuentes, precioMinutos, precioPares, precioDir, alCambiarPrecios };
 
 // "node admin.js --hash": lee la contraseña por la entrada estándar e imprime su hash (lo usa install.sh)
 if (require.main === module && process.argv[2] === '--hash') {

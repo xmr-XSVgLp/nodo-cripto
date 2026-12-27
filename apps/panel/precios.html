@@ -61,6 +61,44 @@
   .note { color: var(--dim); font-size: 12px; margin-top: 18px; }
   .note a { color: var(--muted); }
   .err { background: color-mix(in srgb, var(--bad) 10%, var(--panel)); border: 1px solid color-mix(in srgb, var(--bad) 40%, var(--line)); color: var(--bad); border-radius: 10px; padding: 10px 14px; margin-bottom: 16px; font-size: 13px; display: none; }
+  /* menú de vistas: resumen, por exchange, por par */
+  .tabs { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+  .tabs a, .subtabs a, .rangos a { cursor: pointer; text-decoration: none; color: var(--muted); border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 14px; font-size: 13.5px; user-select: none; }
+  .tabs a:hover, .subtabs a:hover, .rangos a:hover { color: var(--text); }
+  .tabs a.on { color: var(--text); font-weight: 600; border-color: var(--info); box-shadow: inset 0 -2px 0 var(--info); }
+  .subtabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; padding: 10px; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; }
+  .subtabs[hidden] { display: none; }
+  .subtabs a { padding: 4px 11px; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
+  .subtabs a.on { color: var(--text); font-weight: 600; border-color: var(--info); background: color-mix(in srgb, var(--info) 12%, var(--panel)); }
+  .subtabs a.off { opacity: .55; }
+  .subtabs .dot, .leyenda .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
+  .rangos { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+  .rangos a { padding: 3px 10px; font-size: 12.5px; }
+  .rangos a.on { color: var(--text); font-weight: 600; border-color: var(--info); }
+  .cab { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+  .cab .card { flex: 1 1 auto; }
+  .cab h2 { margin: 0; }
+  .estado { font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+  .estado .bad { color: var(--bad); }
+  .gr { margin: 26px 0 40px; position: relative; }
+  .gr svg { display: block; width: 100%; overflow: visible; }
+  .gr .lbl { position: absolute; right: 0; font: 11px var(--mono); color: var(--dim); }
+  .gr .hi { top: -17px; } .gr .lo { bottom: -17px; }
+  .gr .t0, .gr .t1 { position: absolute; bottom: -33px; font: 11px system-ui, sans-serif; color: var(--dim); }
+  .gr .t0 { left: 0; } .gr .t1 { right: 0; }
+  .gr .tip { transform: translate(-50%, -105%); text-align: left; line-height: 1.5; }
+  .gr .vline { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--dim); opacity: .5; display: none; pointer-events: none; }
+  .leyenda { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); margin-top: 26px; }
+  .leyenda span { display: inline-flex; align-items: center; gap: 6px; }
+  table.tb { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 16px; }
+  table.tb th { text-align: left; font-weight: 500; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  table.tb td { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  table.tb .num { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  table.tb tr.prin td { background: color-mix(in srgb, var(--info) 7%, transparent); }
+  table.tb .nombre { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; }
+  table.tb .nota { color: var(--dim); font-size: 11.5px; font-weight: 400; }
+  .tbwrap { overflow-x: auto; }
+  .vacio { color: var(--muted); font-size: 13px; padding: 20px 0 8px; }
   .nav a.exp { display: inline-flex; align-items: center; padding: 3px 6px; } .nav a.exp[hidden] { display: none; } .nav a.exp img { display: block; width: 18px; height: 18px; }
 </style>
 </head>
@@ -74,6 +112,10 @@
 </header>
 <main>
   <div class="err" id="err"></div>
+  <nav class="tabs" id="tabs"><a data-v="resumen" data-i18n>Resumen</a><a data-v="exchange" data-i18n>Por exchange</a><a data-v="par" data-i18n>Por par</a></nav>
+  <div class="subtabs" id="subtabs" hidden></div>
+  <div id="vDetalle" hidden></div>
+  <div id="vResumen">
   <div class="grid" id="cards"></div>
 
   <div class="card conv">
@@ -84,6 +126,7 @@
       <label>Satoshis (sats)<input id="c-sat" inputmode="numeric" autocomplete="off"></label>
       <label>Monero (XMR)<input id="c-xmr" inputmode="decimal" autocomplete="off"></label>
     </div>
+  </div>
   </div>
 
   <p class="note" id="note"></p>
@@ -113,6 +156,18 @@ I18N.add({
   'Próxima actualización en {t}.': 'Next update in {t}.',
   'No se pudo contactar con el panel: {err}': 'Could not reach the panel: {err}',
   'precios de hace {t}': 'prices from {t} ago',
+  'Resumen': 'Overview', 'Por exchange': 'By exchange', 'Por par': 'By pair',
+  'Desactivada: solo su historial': 'Turned off: history only', 'No hay fuentes activas.': 'No active sources.', 'No hay pares con precios.': 'No pairs with prices.',
+  'Aún no hay precios guardados en este rango: se guardan en cada vuelta (cada {min} min).': 'No prices saved in this range yet: they are saved on every round (every {min} min).',
+  'hace {t}': '{t} ago', 'No se pudo leer el historial: {err}': 'Could not read the history: {err}',
+  'Desactivada en Admin → Precios: solo se ve lo que se guardó.': 'Turned off in Admin → Prices: only what was saved is shown.',
+  'último precio bueno {h}': 'last good price {h}', 'actualizado {h}': 'updated {h}', 'prioridad {n}': 'priority {n}', 'aún sin precios': 'no prices yet',
+  'Cargando…': 'Loading…', 'Máximo': 'High', 'Mínimo': 'Low',
+  'Esta fuente no da ninguno de los pares activos.': 'This source gives none of the active pairs.',
+  'principal': 'main', 'desactivada': 'turned off', 'Principal: {f}': 'Main: {f}', 'calculado': 'calculated',
+  'Exchange': 'Exchange', 'Precio': 'Price', 'Dif. con el principal': 'Diff. from main', 'Cambio ({r})': 'Change ({r})', 'Actualizado': 'Updated',
+  'Ninguna fuente activa da este par.': 'No active source gives this pair.',
+  '24 h': '24 h', '30 días': '30 days', '1 año': '1 year', 'Todo': 'All',
 });
 document.title = t('Precios · nodo');
 const $ = (id) => document.getElementById(id);
@@ -250,6 +305,232 @@ window.addEventListener('langchange', () => {
   render(); paintStatus(); updatedLabel();
 });
 load(); setInterval(load, 30000);
+
+// ---------- vistas por exchange y por par (con el historial guardado en el nodo) ----------
+const usd = (v) => '$' + nf(v, v >= 1000 ? 0 : 2);
+const PAIRS_USD = [
+  { key: 'btc_usd', title: 'BTC / USD', logo: '<img src="btc.svg" alt="₿">', color: 'var(--btc)', fmt: (v) => nf(v, 0), unit: '$', full: usd },
+  { key: 'xmr_usd', title: 'XMR / USD', logo: '<img src="xmr.svg" alt="ɱ">', color: 'var(--xmr)', fmt: (v) => nf(v, 2), unit: '$', full: usd },
+  { key: 'eth_usd', title: 'ETH / USD', logo: '<img src="eth.svg" alt="Ξ">', color: 'var(--eth)', fmt: (v) => nf(v, v >= 1000 ? 0 : 2), unit: '$', full: usd },
+  { key: 'xbt_usd', title: 'XBT / USD', logo: '<img src="knots.svg" alt="K">', color: 'var(--btc)', fmt: (v) => nf(v, 2), unit: '$', full: usd },
+];
+const ORDEN_PARES = ['btc_eur', 'btc_usd', 'xmr_eur', 'xmr_usd', 'xmr_btc', 'eth_eur', 'eth_usd', 'eth_btc', 'xbt_eur', 'xbt_usd', 'xbt_btc'];
+const parInfo = (k) => PAIRS.find((p) => p.key === k) || PAIRS_USD.find((p) => p.key === k)
+  || { key: k, title: k.toUpperCase().replace('_', ' / '), logo: '', color: 'var(--info)', fmt: (v) => nf(v, 6), unit: '', full: (v) => nf(v, 8) };
+const COLOR_FUENTE = { coingecko: '#8dc63f', kraken: '#7b61ff', bitstamp: '#1fb46a', coinbase: '#2f6bff', mempool: '#a259ff', nonkyc: '#f0b90b', wagyu: '#e5487a', changenow: '#22b8b0', xbtlive: '#f7931a' };
+const OTROS_COLORES = ['#58a6ff', '#d29922', '#f85149', '#3fb950', '#bc8cff', '#ff9bce'];
+const colorFuente = (id) => COLOR_FUENTE[id] || OTROS_COLORES[[...id].reduce((a, c) => a + c.charCodeAt(0), 0) % OTROS_COLORES.length];
+const RANGOS = [['24h', '24 h'], ['7d', '7 días'], ['30d', '30 días'], ['1a', '1 año'], ['todo', 'Todo']];
+let vista = 'resumen', sel = '', rango = '7d', pj = null, hist = null, histKey = '', histAt = 0, histErr = null;
+
+function leerHash() {
+  const [v, s2, r] = location.hash.replace(/^#/, '').split('/');
+  vista = ['exchange', 'par'].includes(v) ? v : 'resumen';
+  sel = s2 ? decodeURIComponent(s2) : '';
+  rango = RANGOS.some(([k]) => k === r) ? r : '7d';
+}
+const ponerHash = () => { const h = vista === 'resumen' ? '' : `#${vista}/${encodeURIComponent(sel)}/${rango}`; if (location.hash !== h) history.replaceState(null, '', h || location.pathname); };
+const fuenteNombre = (id) => ((pj && pj.fuentes.find((f) => f.id === id)) || {}).nombre || id;
+const guardados = () => (pj && pj.historial && pj.historial.guardados) || {};
+const paresActivos = () => (pj ? pj.pares.filter((p) => p.activo).map((p) => p.id) : []);
+
+// Fuentes que salen en el menú «Por exchange»: las activas y las que tienen historial guardado
+function listaFuentes() {
+  if (!pj) return [];
+  const g = guardados();
+  return pj.fuentes.filter((f) => f.activa || g[f.id]).sort((a, b) => (a.prioridad ?? 99) - (b.prioridad ?? 99));
+}
+// Pares de una fuente: los activos que da ahora o que tiene guardados
+function paresDe(f) {
+  const g = guardados()[f.id] || [];
+  const act = paresActivos();
+  return ORDEN_PARES.filter((p) => act.includes(p) && (f.precios[p] != null || g.includes(p) || (f.activa && f.pares.includes(p))));
+}
+// Fuentes que tienen un par (ahora o guardado)
+function fuentesDe(par) {
+  const g = guardados();
+  return listaFuentes().filter((f) => f.precios[par] != null || (g[f.id] || []).includes(par));
+}
+
+function pintarMenus() {
+  document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.v === vista));
+  $('vResumen').hidden = vista !== 'resumen';
+  $('vDetalle').hidden = vista === 'resumen';
+  $('note').hidden = vista !== 'resumen';   // la nota habla de las gráficas de CoinGecko del resumen
+  const st = $('subtabs');
+  if (vista === 'resumen' || !pj) { st.hidden = true; return; }
+  let items;
+  if (vista === 'exchange') {
+    items = listaFuentes().map((f) => ({ id: f.id, html: `<span class="dot" style="background:${colorFuente(f.id)}"></span>${esc(f.nombre)}`, off: !f.activa }));
+  } else {
+    const g = guardados();
+    const conDatos = (p) => pj.fuentes.some((f) => f.precios[p] != null || (g[f.id] || []).includes(p));
+    items = ORDEN_PARES.filter((p) => paresActivos().includes(p) && conDatos(p)).map((p) => ({ id: p, html: `${parInfo(p).logo ? `<span class="logo" style="background:${parInfo(p).color};width:18px;height:18px;border-radius:5px">${parInfo(p).logo}</span>` : ''}${esc(parInfo(p).title)}` }));
+  }
+  if (!items.some((x) => x.id === sel) && items.length) { sel = items[0].id; ponerHash(); }
+  st.hidden = false;
+  st.innerHTML = items.length ? items.map((x) => `<a data-s="${esc(x.id)}" class="${x.id === sel ? 'on' : ''} ${x.off ? 'off' : ''}" ${x.off ? `title="${esc(t('Desactivada: solo su historial'))}"` : ''}>${x.html}</a>`).join('')
+    : `<span class="vacio" style="padding:0">${esc(t(vista === 'exchange' ? 'No hay fuentes activas.' : 'No hay pares con precios.'))}</span>`;
+}
+
+// Gráfica de una o varias series en el tiempo: [{ nombre, color, puntos: [[ms, precio]] }]
+function grafica(series, full, alto = 150) {
+  series = series.filter((s) => s.puntos.length);
+  const todos = series.flatMap((s) => s.puntos);
+  if (todos.length < 2) return `<div class="vacio">${esc(t('Aún no hay precios guardados en este rango: se guardan en cada vuelta (cada {min} min).', { min: Math.round(((pj && pj.cada_segundos) || 300) / 60) }))}</div>`;
+  const W = 600, H = alto;
+  const t0 = Math.min(...todos.map((p) => p[0])), t1 = Math.max(...todos.map((p) => p[0])), ts = t1 - t0 || 1;
+  const min = Math.min(...todos.map((p) => p[1])), max = Math.max(...todos.map((p) => p[1])), span = max - min || max * 0.001 || 1;
+  const X = (tm) => (tm - t0) / ts * W, Y = (v) => H - 4 - (v - min) / span * (H - 8);
+  const una = series.length === 1;
+  const paths = series.map((s) => {
+    const d = s.puntos.map((p, i) => (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1)).join('');
+    const id = 'g' + Math.random().toString(36).slice(2, 8);
+    return (una ? `<defs><linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${s.color}" stop-opacity=".25"/><stop offset="1" stop-color="${s.color}" stop-opacity="0"/></linearGradient></defs>
+      <path d="${d}L${X(s.puntos[s.puntos.length - 1][0]).toFixed(1)} ${H}L${X(s.puntos[0][0]).toFixed(1)} ${H}Z" fill="url(#${id})"/>` : '')
+      + `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${una ? 2 : 1.6}" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>`;
+  }).join('');
+  const fecha = (tm) => new Date(tm).toLocaleString(I18N.locale, ts <= 2 * 864e5 ? { weekday: 'short', hour: '2-digit', minute: '2-digit' } : ts <= 400 * 864e5 ? { day: 'numeric', month: 'short' } : { month: 'short', year: 'numeric' });
+  const datos = { t0, t1, min, span, H, s: series.map((s) => ({ n: s.nombre, c: s.color, p: s.puntos })) };
+  return `<div class="gr" data-g="${esc(JSON.stringify(datos))}">
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="height:${H}px">${paths}</svg>
+    <span class="lbl hi">${esc(full(max))}</span><span class="lbl lo">${esc(full(min))}</span>
+    <span class="t0">${esc(fecha(t0))}</span><span class="t1">${esc(fecha(t1))}</span>
+    <i class="vline"></i><span class="tip"></span></div>`;
+}
+// Tooltip de las gráficas del historial: el precio de cada serie en el momento más cercano
+document.addEventListener('mousemove', (e) => {
+  for (const g of document.querySelectorAll('.gr[data-g]')) {
+    const tip = g.querySelector('.tip'), vl = g.querySelector('.vline'), r = g.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) { tip.style.display = 'none'; vl.style.display = 'none'; continue; }
+    const d = g._d || (g._d = JSON.parse(g.dataset.g));
+    const P = parInfo(g.closest('[data-par]').dataset.par);
+    const tm = d.t0 + (e.clientX - r.left) / r.width * (d.t1 - d.t0);
+    const filas = d.s.map((s) => {
+      let best = s.p[0];
+      for (const p of s.p) if (Math.abs(p[0] - tm) < Math.abs(best[0] - tm)) best = p;
+      return { s, best };
+    }).filter((x) => Math.abs(x.best[0] - tm) <= Math.max((d.t1 - d.t0) / 40, 15 * 60e3));
+    if (!filas.length) { tip.style.display = 'none'; vl.style.display = 'none'; continue; }
+    const cuando = new Date(filas[0].best[0]).toLocaleString(I18N.locale, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    tip.innerHTML = `<div style="color:var(--muted)">${esc(cuando)}</div>` + filas.sort((a, b) => b.best[1] - a.best[1]).map(({ s, best }) =>
+      `<div>${d.s.length > 1 ? `<span class="dot" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${s.c};margin-right:5px"></span>${esc(s.n)}: ` : ''}<b>${esc(P.full(best[1]))}</b></div>`).join('');
+    const x = (e.clientX - r.left) / r.width * 100;
+    tip.style.left = `${Math.min(85, Math.max(15, x))}%`; tip.style.top = '0'; tip.style.display = 'block';
+    vl.style.left = `${x}%`; vl.style.display = 'block';
+  }
+});
+
+// Cambio, máximo y mínimo de una serie en el rango
+function resumenSerie(puntos, ahora) {
+  if (!puntos || !puntos.length) return { cambio: null, max: null, min: null };
+  const vals = puntos.map((p) => p[1]).concat(ahora != null ? [ahora] : []);
+  const ult = ahora != null ? ahora : puntos[puntos.length - 1][1];
+  return { cambio: puntos.length > 1 || ahora != null ? (ult / puntos[0][1] - 1) * 100 : null, max: Math.max(...vals), min: Math.min(...vals) };
+}
+const hace = (iso) => (iso ? t('hace {t}', { t: ago(Date.now() - Date.parse(iso)) }) : '—');
+const rangosHtml = () => `<div class="rangos">${RANGOS.map(([k, l]) => `<a data-r="${k}" class="${k === rango ? 'on' : ''}">${esc(t(l))}</a>`).join('')}</div>`;
+const serie = (f, p) => ((hist && hist.series) || []).find((s) => s.fuente === f && s.par === p);
+
+async function cargarHistorial(forzar) {
+  if (vista === 'resumen' || !sel) return;
+  const key = `${vista}|${sel}|${rango}`;
+  if (!forzar && key === histKey && Date.now() - histAt < 60000) return;
+  const q = vista === 'exchange' ? `fuente=${encodeURIComponent(sel)}` : `par=${encodeURIComponent(sel)}`;
+  try {
+    const r = await fetch(`api/precios/historial?${q}&rango=${rango}`, { cache: 'no-store' });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.status);
+    if (`${vista}|${sel}|${rango}` !== key) return;   // ha cambiado mientras tanto
+    hist = j; histKey = key; histAt = Date.now(); histErr = null;
+  } catch (e) { histErr = e.message; }
+  pintarDetalle();
+}
+
+function pintarDetalle() {
+  if (vista === 'resumen' || !pj) return;
+  const box = $('vDetalle');
+  const cargando = histKey !== `${vista}|${sel}|${rango}`;
+  if (!sel) { box.innerHTML = ''; return; }
+  const aviso = histErr ? `<div class="err" style="display:block">${esc(t('No se pudo leer el historial: {err}', { err: histErr }))}</div>` : '';
+  if (vista === 'exchange') {
+    const f = pj.fuentes.find((x) => x.id === sel);
+    if (!f) { box.innerHTML = ''; return; }
+    const pares = paresDe(f);
+    const estado = !f.activa ? `<span>${esc(t('Desactivada en Admin → Precios: solo se ve lo que se guardó.'))}</span>`
+      : f.error ? `<span class="bad">✗ ${esc(f.error)}</span>${f.actualizado ? ` · ${esc(t('último precio bueno {h}', { h: hace(f.actualizado) }))}` : ''}`
+      : f.actualizado ? `<span class="up">✓</span> ${esc(t('actualizado {h}', { h: hace(f.actualizado) }))} · ${esc(t('prioridad {n}', { n: f.prioridad }))}` : esc(t('aún sin precios'));
+    box.innerHTML = `${aviso}<div class="cab"><div class="card">
+        <h2><span class="dot" style="width:12px;height:12px;border-radius:50%;background:${colorFuente(f.id)}"></span><span class="pair" style="font-size:16px">${esc(f.nombre)}</span>
+          ${f.web ? `<a href="${esc(f.web)}" target="_blank" rel="noopener noreferrer" style="color:var(--muted);font-size:12.5px;font-weight:400">${esc(f.web.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a>` : ''}</h2>
+        ${f.nota ? `<div class="estado">${esc(f.nota)}</div>` : ''}<div class="estado">${estado}</div>
+      </div>${rangosHtml()}</div>
+      ${pares.length ? `<div class="grid">${pares.map((p) => {
+        const P = parInfo(p), s = serie(f.id, p), ahora = f.precios[p];
+        const precio = ahora != null ? ahora : s && s.puntos.length ? s.puntos[s.puntos.length - 1][1] : null;
+        const r = resumenSerie(s && s.puntos, ahora);
+        return `<div class="card" data-par="${p}">
+          <h2>${P.logo ? `<span class="logo" style="background:${P.color}">${P.logo}</span>` : ''}<span class="pair">${esc(P.title)}</span></h2>
+          <div class="price">${precio == null ? '—' : P.fmt(precio)}<small>${P.unit}</small></div>
+          <div class="sub">${P.sub && precio != null ? esc(P.sub(precio)) : ''}</div>
+          <div class="chg"><span class="badge"><span class="k">${esc(t(RANGOS.find(([k]) => k === rango)[1]))}</span>${pct(r.cambio)}</span></div>
+          ${cargando && !s ? `<div class="vacio">${esc(t('Cargando…'))}</div>` : grafica(s ? [{ nombre: f.nombre, color: P.color, puntos: s.puntos }] : [], P.full)}
+          <dl><dt>${esc(t('Máximo'))}</dt><dd>${r.max == null ? '—' : esc(P.full(r.max))}</dd><dt>${esc(t('Mínimo'))}</dt><dd>${r.min == null ? '—' : esc(P.full(r.min))}</dd></dl></div>`;
+      }).join('')}</div>` : `<div class="vacio">${esc(t('Esta fuente no da ninguno de los pares activos.'))}</div>`}`;
+    return;
+  }
+  // Por par: todas las fuentes de ese par
+  const P = parInfo(sel), fs = fuentesDe(sel), pr = pj.precios[sel];
+  const series = fs.map((f) => ({ f, s: serie(f.id, sel) }));
+  const filas = series.map(({ f, s }) => {
+    const ahora = f.precios[sel], r = resumenSerie(s && s.puntos, ahora);
+    const dif = ahora != null && pr && pr.precio ? (ahora / pr.precio - 1) * 100 : null;
+    const prin = pr && pr.fuente === f.id;
+    return `<tr class="${prin ? 'prin' : ''}"><td><span class="nombre"><span class="dot" style="width:9px;height:9px;border-radius:50%;background:${colorFuente(f.id)}"></span>${esc(f.nombre)}</span>${prin ? ` <span class="badge" style="font-size:11px">${esc(t('principal'))}</span>` : ''}${!f.activa ? ` <span class="nota">${esc(t('desactivada'))}</span>` : ''}${f.nota ? `<div class="nota">${esc(f.nota)}</div>` : ''}${f.error ? `<div class="nota" style="color:var(--bad)">✗ ${esc(f.error)}</div>` : ''}</td>
+      <td class="num">${ahora == null ? '—' : esc(P.full(ahora))}</td>
+      <td class="num">${dif == null ? '—' : prin ? '·' : `<span class="${Math.abs(dif) < 0.005 ? '' : dif > 0 ? 'up' : 'down'}">${dif > 0 ? '+' : ''}${nf(dif, 2)} %</span>`}</td>
+      <td class="num">${pct(r.cambio)}</td><td class="num">${r.min == null ? '—' : esc(P.full(r.min))}</td><td class="num">${r.max == null ? '—' : esc(P.full(r.max))}</td>
+      <td class="num" style="font-family:inherit;color:var(--muted)">${esc(hace(f.actualizado))}</td></tr>`;
+  }).join('');
+  const conSerie = series.filter((x) => x.s);
+  box.innerHTML = `${aviso}<div class="cab"><div class="card" data-par="${sel}">
+      <h2>${P.logo ? `<span class="logo" style="background:${P.color}">${P.logo}</span>` : ''}<span class="pair" style="font-size:16px">${esc(P.title)}</span></h2>
+      <div class="price">${pr ? P.fmt(pr.precio) : '—'}<small>${P.unit}</small></div>
+      <div class="sub">${pr ? esc(t('Principal: {f}', { f: String(pr.fuente).split('+').map(fuenteNombre).join(' + ') })) + (pr.calculado ? ' · ' + esc(t('calculado')) : '') : ''}${P.sub && pr ? ' · ' + esc(P.sub(pr.precio)) : ''}</div>
+    </div>${rangosHtml()}</div>
+    <div class="card" data-par="${sel}">
+      ${cargando && !conSerie.length ? `<div class="vacio">${esc(t('Cargando…'))}</div>` : grafica(conSerie.map(({ f, s }) => ({ nombre: f.nombre, color: colorFuente(f.id), puntos: s.puntos })), P.full, 220)}
+      ${conSerie.length > 1 ? `<div class="leyenda">${conSerie.map(({ f }) => `<span><span class="dot" style="background:${colorFuente(f.id)}"></span>${esc(f.nombre)}</span>`).join('')}</div>` : ''}
+      ${fs.length ? `<div class="tbwrap"><table class="tb"><tr><th>${esc(t('Exchange'))}</th><th class="num">${esc(t('Precio'))}</th><th class="num">${esc(t('Dif. con el principal'))}</th><th class="num">${esc(t('Cambio ({r})', { r: t(RANGOS.find(([k]) => k === rango)[1]) }))}</th><th class="num">${esc(t('Mínimo'))}</th><th class="num">${esc(t('Máximo'))}</th><th class="num">${esc(t('Actualizado'))}</th></tr>${filas}</table></div>`
+        : `<div class="vacio">${esc(t('Ninguna fuente activa da este par.'))}</div>`}
+    </div>`;
+}
+
+async function cargarFuentes() {
+  try { pj = await (await fetch('api/precios.json', { cache: 'no-store' })).json(); } catch { return; }
+  pintarMenus(); pintarDetalle(); cargarHistorial();
+}
+function cambiarVista() {
+  pintarMenus();
+  if (vista !== 'resumen') { pintarDetalle(); cargarHistorial(true); }
+}
+$('tabs').addEventListener('click', (e) => {
+  const a = e.target.closest('a[data-v]'); if (!a) return;
+  if (a.dataset.v !== vista) { vista = a.dataset.v; sel = ''; hist = null; histKey = ''; }
+  pintarMenus(); ponerHash(); cambiarVista();
+});
+$('subtabs').addEventListener('click', (e) => {
+  const a = e.target.closest('a[data-s]'); if (!a) return;
+  sel = a.dataset.s; ponerHash(); cambiarVista();
+});
+$('vDetalle').addEventListener('click', (e) => {
+  const a = e.target.closest('a[data-r]'); if (!a) return;
+  rango = a.dataset.r; ponerHash(); cambiarVista();
+});
+window.addEventListener('hashchange', () => { leerHash(); cambiarVista(); });
+window.addEventListener('langchange', () => { pintarMenus(); pintarDetalle(); });
+leerHash(); pintarMenus();
+cargarFuentes(); setInterval(() => { cargarFuentes(); }, 30000);
 </script>
 <script>
 // Enlaces a los exploradores (web del nodo en el puerto 80: /btc/ y /xmr/), con la IP local del nodo,

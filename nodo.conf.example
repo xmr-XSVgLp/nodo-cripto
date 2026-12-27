@@ -166,6 +166,9 @@ PRECIOS_FUENTES=
 PRECIOS_PARES=
 # Cada cuántos minutos se piden los precios (1-1440; vacío = 5)
 PRECIOS_MINUTOS=
+# Carpeta del historial de precios (todos los que se recogen, por fuente y par; vacío = DATA_DIR/precios).
+# Se mueve en Admin → Cadenas → Carpetas.
+PRECIOS_DIR=
 # Bitcoin: aceptar conexiones entrantes de otros nodos (por Tor; 0 = solo salientes)
 BITCOIN_LISTEN=1
 # Bitcoin: máximo de conexiones (vacío = el de Bitcoin Core, 125) y límite de subida en MiB/día (vacío = sin límite)

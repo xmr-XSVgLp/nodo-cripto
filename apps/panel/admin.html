@@ -1379,6 +1379,9 @@ I18N.add({
   'Bases de datos a un disco rápido': 'Databases to a fast disk', 'Llevar las bases de datos de': 'Move the databases of',
   'Bases de datos (chainstate, índices)': 'Databases (chainstate, indexes)', 'Solo los bloques (blk/rev*.dat)': 'Blocks only (blk/rev*.dat)',
   'Bitcoin Knots: bloques': 'Bitcoin Knots: blocks',
+  'Historial de precios': 'Price history', 'Todos los precios recogidos, por fuente y par (página Precios)': 'Every price collected, by source and pair (Prices page)',
+  'aún sin datos': 'no data yet', 'con datos': 'has data',
+  'El historial de precios lo escribe el panel: al final de la copia se para un momento (unos segundos) y vuelve a arrancar ya con la carpeta nueva. Lo mejor es un disco rápido (SSD o NVMe).': 'The price history is written by the panel: at the end of the copy it stops for a moment (a few seconds) and starts again with the new folder. A fast disk (SSD or NVMe) is best.',
   'Lleva a la carpeta nueva (p. ej. en un SSD o NVMe) solo las bases de datos que se consultan sin parar: chainstate, índices y el índice de bloques (unas decenas de GB). Los bloques (blk/rev*.dat, lo que más ocupa) se quedan en la carpeta actual. Sincroniza y contesta mucho más rápido.': 'Moves to the new folder (e.g. on an SSD or NVMe) only the databases that are read all the time: chainstate, indexes and the block index (a few tens of GB). The blocks (blk/rev*.dat, the bulk of it) stay in the current folder. It syncs and answers much faster.',
   'Sus bloques ya van aparte, en {d}.': 'Its blocks are already separate, in {d}.',
   'Borrar de la carpeta actual las bases de datos ya copiadas (los bloques se quedan)': 'Delete the copied databases from the current folder (the blocks stay)',
@@ -1432,9 +1435,9 @@ const ICON = {
   config: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
 };
 const CHAIN_NAME = { bitcoin: 'Bitcoin Core', 'bitcoin-bloques': 'Bitcoin Core: bloques', electrs: 'electrs', monero: 'Monero', knots: 'Bitcoin Knots', 'knots-bloques': 'Bitcoin Knots: bloques', 'knots-electrs': 'electrs (Knots)',
-  eth: 'Ethereum', 'eth-reth': 'Ethereum: Reth', 'eth-nimbus': 'Ethereum: Nimbus', 'eth-historial': 'Ethereum: historial (disco duro)' };
+  eth: 'Ethereum', 'eth-reth': 'Ethereum: Reth', 'eth-nimbus': 'Ethereum: Nimbus', 'eth-historial': 'Ethereum: historial (disco duro)', precios: 'Historial de precios' };
 // Carpeta que se propone dentro del disco elegido
-const CHAIN_STD = { bitcoin: 'Bitcoin', 'bitcoin-bloques': 'Bitcoin-bloques', electrs: 'electrs-db', monero: 'Monero', knots: 'knots/Bitcoin', 'knots-bloques': 'knots/bloques', 'knots-electrs': 'knots/electrs-db' };
+const CHAIN_STD = { bitcoin: 'Bitcoin', 'bitcoin-bloques': 'Bitcoin-bloques', electrs: 'electrs-db', monero: 'Monero', knots: 'knots/Bitcoin', 'knots-bloques': 'knots/bloques', 'knots-electrs': 'knots/electrs-db', precios: 'precios' };
 const DAYS = [['1', 'L'], ['2', 'M'], ['3', 'X'], ['4', 'J'], ['5', 'V'], ['6', 'S'], ['7', 'D']];
 const gb = (b) => b == null ? '—' : b >= 1e12 ? `${(b / 1e12).toLocaleString(I18N.locale, { maximumFractionDigits: 2 })} TB` : b >= 1e9 ? `${Math.round(b / 1e9).toLocaleString(I18N.locale)} GB` : b >= 1e6 ? `${Math.round(b / 1e6)} MB` : `${Math.round(b / 1e3)} kB`;
 
@@ -2537,8 +2540,9 @@ function renderChains() {
     if (c.error) return `<div class="card"><b>${esc(CHAIN_NAME[c.id] || c.id)}</b><div class="meta"><span class="msg err">${esc(c.error)}</span></div></div>`;
     const f = c.fs; const used = f && f.total ? (f.total - f.free) / f.total * 100 : 0;
     const donde = c.remoto ? t('En el LXC de Ethereum') : c.id === 'knots' && d.knotsBlocksDir ? t('Bases de datos (chainstate, índices)') : c.id === 'knots-bloques' || c.id === 'bitcoin-bloques' ? t('Solo los bloques (blk/rev*.dat)')
-      : c.id === 'bitcoin' && d.blocksDir ? t('Bases de datos (chainstate, índices)') : '';
-    const tag = !c.exists ? `<span class="tag bad">${esc(t('no existe'))}</span>` : c.has ? `<span class="tag ok">${esc(t('con la cadena'))}</span>` : `<span class="tag warn">${esc(t('vacía'))}</span>`;
+      : c.id === 'bitcoin' && d.blocksDir ? t('Bases de datos (chainstate, índices)') : c.id === 'precios' ? t('Todos los precios recogidos, por fuente y par (página Precios)') : '';
+    const tag = c.id === 'precios' && !c.has ? `<span class="tag">${esc(t(c.exists ? 'vacía' : 'aún sin datos'))}</span>`
+      : !c.exists ? `<span class="tag bad">${esc(t('no existe'))}</span>` : c.has ? `<span class="tag ok">${esc(t(c.id === 'precios' ? 'con datos' : 'con la cadena'))}</span>` : `<span class="tag warn">${esc(t('vacía'))}</span>`;
     return `<div class="card pick" role="button" tabindex="0" data-chain="${esc(c.id)}"><b>${esc(CHAIN_NAME[c.id] || c.id)}</b>${tag}
       <div class="path">${esc(c.dir)}</div>${donde ? `<div class="meta">${esc(donde)}</div>` : ''}
       <div class="meta">${esc(t('Tamaño'))}: <b>${esc(gb(c.bytes))}</b>${f ? ` · ${esc(t('Disco'))} ${esc(f.mount)}: ${esc(gb(f.free))} ${esc(t('libres'))} ${esc(t('de'))} ${esc(gb(f.total))}` : ''}</div>
@@ -2623,7 +2627,8 @@ function chainDialogBody(first) {
     <input type="text" id="cdDest" class="wide" style="width:100%" spellcheck="false" autocomplete="off" value="${esc(dest)}" ${prev && prev.touched ? 'data-touched="1"' : ''}>
     <p class="st" style="margin:4px 0 0">${esc(t('La carpeta de la cadena dentro del disco, no el disco: se crea si no existe. Puedes cambiarla.'))}</p>
     ${act === 'mover' || act === 'separar' ? `<label class="row" style="margin:12px 0 0;gap:8px;color:var(--text)"><input type="checkbox" id="cdDel" ${prev && prev.del ? 'checked' : ''}> <span>${esc(t(act === 'separar' ? 'Borrar de la carpeta actual las bases de datos ya copiadas (los bloques se quedan)' : 'Borrar la carpeta antigua al terminar (si no, se queda para que la borres tú)'))}</span></label>` : ''}
-    ${act !== 'usar' ? `<p class="note" style="margin-top:12px">${esc(t('La copia se hace con rsync en dos pasadas: la primera con el nodo en marcha (lo largo) y la segunda con los servicios de esa cadena parados (solo lo que ha cambiado). Al terminar se aplica con install.sh y los servicios vuelven a arrancar. El progreso sale abajo, en «Última tarea».'))}</p>` : ''}
+    ${id === 'precios' ? `<p class="note" style="margin-top:12px">${esc(t('El historial de precios lo escribe el panel: al final de la copia se para un momento (unos segundos) y vuelve a arrancar ya con la carpeta nueva. Lo mejor es un disco rápido (SSD o NVMe).'))}</p>`
+      : act !== 'usar' ? `<p class="note" style="margin-top:12px">${esc(t('La copia se hace con rsync en dos pasadas: la primera con el nodo en marcha (lo largo) y la segunda con los servicios de esa cadena parados (solo lo que ha cambiado). Al terminar se aplica con install.sh y los servicios vuelven a arrancar. El progreso sale abajo, en «Última tarea».'))}</p>` : ''}
     <div class="row"><button type="button" class="primary" id="cdGo">${esc(t('Empezar'))}</button><button type="button" id="cdCancel">${esc(t('Cancelar'))}</button><span class="msg" id="cdMsg"></span></div>`;
 }
 $('chainCards').addEventListener('click', (e) => { const c = e.target.closest('.card.pick'); if (c) openChain(c.dataset.chain); });

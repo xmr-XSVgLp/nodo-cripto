@@ -12,6 +12,7 @@ const { execFile } = require('child_process');
 const admin = require('./admin');
 const eth = require('./eth');
 const FP = require('./fuentes-precios');
+const HP = require('./historial-precios');
 eth.iniciar();
 
 const PORT = parseInt(process.env.PANEL_PORT || '8090', 10);
@@ -583,7 +584,10 @@ async function priceLoop() {
   try { await priceRound(); } finally { priceBusy = false; }
   if (priceAgain) { priceAgain = false; priceLoop(); }
 }
-function fuenteOk(id, p) { fuentesEstado[id] = { ...fuentesEstado[id], precios: p, at: Date.now(), error: null, errorAt: null }; }
+function fuenteOk(id, p) {
+  fuentesEstado[id] = { ...fuentesEstado[id], precios: p, at: Date.now(), error: null, errorAt: null };
+  HP.guardar(admin.precioDir(), id, p).catch(() => {});   // al historial (carpeta de precios)
+}
 function fuenteError(id, e) {
   fuentesEstado[id] = { ...fuentesEstado[id], error: `${e.message}`.slice(0, 200), errorAt: Date.now() };
   console.error(`Precios (${FP.POR_ID[id].nombre}): ${fuentesEstado[id].error}`);
@@ -679,7 +683,7 @@ function preciosVista() {
   return v;
 }
 // /api/precios.json: todos los precios de todas las fuentes
-function preciosJson() {
+async function preciosJson() {
   const red = admin.precioRed();
   const activas = admin.precioFuentes();
   const iso = (t) => (t ? new Date(t).toISOString() : null);
@@ -704,7 +708,30 @@ function preciosJson() {
         precios: e.precios || {}, actualizado: iso(e.at), error: e.error || null, error_hora: iso(e.errorAt),
       };
     }),
+    // Qué hay en el historial (por fuente, los pares con precios guardados); se lee en /api/precios/historial
+    historial: { guardados: await HP.guardados(admin.precioDir()), error: (HP.ultimoError() || {}).mensaje || null },
   };
+}
+// /api/precios/historial?fuente=kraken&par=btc_eur&rango=7d: precios guardados. Sin fuente, todas las que
+// tengan ese par; sin par, todos los pares de esa fuente. rango: 24h, 7d, 30d, 1a o todo
+const RANGOS = { '24h': 864e5, '7d': 7 * 864e5, '30d': 30 * 864e5, '1a': 365 * 864e5, todo: Infinity };
+async function preciosHistorial(q) {
+  const dir = admin.precioDir();
+  const rango = RANGOS[q.get('rango')] ? q.get('rango') : '7d';
+  const hasta = Date.now(), desde = rango === 'todo' ? 0 : hasta - RANGOS[rango];
+  const fuente = q.get('fuente') || '', par = q.get('par') || '';
+  if (!fuente && !par) throw new Error('falta fuente o par');
+  const g = await HP.guardados(dir);
+  const series = [];
+  for (const [f, pares] of Object.entries(g)) {
+    if (fuente && f !== fuente) continue;
+    for (const p of pares) {
+      if (par && p !== par) continue;
+      const puntos = await HP.leer(dir, f, p, desde, hasta, 500);
+      if (puntos.length) series.push({ fuente: f, nombre: (FP.POR_ID[f] || {}).nombre || f, par: p, puntos });
+    }
+  }
+  return { rango, desde: desde ? new Date(desde).toISOString() : null, hasta: new Date(hasta).toISOString(), series };
 }
 // Al cambiar la conexión o las fuentes en Admin → Precios, se piden enseguida
 admin.alCambiarPrecios(() => { chartsAt = 0; cgNextAt = 0; priceLoop(); });
@@ -1024,8 +1051,18 @@ http.createServer((req, res) => {
     return res.end(JSON.stringify(preciosVista()));
   }
   if (url === '/api/precios.json' || url === '/api/precios') {
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
-    return res.end(JSON.stringify(preciosJson(), null, 2));
+    preciosJson().then((j) => {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+      res.end(JSON.stringify(j, null, 2));
+    }, (e) => { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: e.message })); });
+    return;
+  }
+  if (url === '/api/precios/historial') {
+    preciosHistorial(new URL(req.url, 'http://x').searchParams).then((j) => {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+      res.end(JSON.stringify(j));
+    }, (e) => { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: e.message })); });
+    return;
   }
   if (url === '/precios' || url === '/precios.html') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });

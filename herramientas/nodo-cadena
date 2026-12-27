@@ -1,6 +1,7 @@
 #!/bin/bash
 # nodo-cadena — mover, copiar o cambiar la carpeta de una cadena (bitcoin, knots, electrs, monero, knots-electrs)
-# o de los bloques que van aparte (bitcoin-bloques, knots-bloques: solo mover o copiar).
+# o de los bloques que van aparte (bitcoin-bloques, knots-bloques: solo mover o copiar), o del historial de
+# precios del panel (precios: PRECIOS_DIR; mientras se termina la copia se para el panel, que es quien lo escribe).
 #   nodo-cadena mover   CADENA DESTINO [--borrar-origen]   copia a DESTINO, el nodo pasa a usarla
 #   nodo-cadena copiar  CADENA DESTINO                     copia a DESTINO, el nodo sigue con la actual
 #   nodo-cadena usar    CADENA DESTINO                     el nodo pasa a DESTINO sin copiar nada
@@ -23,7 +24,7 @@ fallo() { echo "ERROR: $*" >&2; exit 1; }
 accion="${1:-}" cadena="${2:-}" destino="${3:-}" borrar=0
 [[ "${4:-}" == --borrar-origen ]] && borrar=1
 [[ "$accion" =~ ^(mover|copiar|usar|separar)$ ]] || fallo "acción no válida (mover, copiar, usar o separar)"
-[[ "$cadena" =~ ^(bitcoin|knots|electrs|monero|knots-electrs|bitcoin-bloques|knots-bloques)$ ]] || fallo "cadena no válida (bitcoin, knots, electrs, monero, knots-electrs, bitcoin-bloques o knots-bloques)"
+[[ "$cadena" =~ ^(bitcoin|knots|electrs|monero|knots-electrs|bitcoin-bloques|knots-bloques|precios)$ ]] || fallo "cadena no válida (bitcoin, knots, electrs, monero, knots-electrs, bitcoin-bloques, knots-bloques o precios)"
 SOLO_BLOQUES=0; [[ "$cadena" == *-bloques ]] && SOLO_BLOQUES=1
 [[ $SOLO_BLOQUES == 0 || "$accion" =~ ^(mover|copiar)$ ]] || fallo "los bloques solo se pueden mover o copiar"
 [[ "$accion" != separar || "$cadena" =~ ^(bitcoin|knots)$ ]] || fallo "separar bases de datos y bloques solo vale para Bitcoin Core y Bitcoin Knots"
@@ -34,10 +35,10 @@ destino="${destino%/}"
 conf() { grep -E "^$1=" "$CONF" | tail -n1 | cut -d= -f2- | tr -d '"' | sed 's/[[:space:]]*#.*$//; s/[[:space:]]*$//' || true; }
 DATA_DIR="$(conf DATA_DIR)"; DATA_DIR="${DATA_DIR:-/mnt/Blockchain}"; DATA_DIR="${DATA_DIR%/}"
 declare -A CLAVE=([bitcoin]=BITCOIN_DIR [knots]=KNOTS_DIR [electrs]=ELECTRS_DIR [monero]=MONERO_DIR [knots-electrs]=KNOTS_ELECTRS_DIR
-  [bitcoin-bloques]=BITCOIN_BLOCKSDIR [knots-bloques]=KNOTS_BLOCKSDIR)
-declare -A ESTANDAR=([bitcoin]=Bitcoin [knots]=/mnt/knots/Bitcoin [electrs]=electrs-db [monero]=Monero [knots-electrs]=/mnt/knots/electrs-db)
+  [bitcoin-bloques]=BITCOIN_BLOCKSDIR [knots-bloques]=KNOTS_BLOCKSDIR [precios]=PRECIOS_DIR)
+declare -A ESTANDAR=([bitcoin]=Bitcoin [knots]=/mnt/knots/Bitcoin [electrs]=electrs-db [monero]=Monero [knots-electrs]=/mnt/knots/electrs-db [precios]=precios)
 declare -A NOMBRE=([bitcoin]="Bitcoin Core" [knots]="Bitcoin Knots" [electrs]=electrs [monero]=Monero [knots-electrs]="electrs (Knots)"
-  [bitcoin-bloques]="Bitcoin Core: bloques" [knots-bloques]="Bitcoin Knots: bloques")
+  [bitcoin-bloques]="Bitcoin Core: bloques" [knots-bloques]="Bitcoin Knots: bloques" [precios]="Historial de precios")
 declare -A BLOQUES=([bitcoin]=BITCOIN_BLOCKSDIR [knots]=KNOTS_BLOCKSDIR)
 # Carpeta por defecto: dentro de DATA_DIR (la de Knots es una ruta fija)
 estandar() { [[ "${ESTANDAR[$1]}" == /* ]] && echo "${ESTANDAR[$1]}" || echo "$DATA_DIR/${ESTANDAR[$1]}"; }
@@ -58,13 +59,14 @@ case "$cadena" in
   knots-electrs)   PARAR=(mempool-knots-backend electrs-knots); PASOS=(electrs panel) ;;
   bitcoin-bloques) PARAR=(mempool-backend electrs bitcoind); PASOS=(bitcoin electrs panel) ;;
   knots-bloques)   PARAR=(mempool-knots-backend electrs-knots bitcoind-knots); PASOS=(knots panel) ;;
+  precios)         PARAR=(panel); PASOS=() ;;   # el panel lee PRECIOS_DIR de nodo.conf: no hace falta install.sh
 esac
 CON_BLOQUES="$(bloques "$cadena")"
 [[ "$accion" != separar || -z "$CON_BLOQUES" ]] || fallo "los bloques de ${NOMBRE[$cadena]} ya van aparte (en $CON_BLOQUES): usa «mover» para llevar las bases de datos a otra carpeta"
 
 [[ "$destino" != "$origen" ]] || fallo "el destino es la carpeta que ya usa"
 [[ "$destino/" != "$origen/"* && "$origen/" != "$destino/"* ]] || fallo "el destino no puede estar dentro de la carpeta actual (ni al revés)"
-for c in bitcoin knots electrs monero knots-electrs; do
+for c in bitcoin knots electrs monero knots-electrs precios; do
   [[ "$c" == "$cadena" ]] && continue
   [[ "$c" == knots* && "$(conf INSTALL_KNOTS)" != 1 ]] && continue
   o="$(carpeta "$c")"
@@ -143,7 +145,7 @@ poner_conf() { # CLAVE VALOR
 }
 cambiar_conf() {
   local valor="$destino" k="${CLAVE[$cadena]}"
-  [[ "$cadena" =~ ^(bitcoin|electrs|monero)$ && "$destino" == "$(estandar "$cadena")" ]] && valor=""
+  [[ "$cadena" =~ ^(bitcoin|electrs|monero|precios)$ && "$destino" == "$(estandar "$cadena")" ]] && valor=""
   cp -p "$CONF" "$CONF.bak-$(date +%Y%m%d-%H%M%S)"
   poner_conf "$k" "$valor"
   info "nodo.conf: $k=${valor:-(por defecto: $destino)}"
@@ -154,8 +156,10 @@ cambiar_conf() {
 }
 
 aplicar() {
-  info "aplicando con ./install.sh ${PASOS[*]}…"
-  NODO_WEB=0 bash "$REPO/install.sh" "${PASOS[@]}"
+  if (( ${#PASOS[@]} )); then
+    info "aplicando con ./install.sh ${PASOS[*]}…"
+    NODO_WEB=0 bash "$REPO/install.sh" "${PASOS[@]}"
+  fi
   arrancar   # los que install.sh no toca (mempool-backend…) siguen parados
 }
 
