@@ -87,11 +87,11 @@ async function xbtlive(get) {
 
 // NonKYC (nonkyc.io): un mercado por petición (solo los de pares activos). Sus pares en USDT se toman como USD.
 // La respuesta trae lastPriceNumber (último precio) y bestBidNumber/bestAskNumber (se usa el medio si no hay último).
+const NK_MERCADOS = { xbt_btc: 'XBT_BTC', xbt_usd: 'XBT_USDT', xmr_btc: 'XMR_BTC', xmr_usd: 'XMR_USDT', eth_btc: 'ETH_BTC', eth_usd: 'ETH_USDT', btc_usd: 'BTC_USDT' };
 async function nonkyc(get, q) {
   const NK = 'https://api.nonkyc.io/api/v2/market/getbysymbol/';
-  const MERCADOS = { xbt_btc: 'XBT_BTC', xbt_usd: 'XBT_USDT', xmr_btc: 'XMR_BTC', xmr_usd: 'XMR_USDT', eth_btc: 'ETH_BTC', eth_usd: 'ETH_USDT', btc_usd: 'BTC_USDT' };
   const out = {}; let error = null;
-  for (const [par, m] of Object.entries(MERCADOS)) {
+  for (const [par, m] of Object.entries(NK_MERCADOS)) {
     if (!q.has(par)) continue;
     try {
       const j = await get(NK + m);
@@ -143,6 +143,27 @@ async function krakenHist(get, par) {   // 720 velas: diarias (≈2 años) y hor
   }
   return out;
 }
+// NonKYC: las velas de su gráfica (/market/candles, símbolo con barra: XMR/BTC; resolución en minutos).
+// Responde { bars: [{ time, open, high, low, close, volume }] }; por si acaso también se lee el formato
+// { t: [...], c: [...] } y una lista suelta. Diarias (hasta 1000) y horarias (30 días).
+async function nonkycHist(get, par) {
+  const m = NK_MERCADOS[par];
+  if (!m) return null;
+  const out = [], ahora = Math.floor(Date.now() / 1000);
+  for (const [res, n] of [[1440, 1000], [60, 720]]) {
+    const j = await get(`https://api.nonkyc.io/api/v2/market/candles?symbol=${encodeURIComponent(m.replace('_', '/'))}`
+      + `&resolution=${res}&from=${ahora - n * res * 60}&to=${ahora}&countBack=${n}&firstDataRequest=1`);
+    const ms = (t) => (Number(t) < 1e12 ? Number(t) * 1000 : Number(t));
+    if (j && Array.isArray(j.t) && Array.isArray(j.c)) out.push(...velas(j.t.map((t, i) => [t, j.c[i]]), (x) => ms(x[0]), (x) => x[1]));
+    else {
+      const bars = Array.isArray(j) ? j : (j && (j.bars || j.data || j.candles)) || [];
+      out.push(...velas(bars, (x) => ms(x.time ?? x.t ?? x.timestamp), (x) => x.close ?? x.c));
+    }
+  }
+  // sin ninguna vela no se marca como descargado: se reintenta más tarde (puede que el mercado sea nuevo)
+  if (!out.length) throw new Error('NonKYC no ha dado velas de este mercado');
+  return out;
+}
 async function bitstampHist(get, par) {   // 1000 velas: diarias (≈3 años) y horarias (≈6 semanas)
   if (!['btc_eur', 'btc_usd', 'eth_eur', 'eth_usd', 'eth_btc'].includes(par)) return null;
   const out = [];
@@ -174,6 +195,8 @@ async function coingeckoHist(get, par) {   // la API gratuita da como mucho 365 
   if (!CG_ID[b] || !['eur', 'btc'].includes(c) || b === 'btc' && c === 'btc') return null;
   const out = [];
   for (const dias of [365, 90]) {
+    // la API gratuita corta (429) si se le piden varias cosas seguidas: 20 s entre petición y petición
+    await new Promise((r) => setTimeout(r, 20000));
     const j = await get(`https://api.coingecko.com/api/v3/coins/${CG_ID[b]}/market_chart?vs_currency=${c}&days=${dias}`);
     out.push(...velas(j && j.prices, (x) => x[0], (x) => x[1]));
   }
@@ -187,7 +210,7 @@ const FUENTES = [
   { id: 'bitstamp', nombre: 'Bitstamp', web: 'https://www.bitstamp.net', pares: ['btc_eur', 'btc_usd', 'eth_eur', 'eth_usd', 'eth_btc'], pedir: bitstamp, historial: bitstampHist, nota: 'Bloquea las peticiones por Tor' },
   { id: 'coinbase', nombre: 'Coinbase', web: 'https://www.coinbase.com', pares: ['btc_eur', 'btc_usd', 'eth_eur', 'eth_usd', 'eth_btc'], pedir: coinbase, historial: coinbaseHist },
   { id: 'mempool', nombre: 'mempool.space', web: 'https://mempool.space', pares: ['btc_eur', 'btc_usd'], pedir: mempool, historial: mempoolHist },
-  { id: 'nonkyc', nombre: 'NonKYC', web: 'https://nonkyc.io', pares: ['xbt_btc', 'xbt_usd', 'xmr_btc', 'xmr_usd', 'eth_btc', 'eth_usd', 'btc_usd'], pedir: nonkyc, nota: 'XBT, XMR y ETH contra BTC y USDT (como USD)' },
+  { id: 'nonkyc', nombre: 'NonKYC', web: 'https://nonkyc.io', pares: ['xbt_btc', 'xbt_usd', 'xmr_btc', 'xmr_usd', 'eth_btc', 'eth_usd', 'btc_usd'], pedir: nonkyc, historial: nonkycHist, nota: 'XBT, XMR y ETH contra BTC y USDT (como USD)' },
   { id: 'wagyu', nombre: 'Wagyu', web: 'https://wagyu.xyz', pares: ['xmr_btc'], pedir: wagyu, nota: 'Cotización de cambio de 1 XMR (con comisión)' },
   { id: 'changenow', nombre: 'ChangeNOW', web: 'https://changenow.io', pares: ['xmr_btc'], pedir: changenow, nota: 'Cotización de cambio de 1 XMR (con comisión)' },
   { id: 'xbtlive', nombre: 'xbt.live', web: 'https://xbt.live', pares: ['xbt_eur', 'xbt_usd'], pedir: xbtlive, nota: 'XBT, la moneda de la cadena de Bitcoin Knots (no es BTC)' },

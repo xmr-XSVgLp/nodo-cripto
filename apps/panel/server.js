@@ -638,7 +638,9 @@ async function priceRound() {
   priceTimer = setTimeout(priceLoop, PRICE_INTERVAL_MS());
 }
 // Historial previo de cada fuente y par activos (una sola vez; ver historial en fuentes-precios.js). Si falla,
-// se reintenta más tarde (1 h, 2 h… hasta 6 h). Va dentro de la vuelta de precios, así que no se cruza con ella.
+// se reintenta más tarde (1 h, 2 h… hasta 6 h; si la fuente limita las peticiones, 429, a los 15 min). Va dentro
+// de la vuelta de precios, así que no se cruza con ella. De CoinGecko, una sola por vuelta (su límite es bajo y ya
+// se le piden los precios y las gráficas), y ninguna mientras sus precios estén fallando.
 const descargas = { pendientes: [], errores: {} };   // estado para /api/precios.json
 const reintentos = {};
 async function descargarHistorial(max) {
@@ -650,11 +652,13 @@ async function descargarHistorial(max) {
     for (const par of f.pares) if (q.has(par) && !(await HP.descargado(dir, id, par))) pendientes.push([f, par]);
   }
   descargas.pendientes = pendientes.map(([f, par]) => `${f.id}/${par}`);
-  let hechas = 0;
+  let hechas = 0, cg = 0;
   for (const [f, par] of pendientes) {
     const k = `${f.id}/${par}`;
     if (hechas >= max) break;
     if (reintentos[k] && Date.now() < reintentos[k].at) continue;
+    if (f.id === 'coingecko' && (cg >= 1 || priceFails)) continue;
+    if (f.id === 'coingecko') cg++;
     hechas++;
     try {
       const pts = await f.historial(getJson, par);
@@ -664,8 +668,9 @@ async function descargarHistorial(max) {
       descargas.pendientes = descargas.pendientes.filter((x) => x !== k);
     } catch (e) {
       const n = ((reintentos[k] || {}).n || 0) + 1;
-      reintentos[k] = { n, at: Date.now() + Math.min(n, 6) * 3600e3 };
-      descargas.errores[k] = `${e.message}`.slice(0, 200);
+      const limite = /\b429\b/.test(e.message);   // demasiadas peticiones: no es un fallo, se reintenta pronto
+      reintentos[k] = { n, at: Date.now() + (limite ? 15 * 60e3 : Math.min(n, 6) * 3600e3) };
+      descargas.errores[k] = limite ? 'límite de peticiones (429): se reintenta en 15 min' : `${e.message}`.slice(0, 200);
       console.error(`Historial de precios (${f.nombre} ${FP.NOMBRE_PAR[par]}): ${descargas.errores[k]}`);
     }
     await sleep(3000);
