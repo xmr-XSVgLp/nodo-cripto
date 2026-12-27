@@ -174,6 +174,7 @@
   .node .head .nm .st { display: block; margin-top: 2px; }
   .node .head .acts { display: flex; gap: 6px; flex-wrap: wrap; }
   .node form { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .node .head .nm .ninfo { margin-top: 2px; }
   .node .st a { color: var(--info); text-decoration: none; } .node .st a:hover { text-decoration: underline; }
   .node .warnbox { margin-top: 10px; font-size: 12.5px; color: var(--warn); }
   .subtabs { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -920,6 +921,9 @@ I18N.add({
   "sincronizando {p} %": "syncing {p} %",
   "Siempre activado: electrs y el explorador mempool funcionan sobre él.": "Always on: electrs and the mempool explorer run on it.",
   "Mover o copiar su cadena": "Move or copy its chain",
+  "Nodo Bitcoin Core: electrs y el explorador /btc/ funcionan sobre él.": "Bitcoin Core node: electrs and the /btc/ explorer run on it.",
+  "Bloque {n}": "Block {n}", "último {t}": "last {t}", "solo por Tor": "Tor only",
+  "bloques en {d}: {f} libres de {t}": "blocks on {d}: {f} free of {t}",
   "sincroniza desde tu Bitcoin Core": "syncs from your Bitcoin Core",
   "sincroniza por Tor": "syncs over Tor",
   "Segunda cadena de Bitcoin, con su electrs (50011/50012) y su explorador en /knots/. Necesita unos 950 GB.": "A second Bitcoin chain, with its own electrs (50011/50012) and explorer at /knots/. Needs about 950 GB.",
@@ -1031,7 +1035,7 @@ I18N.add({
   "instalado": "installed",
   "hace {n} s": "{n} s ago",
   "hace {n} min": "{n} min ago",
-  "hace {n} h": "{n} h ago",
+  "hace {n} h": "{n} h ago", "hace {n} días": "{n} days ago",
   "El estado de la cadena (lo que necesita velocidad) va en el NVMe y el historial de bloques y transacciones en el disco duro, que se escribe en orden y lo aguanta. Gasta mucho menos NVMe.": "The chain state (what needs speed) goes on the NVMe and the block and transaction history on the hard disk, which is written sequentially so the disk can cope. Uses much less NVMe.",
   "Todo en un volumen nuevo del NVMe: lo más rápido y sencillo. Reth en modo completo ocupa más de 1 TB y crece cada año: deja margen.": "Everything on a new NVMe volume: the fastest and simplest. Reth in full mode takes more than 1 TB and grows every year: leave headroom.",
   "Recomendado: 800 GB para el estado.": "Recommended: 800 GB for the state.",
@@ -1674,6 +1678,23 @@ function freeTxt(p, needGb) {
   return `<span style="${low ? 'color:var(--warn)' : ''}">${esc(t('Disco {d}: {f} libres de {t}', { d: m.path, f: gb(m.free), t: gb(m.total) }))}${low ? ` · ${esc(t('hacen falta unos {n} GB', { n: needGb }))}` : ''}</span>`
     + (m.system ? ` · <span style="color:var(--warn)">${esc(t('es el disco del sistema'))}</span>` : '');
 }
+// Línea de cada nodo: último bloque, hace cuánto y espacio libre del disco de la cadena (y del de los bloques, si va aparte)
+function diskTxt(m, label) {
+  if (!m) return '';
+  const low = m.total && m.free / m.total < 0.05;
+  return `<span style="${low ? 'color:var(--warn)' : ''}">${esc(t(label, { d: m.path, f: gb(m.free), t: gb(m.total) }))}</span>`;
+}
+function nodeInfo(block, timeMs, dirs, ethDisk) {
+  const parts = [];
+  if (block != null) parts.push(esc(t('Bloque {n}', { n: num(block) })) + (timeMs ? ` · ${esc(t('último {t}', { t: ago(timeMs) }))}` : ''));
+  const seen = new Set();
+  dirs.filter(Boolean).forEach((d, i) => {
+    const m = diskFor(d); if (!m || seen.has(m.path)) return; seen.add(m.path);
+    parts.push(diskTxt(m, i === 0 ? 'Disco {d}: {f} libres de {t}' : 'bloques en {d}: {f} libres de {t}'));
+  });
+  if (ethDisk) parts.push(diskTxt(ethDisk, 'Disco {d}: {f} libres de {t}'));
+  return parts.length ? `<div class="st ninfo">${parts.join(' · ')}</div>` : '';
+}
 const nodeLogo = (img, bg) => img ? `<img src="${img}" alt="">` : `<span class="logo" style="background:${bg};width:28px;height:28px;border-radius:50%;display:inline-block"></span>`;
 
 function renderNodes() {
@@ -1702,25 +1723,32 @@ function renderNodes() {
   const ethTxt = { sin: 'sin instalar', preparado: 'preparado', instalando: 'instalándose…', error: 'instalación con error', instalado: 'instalado' }[E.fase || 'sin'];
   $('nodeList').innerHTML = `
     <div class="node ${N.bitcoin.enabled ? '' : 'off'}"><div class="head">${nodeLogo('btc.svg')}<div class="nm"><b>Bitcoin Core</b> ${tag(N.bitcoin.enabled)}
-      <span class="st">${esc(t('electrs y el explorador /btc/ funcionan sobre él.'))} · <code>${esc(N.bitcoin.dir)}</code>${N.bitcoin.enabled ? ` · <a href="#cadenas/carpetas">${esc(t('Mover o copiar su cadena'))}</a>` : ''}</span></div>
+      <span class="st">${N.bitcoin.enabled ? `<code>${esc(N.bitcoin.dir)}</code> · ${esc(t(N.bitcoin.torOnly ? 'solo por Tor' : 'por internet'))}`
+        : esc(t('Nodo Bitcoin Core: electrs y el explorador /btc/ funcionan sobre él.'))}</span>${N.bitcoin.enabled ? nodeInfo(S.bitcoin && S.bitcoin.blocks, S.bitcoin && S.bitcoin.lastBlockTime && S.bitcoin.lastBlockTime * 1000, [N.bitcoin.dir, N.bitcoin.blocksDir]) : ''}</div>
       <div class="acts">${nodeBusy ? '' : N.bitcoin.enabled
         ? `${svc('bitcoind', 'Bitcoin Core')}${gear('data-ngo="#ajustes"', 'Bitcoin Core')}<button class="danger" data-noff="bitcoin">${esc(t('Desactivar'))}</button>`
         : `<button class="primary" data-non="bitcoin">${esc(t('Activar'))}</button>`}</div></div>${bar(N.bitcoin.enabled, SINCRO.btc('btc', S.bitcoin, S.bitcoin && S.bitcoin.headers))}</div>
 
     <div class="node ${k.enabled ? '' : 'off'}" id="nodeKnots"><div class="head">${nodeLogo('knots.svg')}<div class="nm"><b>Bitcoin Knots</b> ${tag(k.enabled)}
       <span class="st">${k.enabled ? `<code>${esc(k.base)}</code> · ${esc(t('cadena BLAKE2b'))} · ${esc(t(k.sync === 'local' ? 'sincroniza desde tu Bitcoin Core' : k.sync === 'internet' ? 'por internet' : 'por Tor'))}`
-        : esc(t('Nodo Bitcoin Knots: sigue la cadena BLAKE2b (BIP110), separada de Bitcoin desde el bloque 961.631. Necesita unos 950 GB.'))}</span></div>
+        : esc(t('Nodo Bitcoin Knots: sigue la cadena BLAKE2b (BIP110), separada de Bitcoin desde el bloque 961.631. Necesita unos 950 GB.'))}</span>${k.enabled ? nodeInfo(S.knots && S.knots.blocks, S.knots && S.knots.lastBlockTime && S.knots.lastBlockTime * 1000, [k.dir, k.blocksDir]) : ''}</div>
       <div class="acts">${btns('knots', k.enabled, 'bitcoind-knots', 'Bitcoin Knots')}</div></div>${bar(k.enabled, SINCRO.btc('knots', S.knots, null))}${nodeOpen === 'knots' ? knotsForm(k) : ''}</div>
 
     <div class="node ${x.enabled ? '' : 'off'}" id="nodeMonero"><div class="head">${nodeLogo('xmr.svg')}<div class="nm"><b>Monero</b> ${tag(x.enabled)}
-      <span class="st">${x.enabled ? `<code>${esc(x.dir)}</code> · ${esc(t(x.prune === '1' ? 'cadena podada' : 'cadena completa'))}`
-        : esc(t('Nodo de Monero con su explorador de bloques y el RPC para carteras.'))}</span></div>
+      <span class="st">${x.enabled ? `<code>${esc(x.dir)}</code> · ${esc(t(x.prune === '1' ? 'cadena podada' : 'cadena completa'))} · ${esc(t(x.sync === 'tor' ? 'por Tor' : 'por internet'))}`
+        : esc(t('Nodo de Monero con su explorador de bloques y el RPC para carteras.'))}</span>${x.enabled ? nodeInfo(S.monero && S.monero.height != null ? S.monero.height - 1 : null, S.monero && S.monero.lastBlockTime && S.monero.lastBlockTime * 1000, [x.dir]) : ''}</div>
       <div class="acts">${btns('monero', x.enabled, 'monerod', 'Monero')}</div></div>${bar(x.enabled && S.monero, SINCRO.xmr('xmr', S.monero))}${nodeOpen === 'monero' ? moneroForm(x) : ''}</div>
 
     <div class="node ${E.fase === 'instalado' ? '' : 'off'}"><div class="head">${nodeLogo('eth.svg')}<div class="nm"><b>Ethereum</b> ${E.fase === 'instalado' ? `<span class="tag ok">${esc(t('activado'))}</span>` : `<span class="tag">${esc(t(ethTxt))}</span>`}
-      <span class="st">${esc(t('En su propio contenedor LXC de Proxmox (Reth + Nimbus).'))}${E.lxc ? ` · LXC ${esc(E.lxc.ctid)} · ${esc(E.lxc.ip)}` : ''}</span></div>
+      <span class="st">${E.lxc ? `LXC ${esc(E.lxc.ctid)} · ${esc(E.lxc.ip)} · ${esc(t('por internet'))}` : esc(t('En su propio contenedor LXC de Proxmox (Reth + Nimbus).'))}</span>${ethE ? nodeInfo(ethE.reth && ethE.reth.block, ethE.reth && ethE.reth.blockTime && ethE.reth.blockTime * 1000, [], ethDisk(ethE)) : ''}</div>
       <div class="acts">${E.fase === 'instalado' ? (nodeBusy ? '' : `${svc('eth', 'Ethereum')}${gear('data-ngo="#cadenas/ethereum"', 'Ethereum')}`) : `<a href="#cadenas/ethereum"><button>${esc(t('Instalar…'))}</button></a>`}</div></div>${bar(!!ethE, ethE && SINCRO.eth('eth', ethE.reth, ethE.nimbus))}</div>`;
   if (nodeOpen) nodeFormHelp();
+}
+
+// Disco de la cadena de Ethereum en su LXC: /mnt/eth (o la raíz, si no es un montaje aparte)
+function ethDisk(e) {
+  const ds = Array.isArray(e.disks) ? e.disks : [];
+  return ds.find((d) => d.path === '/mnt/eth') || ds.find((d) => d.path === '/') || null;
 }
 
 function knotsForm(k) {
@@ -1833,7 +1861,7 @@ const ETH_STEPS = ['Comprobaciones', 'Plantilla Debian 13', 'Crear el contenedor
 const ETH_FASE = { sin: 'sin instalar', preparado: 'preparado: falta ejecutar el comando en Proxmox', instalando: 'instalándose en Proxmox…', error: 'la instalación se ha parado con un error', instalado: 'instalado' };
 let ethEditing = false;
 const num = (n) => n == null ? '—' : Number(n).toLocaleString(I18N.locale);
-const ago = (ms) => { const s = Math.max(0, Math.round((Date.now() - ms) / 1000)); return s < 90 ? t('hace {n} s', { n: s }) : s < 5400 ? t('hace {n} min', { n: Math.round(s / 60) }) : t('hace {n} h', { n: Math.round(s / 3600) }); };
+const ago = (ms) => { const s = Math.max(0, Math.round((Date.now() - ms) / 1000)); return s < 90 ? t('hace {n} s', { n: s }) : s < 5400 ? t('hace {n} min', { n: Math.round(s / 60) }) : s < 172800 ? t('hace {n} h', { n: Math.round(s / 3600) }) : t('hace {n} días', { n: Math.round(s / 86400) }); };
 const hhmm = (ms) => new Date(ms).toLocaleTimeString(I18N.locale, { hour: '2-digit', minute: '2-digit' });
 
 function ethFill(p) {

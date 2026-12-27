@@ -443,7 +443,8 @@ async function mountList() {
 // ---------- nodos: activar, configurar y desactivar Bitcoin Knots y Monero ----------
 // Se cambia nodo.conf y se aplica con install.sh, que al desactivar para y quita sus servicios (las cadenas se quedan).
 const NODE_KEYS = ['INSTALL_BITCOIN', 'INSTALL_ELECTRS', 'INSTALL_MEMPOOL', 'INSTALL_KNOTS', 'KNOTS_DIR', 'KNOTS_ELECTRS_DIR', 'KNOTS_DBCACHE',
-  'KNOTS_SYNC', 'KNOTS_VERSION', 'KNOTS_EXPLORADOR', 'TOR_ACTIVO', 'INSTALL_MONERO', 'MONERO_PRUNE', 'INSTALL_XMR_EXPLORER', 'INSTALL_MONERO_RPC_PROXY', 'INSTALL_I2P', 'BITCOIN_BLOCKSDIR'];
+  'KNOTS_SYNC', 'KNOTS_VERSION', 'KNOTS_EXPLORADOR', 'TOR_ACTIVO', 'INSTALL_MONERO', 'MONERO_PRUNE', 'INSTALL_XMR_EXPLORER', 'INSTALL_MONERO_RPC_PROXY', 'INSTALL_I2P', 'BITCOIN_BLOCKSDIR',
+  'KNOTS_BLOCKSDIR', 'BITCOIN_TOR_ONLY', 'XMR_SYNC'];
 const NODE_STEPS = { bitcoin: ['tor', 'bitcoin', 'knots', 'electrs', 'mempool', 'panel'], knots: ['knots', 'electrs', 'mempool', 'panel'], monero: ['tor', 'i2p', 'monero', 'rpcproxy', 'explorador', 'mempool', 'panel'] };
 const NEED_GB = { knots: 950, moneroPruned: 140, moneroFull: 300 };
 const noSlash = (v) => String(v || '').replace(/\/+$/, '');
@@ -472,12 +473,13 @@ async function nodesState() {
   const web = c.INSTALL_MEMPOOL !== '0' && c.INSTALL_ELECTRS !== '0';
   const kweb = web && c.KNOTS_EXPLORADOR === '1';   // electrs y mempool de Knots (no entienden la cadena BLAKE2b)
   return {
-    bitcoin: { enabled: c.INSTALL_BITCOIN !== '0', dir: chainDir('bitcoin'), electrs: c.INSTALL_ELECTRS !== '0', mempool: web, has: hasChain('bitcoin', chainDir('bitcoin')) },
+    bitcoin: { enabled: c.INSTALL_BITCOIN !== '0', dir: chainDir('bitcoin'), electrs: c.INSTALL_ELECTRS !== '0', mempool: web, has: hasChain('bitcoin', chainDir('bitcoin')),
+      blocksDir: noSlash(c.BITCOIN_BLOCKSDIR) || '', torOnly: c.TOR_ACTIVO !== '0' && c.BITCOIN_TOR_ONLY !== '0' },
     knots: { enabled: c.INSTALL_KNOTS === '1', dir: kd, electrsDir: ke, base: path.dirname(kd), dbcache: c.KNOTS_DBCACHE || '2048',
-      sync: c.KNOTS_SYNC || 'tor', version: c.KNOTS_VERSION || '', web: kweb, has: hasChain('bitcoin', kd), fs: await dfInfo(kd),
+      blocksDir: noSlash(c.KNOTS_BLOCKSDIR) || '', sync: c.KNOTS_SYNC || 'tor', version: c.KNOTS_VERSION || '', web: kweb, has: hasChain('bitcoin', kd), fs: await dfInfo(kd),
       dbReady: kweb ? await dbExists('mempool_knots') : true, helperDb: await helperDb(), tor: c.TOR_ACTIVO !== '0' },
     monero: { enabled: c.INSTALL_MONERO !== '0', dir: md, prune: c.MONERO_PRUNE || '1', explorer: c.INSTALL_XMR_EXPLORER !== '0',
-      rpcproxy: c.INSTALL_MONERO_RPC_PROXY !== '0', has: hasChain('monero', md), pruned: moneroPruned(md), fs: await dfInfo(md) },
+      rpcproxy: c.INSTALL_MONERO_RPC_PROXY !== '0', sync: c.TOR_ACTIVO !== '0' && (c.XMR_SYNC || 'tor') === 'tor' ? 'tor' : 'internet', has: hasChain('monero', md), pruned: moneroPruned(md), fs: await dfInfo(md) },
     mounts: await mountList(),
     maxDbcache: Math.min(16384, Math.floor(os.totalmem() / 1048576 / 2)),
     need: NEED_GB,

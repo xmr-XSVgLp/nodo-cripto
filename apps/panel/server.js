@@ -254,11 +254,15 @@ async function monero() {
   const conns = await httpJson('http://127.0.0.1:18081/json_rpc',
     { method: 'POST', body: { jsonrpc: '2.0', id: '0', method: 'get_connections' }, timeout: 8000, auth: MONERO_AUTH })
     .then((r) => (r.result && r.result.connections) || []).catch(() => []);
+  // Hora del último bloque (para «hace cuánto»)
+  const lastBlockTime = await httpJson('http://127.0.0.1:18081/json_rpc',
+    { method: 'POST', body: { jsonrpc: '2.0', id: '0', method: 'get_last_block_header' }, timeout: 8000, auth: MONERO_AUTH })
+    .then((r) => (r.result && r.result.block_header && r.result.block_header.timestamp) || null).catch(() => null);
   // Con XMR_SYNC=tor monerod lleva "proxy=" y los pares de internet van por Tor; con XMR_SYNC=internet, directos
   const proxied = /^proxy=/m.test(readText(path.join(MONERO_DIR, 'bitmonero.conf')) || '');
   const zone = { 1: proxied ? 'clearnet vía Tor' : 'clearnet', 2: 'IPv6', 3: 'I2P', 4: 'Tor' };
   return {
-    version: info.version, height: info.height, target: info.target_height,
+    version: info.version, height: info.height, target: info.target_height, lastBlockTime,
     pruned: moneroPruned(),
     synchronized: info.synchronized, busySyncing: info.busy_syncing,
     txPool: info.tx_pool_size, dbSize: info.database_size, nettype: info.nettype,
