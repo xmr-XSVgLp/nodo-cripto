@@ -64,22 +64,20 @@ Recortado y con valores inventados:
       "sell_xmr": { "btc_per_xmr": 0.00495, "vs_market_pct": -1 },
       "buy_xmr": { "xmr_per_btc": 196, "btc_cost_per_xmr": 0.00510204081632653, "vs_market_pct": -2 },
       "buy_sell_spread_pct": 3.07,
-      "updated": "2026-12-27T05:42:52.680Z",
-      "error": null
+      "updated": "2026-12-27T05:42:52.680Z"
     }
   ],
   "pairs": [{ "id": "xmr_btc", "name": "XMR/BTC", "base": "XMR", "quote": "BTC", "active": true }],
   "sources": [
     {
-      "id": "bitstamp", "name": "Bitstamp", "website": "https://www.bitstamp.net",
-      "pairs": ["btc_eur", "btc_usd", "eth_eur", "eth_usd", "eth_btc"],
-      "note": "Bloquea las peticiones por Tor",
+      "id": "kraken", "name": "Kraken", "website": "https://www.kraken.com",
+      "pairs": ["btc_eur", "btc_usd", "xmr_eur", "xmr_usd", "xmr_btc"],
+      "note": "Monero no está en todos los países",
       "active": true, "priority": 2, "interval_minutes": 5, "custom_interval": false,
-      "prices": {}, "updated": null,
-      "error": "HTTP 403", "error_at": "2026-12-27T05:42:52.679Z"
+      "prices": { "xmr_btc": 0.005 }, "updated": "2026-12-27T05:42:52.677Z"
     }
   ],
-  "history": { "saved": { "kraken": ["btc_eur", "xmr_btc"] }, "error": null, "pending_downloads": [], "download_errors": {} }
+  "history": { "saved": { "kraken": ["btc_eur", "xmr_btc"] }, "pending_downloads": [] }
 }
 ```
 
@@ -122,8 +120,16 @@ Los pares posibles son estos:
 | `base`, `quote` | Las dos monedas del par, en mayúsculas |
 | `across_exchanges` | Comparación entre exchanges, sin contar los swaps: cuántas fuentes dan el par (`sources`), el precio más alto (`max`), el más bajo (`min`) y la diferencia entre los dos en % (`spread_pct`). Puede ser `null` |
 
-**Un par puede faltar.** Si está desactivado, o ninguna fuente tiene un precio reciente, la clave no aparece. Un
-precio es reciente si tiene menos de 30 min, o menos de tres veces el intervalo de su fuente si eso da más tiempo.
+**Esta API no da errores.** Si una fuente falla (por ejemplo, un `429` de CoinGecko), se sigue dando el último precio
+bueno, con la hora en que se obtuvo en `updated`. Los fallos solo se ven en el panel, en Admin → Precios.
+
+Cómo se elige el precio de cada par:
+
+- Se usa el de la primera fuente activa que lo tenga reciente, por el orden de prioridad. Un precio es reciente si
+  tiene menos de 30 min, o menos de tres veces el intervalo de su fuente si eso da más tiempo.
+- Si ninguna lo tiene reciente, va el último que dio cualquier exchange activo (el más nuevo), con su `updated` y su
+  `age_seconds`, y `across_exchanges` a `null`.
+- Un par solo falta si está desactivado o si ningún exchange lo ha dado nunca desde que arrancó el panel.
 
 ### `swaps`: Wagyu y ChangeNOW
 
@@ -137,7 +143,7 @@ Solo aparecen los swaps activos.
 | `buy_xmr.btc_cost_per_xmr` | Lo que te cuesta cada XMR, en BTC (1 ÷ el valor anterior) |
 | `vs_market_pct` | Diferencia con `prices.xmr_btc`, en %. Si es negativa, el swap es peor que el mercado. Es `null` si no hay precio de mercado |
 | `buy_sell_spread_pct` | Cuánto más cuesta comprar que vender, en % |
-| `updated`, `error` | Hora de la última cotización buena y último error, o `null` |
+| `updated` | Hora de la última cotización buena |
 
 `sell_xmr` y `buy_xmr` pueden ser `null`. **Aquí no se quitan las cotizaciones viejas**, así que mira `updated`.
 
@@ -148,10 +154,12 @@ Solo aparecen los swaps activos.
   - `priority` empieza en 1, y es `null` si la fuente está desactivada.
   - `interval_minutes` dice cada cuántos minutos se pide a esa fuente. `custom_interval` es `true` si tiene un
     intervalo propio.
-  - `prices` puede estar viejo si la fuente está fallando, igual que en los swaps: mira `updated` y `error`.
+  - `prices` es lo último bueno que dio la fuente, con su hora en `updated`.
+  - CoinGecko se pide como poco cada 10 min si no se le ponen minutos propios, porque su API gratuita da `429` si
+    se le pide a menudo.
   - En las fuentes con `swap: true`, `xmr_btc` son los BTC por 1 XMR y `btc_xmr` los XMR por 1 BTC.
-- `history`: qué fuentes y pares tienen precios guardados (`saved`), y las descargas pendientes
-  (`pending_downloads`) o con error (`download_errors`).
+- `history`: qué fuentes y pares tienen precios guardados (`saved`), y las descargas del historial previo que
+  faltan (`pending_downloads`).
 
 ## Historial y extremos
 
@@ -181,7 +189,8 @@ Los dos incluyen los swaps, también con el par `btc_xmr`.
 
 1. Comprueba que el par existe y que `price` es un número mayor que 0. Nunca tomes un par que falta como precio 0.
 2. Guarda como hora del precio `updated`. No uses `generated` ni la hora a la que lo has leído.
-3. Decide tu propia caducidad a partir de esa hora. Para eso, el reloj de las dos máquinas tiene que ir bien.
+3. Decide tu propia caducidad a partir de esa hora (o de `age_seconds`), porque el nodo da el último precio aunque
+   sea viejo. Para eso, el reloj de las dos máquinas tiene que ir bien.
 4. Si el nodo no contesta, sigue con el último precio mientras no caduque, y después pasa a otra fuente.
 5. Usa `prices` para el valor de mercado, y `swaps` solo para enseñar o comparar cotizaciones.
 6. Deja configurable la dirección del nodo; no la escribas en el código.

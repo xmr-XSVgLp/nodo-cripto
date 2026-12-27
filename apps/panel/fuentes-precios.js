@@ -231,7 +231,8 @@ async function coingeckoHist(get, par) {   // la API gratuita da como mucho 365 
 
 // coingecko: sin función propia, la rellena server.js con lo que ya pide (gráficas y variaciones)
 const FUENTES = [
-  { id: 'coingecko', nombre: 'CoinGecko', web: 'https://www.coingecko.com', pares: ['btc_eur', 'xmr_eur', 'xmr_btc', 'eth_eur', 'eth_btc'], historial: coingeckoHist, nota: 'Gráficas, variaciones y capitalización' },
+  { id: 'coingecko', nombre: 'CoinGecko', web: 'https://www.coingecko.com', pares: ['btc_eur', 'xmr_eur', 'xmr_btc', 'eth_eur', 'eth_btc'], historial: coingeckoHist, nota: 'Gráficas, variaciones y capitalización',
+    minutosMinimo: 10 },   // su API gratuita da 429 si se le pide a menudo (más aún por Tor): si no se le ponen minutos propios, como poco 10
   { id: 'kraken', nombre: 'Kraken', web: 'https://www.kraken.com', pares: ['btc_eur', 'btc_usd', 'xmr_eur', 'xmr_usd', 'xmr_btc', 'eth_eur', 'eth_usd', 'eth_btc'], pedir: kraken, historial: krakenHist, nota: 'Monero no está en todos los países' },
   { id: 'bitstamp', nombre: 'Bitstamp', web: 'https://www.bitstamp.net', pares: ['btc_eur', 'btc_usd', 'eth_eur', 'eth_usd', 'eth_btc'], pedir: bitstamp, historial: bitstampHist, nota: 'Bloquea las peticiones por Tor' },
   { id: 'coinbase', nombre: 'Coinbase', web: 'https://www.coinbase.com', pares: ['btc_eur', 'btc_usd', 'eth_eur', 'eth_usd', 'eth_btc'], pedir: coinbase, historial: coinbaseHist },

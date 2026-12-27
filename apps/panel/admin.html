@@ -1144,7 +1144,7 @@ I18N.add({
   "Pares": "Pairs",
   "Solo se piden los pares activos: desactiva los que no uses para gastar menos datos (y menos peticiones por Tor). XBT es la moneda de la cadena de Bitcoin Knots, no BTC.": "Only active pairs are fetched: turn off the ones you don't use to save data (and Tor requests). XBT is the coin of the Bitcoin Knots chain, not BTC.",
   "sin pares activos: no se le pide nada": "no active pairs: nothing is fetched from it",
-  "Cada": "Every", "Vacío: los minutos generales ({n})": "Empty: the general minutes ({n})", "Minutos entre 1 y 1440.": "Minutes between 1 and 1440.",
+  "Cada": "Every", "el último intento falló": "last attempt failed", "Vacío: los minutos generales ({n})": "Empty: the general minutes ({n})", "Minutos entre 1 y 1440.": "Minutes between 1 and 1440.",
   "Deja al menos un par activo.": "Leave at least one pair active.",
   "desactivada": "off", "esperando…": "waiting…", "hace {t}": "{t} ago", "Subir": "Move up", "Bajar": "Move down",
   "Orden": "Order", "Fuente": "Source", "Próxima vuelta": "Next round", "Por dónde se piden": "How they're fetched",
@@ -2390,9 +2390,11 @@ function prPintar() {
     const m = prMeta.find((f) => f.id === id); const e = est[id] || {}; const on = prOn.has(id);
     const util = m.pares.some((p) => prParesOn.has(p));   // ¿da algún par activo? Si no, no se le pide nada
     // cada cuántos minutos se le pide (vacío: los generales)
-    const mins = `<td class="mins"><input type="number" min="1" max="1440" data-min="${esc(id)}" value="${esc(prMinFu[id] || '')}" placeholder="${esc(general)}" title="${esc(t('Vacío: los minutos generales ({n})', { n: general }))}" aria-label="${esc(m.nombre)}: ${esc(t('Cada cuántos minutos'))}"> <span class="st">min</span></td>`;
+    const minDef = String(Math.max(+general || 5, e.minutos_minimo || 0));   // CoinGecko: como poco 10
+    const mins = `<td class="mins"><input type="number" min="1" max="1440" data-min="${esc(id)}" value="${esc(prMinFu[id] || '')}" placeholder="${esc(minDef)}" title="${esc(t('Vacío: los minutos generales ({n})', { n: minDef }))}" aria-label="${esc(m.nombre)}: ${esc(t('Cada cuántos minutos'))}"> <span class="st">min</span></td>`;
     const estado = !on ? `<span class="st">${esc(t('desactivada'))}</span>`
       : !util ? `<span class="st">${esc(t('sin pares activos: no se le pide nada'))}</span>`
+      : e.error && e.reciente && e.actualizado ? `<span class="est" title="${esc(e.error)}">✓ ${esc(t('hace {t}', { t: hace(Date.now() - Date.parse(e.actualizado)) }))} <span class="st" style="color:var(--warn)">· ${esc(t('el último intento falló'))}</span></span>`
       : e.error ? `<span class="est bad" title="${esc(e.error)}">✗ ${esc(e.error.length > 60 ? `${e.error.slice(0, 60)}…` : e.error)}</span>`
       : e.actualizado ? `<span class="est">✓ ${esc(t('hace {t}', { t: hace(Date.now() - Date.parse(e.actualizado)) }))}</span>`
       : `<span class="st">${esc(t('esperando…'))}</span>`;

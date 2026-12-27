@@ -469,7 +469,9 @@ async function getLogs(src, lines) {
 const PRICE_INTERVAL_MS = () => admin.precioMinutos() * 60 * 1000;   // se lee de nodo.conf en cada vuelta
 const CHART_INTERVAL_MS = 30 * 60 * 1000;
 // Cada fuente puede tener sus propios minutos (PRECIOS_MINUTOS_FUENTE); si no, los generales
-const minutosDe = (id) => admin.precioMinutosFuente()[id] || admin.precioMinutos();
+// Cada cuántos minutos se pide a una fuente: los suyos (PRECIOS_MINUTOS_FUENTE) o los generales, y estos como poco
+// su mínimo (CoinGecko, 10)
+const minutosDe = (id) => admin.precioMinutosFuente()[id] || Math.max(admin.precioMinutos(), (FP.POR_ID[id] || {}).minutosMinimo || 0);
 const PRICE_FRESH_MS = (id) => Math.max(30 * 60 * 1000, 3 * minutosDe(id) * 60 * 1000);   // un precio más viejo no se usa como principal
 let pedidaAt = {};   // última vez que se pidió a cada fuente (para respetar sus minutos)
 const CG = 'https://api.coingecko.com/api/v3';
@@ -781,7 +783,8 @@ async function preciosJson() {
         vender_xmr: vende ? { btc_por_1_xmr: vende, vs_mercado_pct: pct(vende, mercadoXmrBtc) } : null,
         comprar_xmr: compra ? { xmr_por_1_btc: compra, btc_por_xmr: pagas, vs_mercado_pct: pct(mercadoXmrBtc, pagas) } : null,
         diferencia_compra_venta_pct: pct(pagas, vende),
-        actualizado: iso(e.at), error: e.error || null,
+        actualizado: iso(e.at), error: e.error || null, error_hora: iso(e.errorAt),
+        reciente: !!(e.precios && e.at && ahora - e.at < PRICE_FRESH_MS(f.id)),   // su última cotización buena aún vale
       };
     }),
     // Todos los pares que conoce el panel y si están activos (Admin → Precios)
@@ -796,6 +799,8 @@ async function preciosJson() {
         activa: prioridad >= 0, prioridad: prioridad >= 0 ? prioridad + 1 : null,
         cada_minutos: minutosDe(f.id), minutos_propios: admin.precioMinutosFuente()[f.id] != null,
         precios: e.precios || {}, actualizado: iso(e.at), error: e.error || null, error_hora: iso(e.errorAt),
+        // reciente: su último precio bueno aún vale (aunque la última petición haya fallado)
+        reciente: !!(e.precios && e.at && ahora - e.at < PRICE_FRESH_MS(f.id)), minutos_minimo: f.minutosMinimo || null,
       };
     }),
     // Qué hay en el historial (por fuente, los pares con precios guardados); se lee en /api/precios/historial
@@ -858,6 +863,21 @@ function qEn(q) {   // source, pair, range → fuente, par, rango
 }
 const isoEn = (x) => x || null;
 const extremoEn = (m) => (m ? { price: m.precio, source: m.fuente } : null);
+// Sin errores: si una petición falla, se sigue dando el último precio
+// bueno con la hora en que se obtuvo (updated), aunque ya sea viejo. Los errores solo se ven en el panel (Admin → Precios).
+// Un par activo sin precio reciente de ninguna fuente lleva el último que dio cualquier exchange activo (el más nuevo).
+function ultimoPrecio(par) {
+  let mejor = null;
+  for (const id of admin.precioFuentes()) {
+    const e = fuentesEstado[id], v = e && e.precios && e.precios[par];
+    if ((FP.POR_ID[id] || {}).swap || !v || !e.at) continue;
+    if (!mejor || e.at > mejor.at) mejor = { v, id, at: e.at };
+  }
+  if (!mejor) return null;
+  const [b, c] = par.split('_');
+  return { price: mejor.v, source: mejor.id, updated: new Date(mejor.at).toISOString(), age_seconds: Math.round((Date.now() - mejor.at) / 1000),
+    base: b.toUpperCase(), quote: c.toUpperCase(), across_exchanges: null };
+}
 function pricesEn(j) {
   return {
     generated: j.generado,
@@ -876,23 +896,22 @@ function pricesEn(j) {
         sources: x.entre_exchanges.fuentes, max: extremoEn(x.entre_exchanges.max), min: extremoEn(x.entre_exchanges.min),
         spread_pct: x.entre_exchanges.diferencia_pct,
       } : null,
-    }])),
+    }]).concat(FP.PARES.filter((par) => admin.precioPares().has(par) && !j.precios[par]).map((par) => [par, ultimoPrecio(par)]).filter(([, x]) => x))),
     swaps: j.swaps.map((w) => ({
       id: w.id, name: w.nombre,
       sell_xmr: w.vender_xmr ? { btc_per_xmr: w.vender_xmr.btc_por_1_xmr, vs_market_pct: w.vender_xmr.vs_mercado_pct } : null,
       buy_xmr: w.comprar_xmr ? { xmr_per_btc: w.comprar_xmr.xmr_por_1_btc, btc_cost_per_xmr: w.comprar_xmr.btc_por_xmr,
         vs_market_pct: w.comprar_xmr.vs_mercado_pct } : null,
       buy_sell_spread_pct: w.diferencia_compra_venta_pct,
-      updated: w.actualizado, error: w.error,
+      updated: w.actualizado,
     })),
     pairs: j.pares.map((p) => ({ id: p.id, name: p.nombre, base: p.base, quote: p.cotiza, active: p.activo })),
     sources: j.fuentes.map((f) => ({
       id: f.id, name: f.nombre, website: f.web, pairs: f.pares, note: f.nota, ...(f.swap ? { swap: true } : {}),
       active: f.activa, priority: f.prioridad, interval_minutes: f.cada_minutos, custom_interval: f.minutos_propios,
-      prices: f.precios, updated: f.actualizado, error: f.error, error_at: f.error_hora,
+      prices: f.precios, updated: f.actualizado,
     })),
-    history: { saved: j.historial.guardados, error: j.historial.error,
-      pending_downloads: j.historial.descargas_pendientes, download_errors: j.historial.errores_descarga },
+    history: { saved: j.historial.guardados, pending_downloads: j.historial.descargas_pendientes },
   };
 }
 function historyEn(j) {
