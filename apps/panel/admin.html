@@ -1436,9 +1436,28 @@ async function load(fillForms) {
   if (!st.settings && fillForms) msg($('btcMsg'), t('No encuentro nodo.conf: los ajustes no se pueden cambiar desde aquí.'), false);
   const wasRunning = lastJobRunning;
   showJob(st.job);
+  if (wasRunning && st.job && !st.job.running) recargarSiNueva();
   if (wasRunning && st.job && !st.job.running && chainsLoaded) loadChains();
   if (wasRunning && st.job && !st.job.running && tab === 'cadenas' && sub === 'nodos') loadNodes();
   else if (tab === 'cadenas' && sub === 'nodos' && NODES && !nodeOpen) renderNodes();   // con un formulario abierto no se repinta
+}
+
+// Al acabar una tarea (p. ej. una actualización), si la página del panel ha cambiado en el nodo se recarga sola,
+// para que se vean los cambios sin tener que refrescar a mano. Se compara con la versión cargada al abrirla.
+const huella = (txt) => { let h = 2166136261; for (let i = 0; i < txt.length; i++) { h ^= txt.charCodeAt(i); h = Math.imul(h, 16777619); } return `${txt.length}:${h >>> 0}`; };
+const paginaHtml = () => fetch(location.pathname, { cache: 'no-store' }).then((r) => (r.ok ? r.text() : Promise.reject(new Error(r.status))));
+let paginaHuella = null;
+paginaHtml().then((txt) => { paginaHuella = huella(txt); }).catch(() => {});
+async function recargarSiNueva() {
+  if (!paginaHuella) return;
+  // El panel puede estar reiniciándose: se prueba unas cuantas veces
+  for (let i = 0; i < 6; i++) {
+    try {
+      const h = huella(await paginaHtml());
+      if (h !== paginaHuella && !nodeOpen) { location.reload(); }
+      return;
+    } catch { await new Promise((r) => setTimeout(r, 2000)); }
+  }
 }
 
 function renderServices() {
