@@ -133,4 +133,52 @@ async function mezclar(dir, fuente, par, puntos) {
   return n;
 }
 
-module.exports = { guardar, guardados, leer, descargado, mezclar, ultimoError: () => error };
+// Precio más alto y más bajo de una fuente y un par entre dos fechas, con su hora: { max: [t, v], min: [t, v] }
+// (null si no hay ninguno). Los meses enteros dentro del rango se leen una vez y se recuerdan mientras el
+// archivo no cambie; los de los bordes se recorren línea a línea.
+const statsMes = new Map();   // archivo → { size, mtimeMs, max, min }
+function recorrer(txt, desde, hasta, r) {
+  for (const l of txt.split('\n')) {
+    const i = l.indexOf(',');
+    if (i < 1) continue;
+    const t = +l.slice(0, i), v = +l.slice(i + 1);
+    if (!(t >= desde && t <= hasta && isFinite(v) && v > 0)) continue;
+    if (!r.max || v > r.max[1]) r.max = [t, v];
+    if (!r.min || v < r.min[1]) r.min = [t, v];
+  }
+  return r;
+}
+async function extremos(dir, fuente, par, desde = 0, hasta = Date.now()) {
+  if (!ID.test(fuente) || !PAR.test(par)) return null;
+  const d = path.join(dir, fuente, par);
+  let files = [];
+  try { files = (await fs.promises.readdir(d)).filter((f) => /^\d{4}-\d{2}\.csv$/.test(f)).sort(); } catch { return null; }
+  const m0 = mes(desde), m1 = mes(hasta);
+  const r = { max: null, min: null };
+  for (const f of files) {
+    const m = f.slice(0, 7);
+    if (m < m0 || m > m1) continue;
+    const file = path.join(d, f);
+    const y = +m.slice(0, 4), mm = +m.slice(5, 7);
+    const ini = Date.UTC(y, mm - 1, 1), fin = Date.UTC(y, mm, 1) - 1;
+    let parcial;
+    if (ini >= desde && fin <= hasta) {
+      let st; try { st = await fs.promises.stat(file); } catch { continue; }
+      let c = statsMes.get(file);
+      if (!c || c.size !== st.size || c.mtimeMs !== st.mtimeMs) {
+        let txt = ''; try { txt = await fs.promises.readFile(file, 'utf8'); } catch { continue; }
+        c = { size: st.size, mtimeMs: st.mtimeMs, ...recorrer(txt, -Infinity, Infinity, { max: null, min: null }) };
+        statsMes.set(file, c);
+      }
+      parcial = c;
+    } else {
+      let txt = ''; try { txt = await fs.promises.readFile(file, 'utf8'); } catch { continue; }
+      parcial = recorrer(txt, desde, hasta, { max: null, min: null });
+    }
+    if (parcial.max && (!r.max || parcial.max[1] > r.max[1])) r.max = parcial.max;
+    if (parcial.min && (!r.min || parcial.min[1] < r.min[1])) r.min = parcial.min;
+  }
+  return r.max ? r : null;
+}
+
+module.exports = { guardar, guardados, leer, extremos, descargado, mezclar, ultimoError: () => error };

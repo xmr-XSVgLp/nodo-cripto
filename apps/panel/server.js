@@ -771,6 +771,26 @@ async function preciosHistorial(q) {
   }
   return { rango, desde: desde ? new Date(desde).toISOString() : null, hasta: new Date(hasta).toISOString(), series };
 }
+// /api/precios/extremos?rango=7d: el precio más alto y el más bajo guardados de cada fuente y par en ese rango
+// (24h, 7d, 30d o 1a), con su hora: { rango, desde, hasta, extremos: { par: [{ fuente, nombre, max: [t, v], min: [t, v] }] } }
+const extremosCache = new Map();   // rango → { at, j }
+async function preciosExtremos(q) {
+  const rango = ['24h', '7d', '30d', '1a'].includes(q.get('rango')) ? q.get('rango') : '7d';
+  const c = extremosCache.get(rango);
+  if (c && Date.now() - c.at < 60 * 1000) return c.j;
+  const dir = admin.precioDir();
+  const hasta = Date.now(), desde = hasta - RANGOS[rango];
+  const out = {};
+  for (const [f, pares] of Object.entries(await HP.guardados(dir))) {
+    for (const p of pares) {
+      const e = await HP.extremos(dir, f, p, desde, hasta);
+      if (e) (out[p] = out[p] || []).push({ fuente: f, nombre: (FP.POR_ID[f] || {}).nombre || f, max: e.max, min: e.min });
+    }
+  }
+  const j = { rango, desde: new Date(desde).toISOString(), hasta: new Date(hasta).toISOString(), extremos: out };
+  extremosCache.set(rango, { at: Date.now(), j });
+  return j;
+}
 // Al cambiar la conexión o las fuentes en Admin → Precios, se piden enseguida
 admin.alCambiarPrecios(() => { chartsAt = 0; cgNextAt = 0; priceLoop(); });
 priceLoop();
@@ -1092,6 +1112,13 @@ http.createServer((req, res) => {
     preciosJson().then((j) => {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
       res.end(JSON.stringify(j, null, 2));
+    }, (e) => { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: e.message })); });
+    return;
+  }
+  if (url === '/api/precios/extremos') {
+    preciosExtremos(new URL(req.url, 'http://x').searchParams).then((j) => {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+      res.end(JSON.stringify(j));
     }, (e) => { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: e.message })); });
     return;
   }
