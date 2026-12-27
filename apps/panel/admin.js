@@ -234,6 +234,12 @@ function chainDir(c) {
 }
 function chainDirs() { return Object.keys(CHAIN_KEYS).map(chainDir); }
 // Bitcoin Knots (no está en CHAIN_KEYS: su carpeta se elige en Cadenas → Nodos, pero se puede mover o separar)
+// Knots activado, o desactivado pero con su cadena aún en el disco (nodo.conf guarda sus carpetas)
+function knotsConCarpetas(k) {
+  if (k.INSTALL_KNOTS === '1') return true;
+  const d = noSlash(k.KNOTS_DIR);
+  return !!d && fs.existsSync(d);
+}
 function knotsDir() { return noSlash(readConf(['KNOTS_DIR']).KNOTS_DIR) || '/mnt/knots/Bitcoin'; }
 // Carpetas de bloques aparte (BITCOIN_BLOCKSDIR / KNOTS_BLOCKSDIR)
 function blocksDirs() { const v = readConf(['BITCOIN_BLOCKSDIR', 'KNOTS_BLOCKSDIR']); return [noSlash(v.BITCOIN_BLOCKSDIR), noSlash(v.KNOTS_BLOCKSDIR)].filter(Boolean); }
@@ -437,7 +443,8 @@ async function chainsState() {
     extra.push({ id: 'bitcoin-bloques', dir: blocks, exists, has: exists && fs.existsSync(path.join(blocks, 'blocks')), bytes: exists ? await dirSize(blocks) : null, fs: await dfInfo(blocks) });
   }
   const k = readConf(['INSTALL_KNOTS', 'KNOTS_DIR', 'KNOTS_ELECTRS_DIR', 'KNOTS_EXPLORADOR', 'KNOTS_BLOCKSDIR']);
-  if (k.INSTALL_KNOTS === '1') {
+  // Con Knots desactivado sus carpetas siguen saliendo si existen (para ver cuánto ocupan y moverlas con él parado)
+  if (knotsConCarpetas(k)) {
     const kb = noSlash(k.KNOTS_BLOCKSDIR);
     const dirs = [['knots', noSlash(k.KNOTS_DIR) || '/mnt/knots/Bitcoin', 'bitcoin'], ...(kb ? [['knots-bloques', kb, 'bloques']] : []),
       ['knots-electrs', noSlash(k.KNOTS_ELECTRS_DIR) || '/mnt/knots/electrs-db', 'electrs']];
@@ -446,6 +453,7 @@ async function chainsState() {
       const has = exists && (tipo === 'bloques' ? fs.existsSync(path.join(dir, 'blocks')) : hasChain(tipo, dir));
       // electrs de Knots: solo si está activado o su carpeta tiene un índice (una carpeta vacía no cuenta)
       if (id === 'knots-electrs' && k.KNOTS_EXPLORADOR !== '1' && !has) continue;
+      if (k.INSTALL_KNOTS !== '1' && !has) continue;
       extra.push({ id, dir, exists, has, bytes: exists ? await dirSize(dir) : null, fs: await dfInfo(dir) });
     }
   }
@@ -943,8 +951,8 @@ async function handle(req, res, url, services) {
       const bin = path.join(BIN, 'nodo-cadena');
       if (!fs.existsSync(bin)) return send(res, 409, { error: 'Falta nodo-cadena: ejecuta ./install.sh panel en el nodo.' });
       if (!['mover', 'copiar', 'usar', 'separar'].includes(action)) return send(res, 400, { error: 'Acción no válida.' });
-      const kc = readConf(['INSTALL_KNOTS', 'KNOTS_ELECTRS_DIR', 'BITCOIN_BLOCKSDIR', 'KNOTS_BLOCKSDIR']);
-      const conKnots = kc.INSTALL_KNOTS === '1';
+      const kc = readConf(['INSTALL_KNOTS', 'KNOTS_DIR', 'KNOTS_ELECTRS_DIR', 'BITCOIN_BLOCKSDIR', 'KNOTS_BLOCKSDIR']);
+      const conKnots = knotsConCarpetas(kc);
       const knotsElectrs = noSlash(kc.KNOTS_ELECTRS_DIR) || '/mnt/knots/electrs-db';
       // Carpeta actual de cada cosa que se puede mover (las de Knots, solo con Knots; los bloques, solo si van aparte)
       const actual = { ...Object.fromEntries(Object.keys(CHAIN_KEYS).map((c) => [c, chainDir(c)])),

@@ -1215,6 +1215,7 @@ I18N.add({
   '¿Parar todo excepto el panel? También la web de los exploradores, Tor, I2P, las webs con SSL y el RPC de Monero: las direcciones .onion y las carteras dejarán de funcionar hasta que lo arranques. Bitcoin Core puede tardar varios minutos en parar.': 'Stop everything except the panel? Also the explorers website, Tor, I2P, the SSL websites and the Monero RPC: the .onion addresses and wallets will stop working until you start it again. Bitcoin Core can take several minutes to stop.',
   'Bitcoin, electrs, mempool, Monero y la web de los exploradores. Tor, I2P y el panel siguen en marcha.': 'Bitcoin, electrs, mempool, Monero and the explorers website. Tor, I2P and the panel keep running.',
   'Reiniciar': 'Restart', 'Parar': 'Stop', 'Arrancar': 'Start',
+  'Knots está desactivado: se puede mover o copiar sin que arranque.': 'Knots is disabled: it can be moved or copied without it starting.',
   'Parar grupo': 'Stop group', 'Arrancar grupo': 'Start group', 'parado desde el panel (sin avisos)': 'stopped from the panel (no alerts)',
   'Electrum (electrs)': 'Electrum (electrs)', 'Web, red y avisos': 'Website, network and alerts',
   '¿Parar Bitcoin Core? También se paran electrs y mempool, que dependen de él. Puede tardar varios minutos.': 'Stop Bitcoin Core? electrs and mempool, which depend on it, stop too. It can take several minutes.',
@@ -2623,7 +2624,7 @@ function renderChains() {
     const tag = c.id === 'precios' && !c.has ? `<span class="tag">${esc(t(c.exists ? 'vacía' : 'aún sin datos'))}</span>`
       : !c.exists ? `<span class="tag bad">${esc(t('no existe'))}</span>` : c.has ? `<span class="tag ok">${esc(t(c.id === 'precios' ? 'con datos' : 'con la cadena'))}</span>` : `<span class="tag warn">${esc(t('vacía'))}</span>`;
     return `<div class="card pick" role="button" tabindex="0" data-chain="${esc(c.id)}"><b>${esc(CHAIN_NAME[c.id] || c.id)}</b>${tag}
-      <div class="path">${esc(c.dir)}</div>${donde ? `<div class="meta">${esc(donde)}</div>` : ''}
+      <div class="path">${esc(c.dir)}</div>${donde ? `<div class="meta">${esc(donde)}</div>` : ''}${String(c.id).startsWith('knots') && !d.knots ? `<div class="meta">${esc(t('Knots está desactivado: se puede mover o copiar sin que arranque.'))}</div>` : ''}
       <div class="meta">${esc(t('Tamaño'))}: <b>${esc(gb(c.bytes))}</b>${f ? ` · ${esc(t('Disco'))} ${esc(f.mount)}: ${esc(gb(f.free))} ${esc(t('libres'))} ${esc(t('de'))} ${esc(gb(f.total))}` : ''}</div>
       ${f ? `<div class="bar"><i class="${used > 75 ? usoClase(used) : ''}" style="width:${used.toFixed(1)}%"></i></div>` : ''}
       <div class="hint">${esc(t(c.remoto ? 'Ver dónde se cambia…' : 'Mover, copiar o cambiar la carpeta…'))}</div></div>`;

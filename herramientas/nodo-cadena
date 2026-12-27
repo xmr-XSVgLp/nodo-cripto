@@ -68,7 +68,7 @@ CON_BLOQUES="$(bloques "$cadena")"
 [[ "$destino/" != "$origen/"* && "$origen/" != "$destino/"* ]] || fallo "el destino no puede estar dentro de la carpeta actual (ni al revés)"
 for c in bitcoin knots electrs monero knots-electrs precios; do
   [[ "$c" == "$cadena" ]] && continue
-  [[ "$c" == knots* && "$(conf INSTALL_KNOTS)" != 1 ]] && continue
+  [[ "$c" == knots* && "$(conf INSTALL_KNOTS)" != 1 && ! -d "$(carpeta "$c")" ]] && continue
   o="$(carpeta "$c")"
   [[ "$destino/" != "$o/"* && "$o/" != "$destino/"* ]] || fallo "el destino se solapa con la carpeta de ${NOMBRE[$c]} ($o)"
 done
