@@ -571,8 +571,9 @@ async function nodeChanges(b) {
     const base = noSlash(String(b.carpeta || '').trim());
     if (!RUTA(base)) return { error: 'Pon una ruta absoluta sin espacios (p. ej. /mnt/disco2/knots).' };
     const kd = `${base}/Bitcoin`;
-    // El índice del electrs se queda donde esté (se puede haber movido en «Carpetas») si no cambia la carpeta de Knots
-    const ke = n.enabled && kd === n.dir ? n.electrsDir : `${base}/electrs-db`;
+    // El índice del electrs se queda donde esté (se puede haber movido en «Carpetas») si no cambia la carpeta de Knots,
+    // también al volver a activarlo: nodo.conf guarda KNOTS_ELECTRS_DIR aunque Knots esté desactivado
+    const ke = kd === n.dir ? n.electrsDir : `${base}/electrs-db`;
     const otras = [...(st.bitcoin.enabled ? [chainDir('bitcoin'), chainDir('electrs')] : []), ...(st.monero.enabled ? [st.monero.dir] : []), blocks].filter(Boolean);
     for (const o of otras) if (overlaps(kd, o) || overlaps(ke, o) || overlaps(base, o)) return { error: `Se solapa con ${o}: Knots necesita su propia carpeta.` };
     if (!['internet', 'tor'].includes(b.sync)) return { error: 'Elige por dónde sincroniza.' };
