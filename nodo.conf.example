@@ -159,8 +159,10 @@ I2P_ACTIVO=1
 # no = no pedirlos. El panel lo lee sin reiniciar (Admin → Precios).
 PRECIOS_RED=tor
 # Fuentes de precios activas, en orden de prioridad (Admin → Precios). Vacío = todas:
-# coingecko,kraken,bitstamp,coinbase,mempool,nonkyc,xbtlive. El precio de cada par sale de la primera que lo tenga.
+# coingecko,kraken,bitstamp,coinbase,mempool,nonkyc,wagyu,changenow,xbtlive. El precio de cada par sale de la primera que lo tenga.
 PRECIOS_FUENTES=
+# Cada cuántos minutos se piden los precios (1-1440; vacío = 5)
+PRECIOS_MINUTOS=
 # Bitcoin: aceptar conexiones entrantes de otros nodos (por Tor; 0 = solo salientes)
 BITCOIN_LISTEN=1
 # Bitcoin: máximo de conexiones (vacío = el de Bitcoin Core, 125) y límite de subida en MiB/día (vacío = sin límite)

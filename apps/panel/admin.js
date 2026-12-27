@@ -135,6 +135,8 @@ const SETTINGS = {
   PRECIOS_RED: { group: 'precios', check: (v) => ['tor', 'internet', 'no'].includes(v) },
   // Fuentes activas, en orden de prioridad (vacío: todas). Ver fuentes-precios.js
   PRECIOS_FUENTES: { group: 'precios', check: (v) => FP.listaValida(v) },
+  // Cada cuántos minutos se piden (vacío: 5)
+  PRECIOS_MINUTOS: { group: 'precios', check: numOrEmpty(1, 1440) },
   // Horario de conexión
   HORARIO: { group: 'horario', check: b01 },
   HORARIO_DESDE: { group: 'horario', check: HHMM },
@@ -925,12 +927,17 @@ function precioRed() {
   return ['tor', 'internet', 'no'].includes(v) ? v : 'tor';
 }
 // Fuentes activas en orden de prioridad
+// Minutos entre vueltas de precios (1-1440; por defecto 5)
+function precioMinutos() {
+  const n = parseInt(CONF ? readConf(['PRECIOS_MINUTOS']).PRECIOS_MINUTOS : '', 10);
+  return n >= 1 && n <= 1440 ? n : 5;
+}
 function precioFuentes() { return FP.leerLista(CONF ? readConf(['PRECIOS_FUENTES']).PRECIOS_FUENTES : ''); }
 let preciosCb = null;
 const alCambiarPrecios = (fn) => { preciosCb = fn; };
 function avisarPrecios() { try { if (preciosCb) preciosCb(); } catch { /* el bucle de precios sigue con su horario */ } }
 
-module.exports = { handle, precioRed, precioFuentes, alCambiarPrecios };
+module.exports = { handle, precioRed, precioFuentes, precioMinutos, alCambiarPrecios };
 
 // "node admin.js --hash": lee la contraseña por la entrada estándar e imprime su hash (lo usa install.sh)
 if (require.main === module && process.argv[2] === '--hash') {

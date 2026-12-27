@@ -461,13 +461,13 @@ async function getLogs(src, lines) {
 // así que los cambios valen sin reiniciar el panel.
 // CoinGecko (API pública gratuita sin clave, con límite por IP; las salidas de Tor se comparten) da además
 // las gráficas y las variaciones, así que se le piden pocas cosas:
-//  - 1 petición cada PRICE_INTERVAL_MS: /coins/markets en EUR (BTC y XMR). XMR/BTC se calcula como XMR/EUR ÷ BTC/EUR.
+//  - 1 petición en cada vuelta (cada PRECIOS_MINUTOS, 5 por defecto): /coins/markets en EUR (BTC y XMR). XMR/BTC se calcula como XMR/EUR ÷ BTC/EUR.
 //  - 2 peticiones cada CHART_INTERVAL_MS: histórico de 7 días en EUR de BTC y de XMR (la gráfica XMR/BTC sale de dividirlos).
 // Si CoinGecko responde con error (p. ej. 429 por límite), se espera cada vez más (hasta 30 min) antes de volver
-// a pedirle; las demás fuentes se piden cada PRICE_INTERVAL_MS igualmente.
-const PRICE_INTERVAL_MS = 5 * 60 * 1000;
+// a pedirle; las demás fuentes se piden en cada vuelta igualmente.
+const PRICE_INTERVAL_MS = () => admin.precioMinutos() * 60 * 1000;   // se lee de nodo.conf en cada vuelta
 const CHART_INTERVAL_MS = 30 * 60 * 1000;
-const PRICE_FRESH_MS = 30 * 60 * 1000;   // un precio más viejo que esto no se usa como principal
+const PRICE_FRESH_MS = () => Math.max(30 * 60 * 1000, 3 * PRICE_INTERVAL_MS());   // un precio más viejo no se usa como principal
 const CG = 'https://api.coingecko.com/api/v3';
 const PRICE_VIA = { tor: 'Tor (127.0.0.1:9050)', internet: 'internet' };
 let prices = { updatedAt: null, error: null, red: 'tor', via: PRICE_VIA.tor };
@@ -475,13 +475,14 @@ let charts = { bitcoin: [], monero: [] }; let chartsAt = 0;
 // Estado de cada fuente: { precios: {btc_eur…}, at, error, errorAt }
 let fuentesEstado = {};
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function getJson(url) {
+async function getJson(url, cuerpo = null) {   // con cuerpo: POST de JSON
   const red = admin.precioRed();
   const proxy = red === 'tor' ? ['--socks5-hostname', '127.0.0.1:9050'] : [];
   let out;
   try {
     out = await run('curl', ['-sS', '--fail', '-L', '--max-redirs', '3', '-b', '', '--max-time', '45', ...proxy,
-      '-H', 'Accept: application/json', '-A', 'Mozilla/5.0', url], 50000);
+      '-H', 'Accept: application/json', '-A', 'Mozilla/5.0',
+      ...(cuerpo ? ['-X', 'POST', '-H', 'Content-Type: application/json', '--data-raw', JSON.stringify(cuerpo)] : []), url], 50000);
   } catch (e) {
     if (red === 'tor' && /\(7\)|\(97\)|port 9050/.test(e.message)) {
       throw new Error('Tor no responde en 127.0.0.1:9050 (¿tor-nodo parado?). Puedes pedirlos por internet en Admin → Precios.');
@@ -590,7 +591,7 @@ async function priceRound() {
         fuenteError('coingecko', e);
       }
       // sin fallos: cada 5 min; con fallos: 5, 10, 20, 30 min (respeta el límite de CoinGecko)
-      cgNextAt = Date.now() + (priceFails ? Math.min(PRICE_INTERVAL_MS * 2 ** (priceFails - 1), 30 * 60 * 1000) : PRICE_INTERVAL_MS) - 5000;
+      cgNextAt = Date.now() + (priceFails ? Math.max(PRICE_INTERVAL_MS(), Math.min(5 * 60 * 1000 * 2 ** (priceFails - 1), 30 * 60 * 1000)) : PRICE_INTERVAL_MS()) - 5000;
     }
   } else if (prices.btc_eur || prices.error) {
     // CoinGecko desactivada: se quitan sus datos (gráficas y variaciones)
@@ -604,8 +605,8 @@ async function priceRound() {
   }
   // Las que se han desactivado dejan de salir
   for (const id of Object.keys(fuentesEstado)) if (!activas.includes(id)) delete fuentesEstado[id];
-  prices.nextAt = Date.now() + PRICE_INTERVAL_MS;
-  priceTimer = setTimeout(priceLoop, PRICE_INTERVAL_MS);
+  prices.nextAt = Date.now() + PRICE_INTERVAL_MS();
+  priceTimer = setTimeout(priceLoop, PRICE_INTERVAL_MS());
 }
 // Precio principal de cada par: el de la primera fuente activa (por prioridad) que lo tenga reciente
 function preciosPrincipales() {
@@ -614,7 +615,7 @@ function preciosPrincipales() {
     for (const id of admin.precioFuentes()) {
       const e = fuentesEstado[id];
       const v = e && e.precios && e.precios[par];
-      if (v && Date.now() - e.at < PRICE_FRESH_MS) { out[par] = { precio: v, fuente: id, at: e.at }; break; }
+      if (v && Date.now() - e.at < PRICE_FRESH_MS()) { out[par] = { precio: v, fuente: id, at: e.at }; break; }
     }
   }
   // XMR/BTC: si ninguna lo da directo, se calcula con los dos precios en euros
@@ -626,7 +627,7 @@ function preciosPrincipales() {
 // Lo que lee la página Precios: los datos de CoinGecko (gráficas, variaciones) con el precio de la fuente principal
 function preciosVista() {
   const pr = preciosPrincipales();
-  const v = { ...prices, intervalMs: PRICE_INTERVAL_MS, now: Date.now() };
+  const v = { ...prices, intervalMs: PRICE_INTERVAL_MS(), now: Date.now() };
   const nombre = (f) => String(f).split('+').map((x) => (FP.POR_ID[x] || {}).nombre || x).join(' + ');
   for (const par of ['btc_eur', 'xmr_eur', 'xmr_btc', 'xbt_eur', 'xbt_btc']) {
     if (!pr[par]) continue;
@@ -659,7 +660,7 @@ function preciosJson() {
   return {
     generado: new Date().toISOString(),
     conexion: red,                 // tor | internet | no
-    cada_segundos: PRICE_INTERVAL_MS / 1000,
+    cada_segundos: PRICE_INTERVAL_MS() / 1000,
     proxima: red === 'no' || !prices.nextAt ? null : iso(prices.nextAt),
     // Precio de cada par según la prioridad de Admin → Precios
     precios: Object.fromEntries(Object.entries(pr).map(([par, x]) => [par, {

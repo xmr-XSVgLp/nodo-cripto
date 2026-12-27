@@ -509,7 +509,7 @@
   <div data-page="precios">
     <section>
       <h2 data-i18n>Por dónde se piden</h2>
-      <p class="note" data-i18n>El panel pide los precios de Bitcoin y Monero cada 5 minutos, desde el nodo, a las fuentes activas de abajo. Aquí eliges por dónde salen esas peticiones.</p>
+      <p class="note" data-i18n>El panel pide los precios de Bitcoin y Monero cada pocos minutos, desde el nodo, a las fuentes activas de abajo. Aquí eliges por dónde salen esas peticiones.</p>
       <div class="opt first">
         <div class="what"><b data-i18n>Conexión</b><span id="prHelp"></span></div>
         <div class="seg">
@@ -517,6 +517,11 @@
           <input type="radio" name="prred" id="prNet" value="internet"><label for="prNet"><i class="ico net"></i>Internet</label>
           <input type="radio" name="prred" id="prNo" value="no" class="off"><label for="prNo" data-i18n>No pedirlos</label>
         </div>
+      </div>
+      <div class="grid" style="margin-top:10px">
+        <label for="prMin" data-i18n>Cada cuántos minutos</label>
+        <input type="number" id="prMin" min="1" max="1440" placeholder="5">
+        <div class="help" data-i18n>En cada vuelta se pide una vez a cada fuente activa (las gráficas de CoinGecko, cada 30 min). Muy a menudo, alguna fuente puede limitar las peticiones, sobre todo por Tor. Vacío = 5.</div>
       </div>
       <div class="kv" id="prNow" style="margin-top:10px"></div>
     </section>
@@ -1106,7 +1111,7 @@ I18N.add({
   "Estado": "Status",
   "Cargando…": "Loading…",
   "Fuentes de precios": "Price sources",
-  "El panel pide los precios de Bitcoin y Monero cada 5 minutos, desde el nodo, a las fuentes activas de abajo. Aquí eliges por dónde salen esas peticiones.": "The panel fetches Bitcoin and Monero prices every 5 minutes, from the node, from the active sources below. Here you choose how those requests go out.",
+  "El panel pide los precios de Bitcoin y Monero cada pocos minutos, desde el nodo, a las fuentes activas de abajo. Aquí eliges por dónde salen esas peticiones.": "The panel fetches Bitcoin and Monero prices every few minutes, from the node, from the active sources below. Here you choose how those requests go out.",
   "Marca las que quieras usar y ordénalas con las flechas: el precio de cada par que se ve en el panel es el de la primera fuente activa que lo tenga. CoinGecko es la única que da gráficas y variaciones de 24 h y 7 días; sin ella, la página Precios solo muestra el precio.": "Tick the ones you want and order them with the arrows: the price of each pair shown in the panel comes from the first active source that has it. CoinGecko is the only one with charts and 24 h / 7 day changes; without it, the Prices page only shows the price.",
   "Se aplica al momento, sin reiniciar nada: el panel vuelve a pedir los precios enseguida.": "Applied right away, nothing restarts: the panel fetches the prices again at once.",
   "Todos los precios de todas las fuentes, en JSON, para otras apps de tu red:": "Every price from every source, as JSON, for other apps on your network:",
@@ -1119,6 +1124,9 @@ I18N.add({
   "XBT, la moneda de la cadena de Bitcoin Knots (no es BTC)": "XBT, the coin of the Bitcoin Knots chain (not BTC)",
   "XBT: la moneda de la cadena de Bitcoin Knots": "XBT: the coin of the Bitcoin Knots chain",
   "Bloquea las peticiones por Tor": "Blocks requests over Tor",
+  "Cada cuántos minutos": "Every how many minutes",
+  "Cotización de cambio de 1 XMR (con comisión)": "Swap quote for 1 XMR (fee included)",
+  "En cada vuelta se pide una vez a cada fuente activa (las gráficas de CoinGecko, cada 30 min). Muy a menudo, alguna fuente puede limitar las peticiones, sobre todo por Tor. Vacío = 5.": "Each round asks every active source once (CoinGecko charts, every 30 min). Too often, and some sources may rate-limit you, especially over Tor. Empty = 5.",
   "XBT y XMR contra BTC y USDT (como USD)": "XBT and XMR against BTC and USDT (as USD)",
   "desactivada": "off", "esperando…": "waiting…", "hace {t}": "{t} ago", "Subir": "Move up", "Bajar": "Move down",
   "Orden": "Order", "Fuente": "Source", "Próxima vuelta": "Next round", "Por dónde se piden": "How they're fetched",
@@ -1551,6 +1559,7 @@ function fill(st) {
   setRadio('knsync', v.KNOTS_SYNC === 'tor' ? 'tor' : 'internet');
   setRadio('prred', ['tor', 'internet', 'no'].includes(v.PRECIOS_RED) ? v.PRECIOS_RED : 'tor');
   prDesdeAjustes(v.PRECIOS_FUENTES);
+  $('prMin').value = v.PRECIOS_MINUTOS || '';
   $('xout').value = v.XMR_OUT_PEERS || ''; $('xin').value = v.XMR_IN_PEERS || ''; $('xup').value = v.XMR_LIMIT_UP || ''; $('xdown').value = v.XMR_LIMIT_DOWN || '';
   netForm();
   // Horario
@@ -2363,7 +2372,7 @@ $('prSave').addEventListener('click', () => {
   if (!prOrden) return;
   const activas = prOrden.filter((x) => prOn.has(x));
   if (!activas.length && radio('prred') !== 'no') { msg($('prMsg'), t('Deja al menos una fuente activa (o elige «No pedirlos»).'), false); return; }
-  const vals = { PRECIOS_RED: radio('prred') || 'tor' };
+  const vals = { PRECIOS_RED: radio('prred') || 'tor', PRECIOS_MINUTOS: $('prMin').value.trim() };
   if (activas.length) vals.PRECIOS_FUENTES = activas.join(',');
   save('precios', vals, $('prSave'), $('prMsg')).then((r) => { if (r && r.changed && 'PRECIOS_FUENTES' in r.changed) prAjuste = r.changed.PRECIOS_FUENTES; setTimeout(prNow, 4000); setTimeout(prNow, 20000); });
 });
@@ -2373,7 +2382,7 @@ async function prNow() {
     const j = await (await fetch('api/precios.json', { cache: 'no-store' })).json();
     prUltimo = j;
     if (!prMeta) { prMeta = j.fuentes.map(({ id, nombre, web, pares }) => ({ id, nombre, web, pares })); }
-    prMeta.forEach((m) => { m.nota = { coingecko: 'Gráficas, variaciones y capitalización', kraken: 'Monero no está en todos los países', bitstamp: 'Bloquea las peticiones por Tor', nonkyc: 'XBT y XMR contra BTC y USDT (como USD)', xbtlive: 'XBT, la moneda de la cadena de Bitcoin Knots (no es BTC)' }[m.id]; });
+    prMeta.forEach((m) => { m.nota = { coingecko: 'Gráficas, variaciones y capitalización', kraken: 'Monero no está en todos los países', bitstamp: 'Bloquea las peticiones por Tor', nonkyc: 'XBT y XMR contra BTC y USDT (como USD)', wagyu: 'Cotización de cambio de 1 XMR (con comisión)', changenow: 'Cotización de cambio de 1 XMR (con comisión)', xbtlive: 'XBT, la moneda de la cadena de Bitcoin Knots (no es BTC)' }[m.id]; });
     const red = j.conexion === 'no' ? t('no se piden') : j.conexion === 'internet' ? t('internet (directo)') : 'Tor (127.0.0.1:9050)';
     const princ = Object.entries(j.precios || {}).map(([p, x]) => `${PR_PARES[p]} ${p.endsWith('_btc') ? nf(x.precio, x.precio < 0.0001 ? 8 : 6) : nf(x.precio, x.precio >= 1000 ? 0 : 2)} (${String(x.fuente).split('+').map((f) => (prMeta.find((m) => m.id === f) || { nombre: f }).nombre).join(' + ')})`).join(' · ');
     $('prNow').innerHTML = `<span>${esc(t('Ahora'))}</span><span>${esc(red)}</span><span>${esc(t('Precios'))}</span><span>${esc(princ || '—')}</span>`

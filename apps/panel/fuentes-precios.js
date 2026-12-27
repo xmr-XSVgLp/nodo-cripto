@@ -80,6 +80,26 @@ async function nonkyc(get) {
   return limpiar(out);
 }
 
+// Wagyu y ChangeNOW (como en Atomic Market): cotización de cambio de 1 XMR a BTC, con su comisión ya
+// descontada; no es precio de mercado, así que van al final por defecto.
+const WAGYU_1XMR = '1000000000000';   // 1 XMR en piconeros
+async function wagyu(get) {
+  const j = await get('https://api.wagyu.xyz/v2/swaps/quote', {
+    fromChainId: 0, toChainId: 20000000000001, fromToken: 'XMR', toToken: 'bitcoin', fromAmount: WAGYU_1XMR,
+  });
+  if (!j || j.error || j.code) throw new Error(String((j && (j.message || j.error || j.code)) || 'sin respuesta'));
+  if ((j.fromSymbol && j.fromSymbol !== 'XMR') || (j.toSymbol && j.toSymbol !== 'BTC') || String(j.fromAmount) !== WAGYU_1XMR) {
+    throw new Error('la cotización no es de 1 XMR a BTC');
+  }
+  if (!/^\d+$/.test(String(j.toAmount))) throw new Error('la cotización no trae toAmount');
+  return limpiar({ xmr_btc: Number(j.toAmount) / 1e8 });   // satoshis → BTC
+}
+async function changenow(get) {
+  const j = await get('https://api.changenow.io/v1/exchange-amount/1/xmr_btc');
+  if (!j || j.error) throw new Error(String((j && (j.message || j.error)) || 'sin respuesta'));
+  return limpiar({ xmr_btc: j.estimatedAmount });
+}
+
 // coingecko: sin función propia, la rellena server.js con lo que ya pide (gráficas y variaciones)
 const FUENTES = [
   { id: 'coingecko', nombre: 'CoinGecko', web: 'https://www.coingecko.com', pares: ['btc_eur', 'xmr_eur', 'xmr_btc'], nota: 'Gráficas, variaciones y capitalización' },
@@ -88,6 +108,8 @@ const FUENTES = [
   { id: 'coinbase', nombre: 'Coinbase', web: 'https://www.coinbase.com', pares: ['btc_eur', 'btc_usd'], pedir: coinbase },
   { id: 'mempool', nombre: 'mempool.space', web: 'https://mempool.space', pares: ['btc_eur', 'btc_usd'], pedir: mempool },
   { id: 'nonkyc', nombre: 'NonKYC', web: 'https://nonkyc.io', pares: ['xbt_btc', 'xbt_usd', 'xmr_btc', 'xmr_usd', 'btc_usd'], pedir: nonkyc, nota: 'XBT y XMR contra BTC y USDT (como USD)' },
+  { id: 'wagyu', nombre: 'Wagyu', web: 'https://wagyu.xyz', pares: ['xmr_btc'], pedir: wagyu, nota: 'Cotización de cambio de 1 XMR (con comisión)' },
+  { id: 'changenow', nombre: 'ChangeNOW', web: 'https://changenow.io', pares: ['xmr_btc'], pedir: changenow, nota: 'Cotización de cambio de 1 XMR (con comisión)' },
   { id: 'xbtlive', nombre: 'xbt.live', web: 'https://xbt.live', pares: ['xbt_eur', 'xbt_usd'], pedir: xbtlive, nota: 'XBT, la moneda de la cadena de Bitcoin Knots (no es BTC)' },
 ];
 const IDS = FUENTES.map((f) => f.id);
