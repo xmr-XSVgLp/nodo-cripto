@@ -449,8 +449,10 @@ async function getLogs(src, lines) {
 }
 
 
-// ---------- precios (CoinGecko, por Tor) ----------
-// Se piden por el SOCKS de tor-nodo (127.0.0.1:9050) para que CoinGecko no vea tu IP.
+// ---------- precios (CoinGecko) ----------
+// Por defecto se piden por el SOCKS de tor-nodo (127.0.0.1:9050) para que CoinGecko no vea tu IP. En
+// Admin → Red → Precios (PRECIOS_RED en nodo.conf) se puede elegir «internet» (directo) o «no» (no se piden);
+// se lee de nodo.conf en cada vuelta, así que el cambio vale sin reiniciar el panel.
 // API pública gratuita sin clave, con límite por IP (y las salidas de Tor se comparten), así que se piden pocas cosas:
 //  - 1 petición cada PRICE_INTERVAL_MS: /coins/markets en EUR (BTC y XMR). XMR/BTC se calcula como XMR/EUR ÷ BTC/EUR.
 //  - 2 peticiones cada CHART_INTERVAL_MS: histórico de 7 días en EUR de BTC y de XMR (la gráfica XMR/BTC sale de dividirlos).
@@ -458,12 +460,23 @@ async function getLogs(src, lines) {
 const PRICE_INTERVAL_MS = 5 * 60 * 1000;
 const CHART_INTERVAL_MS = 30 * 60 * 1000;
 const CG = 'https://api.coingecko.com/api/v3';
-let prices = { updatedAt: null, error: null, via: 'Tor (127.0.0.1:9050)' };
+const PRICE_VIA = { tor: 'Tor (127.0.0.1:9050)', internet: 'internet' };
+let prices = { updatedAt: null, error: null, red: 'tor', via: PRICE_VIA.tor };
 let charts = { bitcoin: [], monero: [] }; let chartsAt = 0;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function cgGet(pathq) {
-  const out = await run('curl', ['-sS', '--fail', '--max-time', '45', '--socks5-hostname', '127.0.0.1:9050',
-    '-H', 'Accept: application/json', '-A', 'Mozilla/5.0', `${CG}${pathq}`], 50000);
+  const red = admin.precioRed();
+  const proxy = red === 'tor' ? ['--socks5-hostname', '127.0.0.1:9050'] : [];
+  let out;
+  try {
+    out = await run('curl', ['-sS', '--fail', '--max-time', '45', ...proxy,
+      '-H', 'Accept: application/json', '-A', 'Mozilla/5.0', `${CG}${pathq}`], 50000);
+  } catch (e) {
+    if (red === 'tor' && /\(7\)|\(97\)|port 9050/.test(e.message)) {
+      throw new Error('Tor no responde en 127.0.0.1:9050 (¿tor-nodo parado?). Puedes pedirlos por internet en Admin → Red → Precios.');
+    }
+    throw e;
+  }
   return JSON.parse(out);
 }
 async function refreshCharts() {
@@ -522,8 +535,24 @@ async function refreshPrices() {
   xmr_btc.high24h = Math.max(...day); xmr_btc.low24h = Math.min(...day);
   prices = { ...prices, btc_eur, xmr_eur, xmr_btc, updatedAt: Date.now(), chartsAt, error: null, errorAt: null };
 }
-let priceFails = 0;
+let priceFails = 0, priceTimer = null, priceBusy = false, priceAgain = false;
 async function priceLoop() {
+  clearTimeout(priceTimer);
+  if (priceBusy) { priceAgain = true; return; }   // ya hay una vuelta en marcha: se repite al acabar
+  priceBusy = true;
+  try { await priceRound(); } finally { priceBusy = false; }
+  if (priceAgain) { priceAgain = false; priceLoop(); }
+}
+async function priceRound() {
+  const red = admin.precioRed();
+  if (red === 'no') {
+    // Desactivados: se olvidan los últimos y se mira cada minuto si se vuelven a activar
+    prices = { updatedAt: null, error: null, red, via: null, disabled: true, nextAt: null };
+    priceFails = 0;
+    priceTimer = setTimeout(priceLoop, 60 * 1000);
+    return;
+  }
+  if (prices.red !== red) { prices = { ...prices, red, via: PRICE_VIA[red], disabled: false, error: null }; priceFails = 0; }
   try { await refreshPrices(); priceFails = 0; } catch (e) {
     priceFails++;
     prices = { ...prices, error: `${e.message}`.slice(0, 200), errorAt: Date.now() };
@@ -532,8 +561,10 @@ async function priceLoop() {
   // sin fallos: cada 5 min; con fallos: 5, 10, 20, 30 min (respeta el límite de CoinGecko)
   const wait = priceFails ? Math.min(PRICE_INTERVAL_MS * 2 ** (priceFails - 1), 30 * 60 * 1000) : PRICE_INTERVAL_MS;
   prices.nextAt = Date.now() + wait;
-  setTimeout(priceLoop, wait);
+  priceTimer = setTimeout(priceLoop, wait);
 }
+// Al cambiar la conexión en Admin → Red → Precios, se piden enseguida por la nueva
+admin.alCambiarPrecios(() => { chartsAt = 0; priceLoop(); });
 priceLoop();
 
 // Bitcoin Knots: el nodo, su electrs y su mempool

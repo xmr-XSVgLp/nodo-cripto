@@ -103,7 +103,9 @@ I18N.add({
   'Cálculo': 'Calculation', 'Máximo histórico': 'All-time high',
   'No se pudieron actualizar los precios (se muestran los últimos obtenidos): {err}': 'Could not update prices (showing the last ones fetched): {err}',
   'No se pudieron actualizar los precios: {err}': 'Could not update prices: {err}',
-  'Obteniendo precios por Tor…': 'Fetching prices over Tor…',
+  'Obteniendo precios por {via}…': 'Fetching prices over {via}…', 'internet (directo)': 'the internet (direct)',
+  'Los precios están desactivados en Admin → Red → Precios: el nodo no los pide.': 'Prices are turned off in Admin → Network → Prices: the node does not fetch them.',
+  'Se cambia en Admin → Red → Precios.': 'Change it in Admin → Network → Prices.',
   'Datos de CoinGecko, pedidos por {via} desde el nodo cada {min} min (las gráficas cada 30 min). XMR/BTC se calcula dividiendo XMR/EUR entre BTC/EUR. Gráfica: últimos 7 días.': 'Data from CoinGecko, fetched over {via} by the node every {min} min (charts every 30 min). XMR/BTC is calculated by dividing XMR/EUR by BTC/EUR. Chart: last 7 days.',
   'Próxima actualización en {t}.': 'Next update in {t}.',
   'No se pudo contactar con el panel: {err}': 'Could not reach the panel: {err}',
@@ -216,8 +218,13 @@ function paintStatus() {
   const e = $('err');
   if (j.error) { e.style.display = 'block'; e.textContent = j.updatedAt ? t('No se pudieron actualizar los precios (se muestran los últimos obtenidos): {err}', { err: j.error }) : t('No se pudieron actualizar los precios: {err}', { err: j.error }); }
   else e.style.display = 'none';
-  if (!j.updatedAt && !j.error) $('updated').textContent = t('Obteniendo precios por Tor…');
-  $('note').textContent = t('Datos de CoinGecko, pedidos por {via} desde el nodo cada {min} min (las gráficas cada 30 min). XMR/BTC se calcula dividiendo XMR/EUR entre BTC/EUR. Gráfica: últimos 7 días.', { via: j.via || 'Tor', min: Math.round((j.intervalMs || 300000) / 60000) }) + (j.nextAt ? ' ' + t('Próxima actualización en {t}.', { t: ago(Math.max(0, j.nextAt - Date.now())) }) : '');
+  if (j.disabled) {
+    e.style.display = 'block'; e.textContent = t('Los precios están desactivados en Admin → Red → Precios: el nodo no los pide.');
+    $('updated').textContent = ''; $('note').textContent = ''; return;
+  }
+  const via = j.red === 'internet' ? t('internet (directo)') : (j.via || 'Tor');
+  if (!j.updatedAt && !j.error) $('updated').textContent = t('Obteniendo precios por {via}…', { via });
+  $('note').textContent = t('Datos de CoinGecko, pedidos por {via} desde el nodo cada {min} min (las gráficas cada 30 min). XMR/BTC se calcula dividiendo XMR/EUR entre BTC/EUR. Gráfica: últimos 7 días.', { via, min: Math.round((j.intervalMs || 300000) / 60000) }) + (j.nextAt ? ' ' + t('Próxima actualización en {t}.', { t: ago(Math.max(0, j.nextAt - Date.now())) }) : '') + ' ' + t('Se cambia en Admin → Red → Precios.');
 }
 const updatedLabel = () => { if (last) $('updated').textContent = t('precios de hace {t}', { t: ago(Date.now() - last) }); };
 setInterval(updatedLabel, 1000);

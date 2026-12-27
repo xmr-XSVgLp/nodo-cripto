@@ -130,6 +130,8 @@ const SETTINGS = {
   XMR_LIMIT_UP: { group: 'red', check: numOrEmpty(1, 10000000) },
   XMR_LIMIT_DOWN: { group: 'red', check: numOrEmpty(1, 10000000) },
   KNOTS_SYNC: { group: 'red', check: (v) => ['internet', 'tor', 'local'].includes(v) },
+  // Precios (CoinGecko): por Tor, directos por internet o no pedirlos
+  PRECIOS_RED: { group: 'precios', check: (v) => ['tor', 'internet', 'no'].includes(v) },
   // Horario de conexión
   HORARIO: { group: 'horario', check: b01 },
   HORARIO_DESDE: { group: 'horario', check: HHMM },
@@ -149,7 +151,7 @@ const SETTINGS = {
 };
 // Qué pasos de install.sh aplican cada grupo de ajustes (vacío: no hace falta; el horario lo lee nodo-horario)
 // node: el certificado se vuelve a emitir con el nombre nuevo (y reinicia las webs con SSL) y el panel lo muestra
-const APPLY = { bitcoin: ['bitcoin'], monero: ['rpcproxy', 'panel'], node: ['ssl', 'panel'], red: ['tor', 'i2p', 'bitcoin', 'knots', 'monero', 'avisos', 'panel'], horario: [], backup: ['backups'] };
+const APPLY = { bitcoin: ['bitcoin'], monero: ['rpcproxy', 'panel'], node: ['ssl', 'panel'], red: ['tor', 'i2p', 'bitcoin', 'knots', 'monero', 'avisos', 'panel'], horario: [], precios: [], backup: ['backups'] };
 
 // Comprobaciones entre ajustes del mismo grupo (con los valores que quedarían)
 function crossCheck(group, v, secretsIn) {
@@ -157,8 +159,10 @@ function crossCheck(group, v, secretsIn) {
     if (v.TOR_ACTIVO === '0' && v.BITCOIN_TOR_ONLY === '1') return 'Sin Tor, Bitcoin no puede ir «solo por Tor».';
     if (v.TOR_ACTIVO === '0' && v.XMR_SYNC === 'tor') return 'Sin Tor, Monero no puede sincronizar por Tor.';
     if (v.TOR_ACTIVO === '0' && v.KNOTS_SYNC === 'tor' && readConf(['INSTALL_KNOTS']).INSTALL_KNOTS === '1') return 'Sin Tor, Bitcoin Knots no puede ir por Tor: elige «por internet».';
+    if (v.TOR_ACTIVO === '0' && precioRed() === 'tor') return 'Sin Tor, los precios no se pueden pedir por Tor: cámbialo antes en Red → Precios.';
     if (v.BITCOIN_PRIVATEBROADCAST === '1' && v.BITCOIN_TOR_ONLY !== '1') return 'El envío privado de transacciones necesita «solo por Tor».';
   }
+  if (group === 'precios' && v.PRECIOS_RED === 'tor' && readConf(['TOR_ACTIVO']).TOR_ACTIVO === '0') return 'Tor está desactivado (Red → General): elige «Internet» o «No pedirlos».';
   if (group === 'horario' && v.HORARIO === '1' && v.HORARIO_DESDE === v.HORARIO_HASTA) return 'La franja no puede empezar y acabar a la misma hora.';
   if (group === 'backup') {
     const d = v.BACKUP_DESTINO;
@@ -251,6 +255,10 @@ function writeConf(changes) {
 // ---------- tareas (install.sh en segundo plano, como unidad de systemd aparte) ----------
 // Se guarda en disco: aplicar ajustes de Monero reinicia el propio panel
 const JOB_FILE = path.join(HOME, '.cache', 'nodo-admin-tarea.json');
+// Copia de la salida de cada tarea en un archivo: si el journal del usuario no la guarda (o ya la ha rotado),
+// se lee de ahí. Se guardan las últimas 10.
+const JOB_LOGS = path.join(HOME, '.cache', 'nodo-admin-tareas');
+const jobLogFile = (unit) => path.join(JOB_LOGS, `${unit}.log`);
 let job = (() => { try { return JSON.parse(fs.readFileSync(JOB_FILE, 'utf8')); } catch { return null; } })(); // { unit, steps, started }
 
 function run(cmd, args, timeout = 15000) {
@@ -272,6 +280,10 @@ async function jobState() {
   try { log = await run('journalctl', ['--user', '-u', job.unit, '-o', 'cat', '--no-pager', '-n', '400']); } catch { /* sin log */ }
   // Fuera los mensajes del propio systemd sobre la unidad temporal ("Started …", "Failed to open …/transient/…")
   log = log.split('\n').filter((l) => !l.startsWith(`${job.unit}.service:`) && !/^(Started|Finished|Stopped) nodo-admin-/.test(l) && !/^\S*\[systemd-run\]/.test(l)).join('\n');
+  // Sin nada en el journal: la copia en archivo (últimas 400 líneas)
+  if (!log.trim()) {
+    try { log = fs.readFileSync(jobLogFile(job.unit), 'utf8').split('\n').slice(-400).join('\n'); } catch { /* sin copia */ }
+  }
   // El envoltorio escribe "nodo-admin: fin <código>" al acabar install.sh
   const fin = log.match(/^nodo-admin: fin (\d+)$/m);
   // Se guardan los colores (\e[…m) para pintarlos en la página; fuera el resto de secuencias de terminal
@@ -308,14 +320,21 @@ async function busy() {
 async function startTask(label, prog, args) {
   if (await busy()) throw Object.assign(new Error('Ya hay una tarea en marcha: espera a que termine.'), { status: 409 });
   const unit = `nodo-admin-${Date.now()}`;
+  try {
+    fs.mkdirSync(JOB_LOGS, { recursive: true });
+    const viejos = fs.readdirSync(JOB_LOGS).filter((f) => /^nodo-admin-\d+\.log$/.test(f)).sort();
+    for (const f of viejos.slice(0, Math.max(0, viejos.length - 9))) fs.rmSync(path.join(JOB_LOGS, f), { force: true });
+  } catch { /* sin copia en archivo: queda el journal */ }
+  // La salida va al journal y, con tee, también al archivo; el código de salida es el de la herramienta, no el de tee
   await run('systemd-run', ['--user', `--unit=${unit}`, '--collect', '--quiet', `--property=WorkingDirectory=${REPO}`,
-    `--setenv=NODO_REPO=${REPO}`, '--setenv=NODO_WEB=0', '--setenv=NODO_COLOR=1',
-    '/bin/bash', '-c', '"$0" "$@"; echo "nodo-admin: fin $?"', prog, ...args]);
+    `--setenv=NODO_REPO=${REPO}`, '--setenv=NODO_WEB=0', '--setenv=NODO_COLOR=1', `--setenv=NODO_TAREA_LOG=${jobLogFile(unit)}`,
+    '/bin/bash', '-c', '"$0" "$@" 2>&1 | tee -a "$NODO_TAREA_LOG" 2>/dev/null; rc=${PIPESTATUS[0]}; echo "nodo-admin: fin $rc" | tee -a "$NODO_TAREA_LOG" 2>/dev/null', prog, ...args]);
   job = { unit, steps: [label], started: Date.now() };
   saveJob();
   return job;
 }
-const startJob = (steps) => startTask(`./install.sh ${steps.join(' ')}`, path.join(REPO, 'install.sh'), steps);
+// Con bash (como nodo-actualizar): funciona aunque install.sh haya perdido el permiso de ejecución
+const startJob = (steps) => startTask(`./install.sh ${steps.join(' ')}`, '/bin/bash', [path.join(REPO, 'install.sh'), ...steps]);
 
 // ---------- red, horario, copias, cadenas ----------
 async function netState() {
@@ -668,6 +687,7 @@ async function handle(req, res, url, services) {
       if (Object.keys(sec).length) writeSecrets(sec);
       if (Object.keys(diff).length) writeConf(diff);
       if (group === 'horario') { try { await run(path.join(BIN, 'nodo-horario'), [], 60000); } catch { /* lo aplicará el servicio */ } }
+      if (group === 'precios' && Object.keys(diff).length) avisarPrecios();
       if (!APPLY[group].length || !Object.keys(diff).length) return send(res, 200, { ok: true, changed: diff, secrets: Object.keys(sec) });
       const j = await startJob(APPLY[group]);
       return send(res, 200, { ok: true, changed: diff, secrets: Object.keys(sec), job: j.unit });
@@ -841,7 +861,16 @@ async function handle(req, res, url, services) {
   }
 }
 
-module.exports = { handle };
+// Conexión de los precios (la lee server.js en cada vuelta) y aviso para pedirlos enseguida al cambiarla
+function precioRed() {
+  const v = CONF ? readConf(['PRECIOS_RED']).PRECIOS_RED : '';
+  return ['tor', 'internet', 'no'].includes(v) ? v : 'tor';
+}
+let preciosCb = null;
+const alCambiarPrecios = (fn) => { preciosCb = fn; };
+function avisarPrecios() { try { if (preciosCb) preciosCb(); } catch { /* el bucle de precios sigue con su horario */ } }
+
+module.exports = { handle, precioRed, alCambiarPrecios };
 
 // "node admin.js --hash": lee la contraseña por la entrada estándar e imprime su hash (lo usa install.sh)
 if (require.main === module && process.argv[2] === '--hash') {

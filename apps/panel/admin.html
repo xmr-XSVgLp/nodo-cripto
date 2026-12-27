@@ -321,6 +321,7 @@
       <a href="#red/knots" data-sub="red-knots"><img src="knots.svg" alt="">Bitcoin Knots</a>
       <a href="#red/monero" data-sub="red-monero"><img src="xmr.svg" alt="">Monero</a>
       <a href="#red/ethereum" data-sub="red-ethereum"><img src="eth.svg" alt="">Ethereum</a>
+      <a href="#red/precios" data-sub="red-precios"><span data-i18n>Precios</span></a>
       <a href="#red/test" data-sub="red-test"><span data-i18n>Test de conexión</span></a>
     </nav>
 
@@ -440,6 +441,24 @@
       <h2>Ethereum</h2>
       <p class="note" data-i18n>Reth y Nimbus se conectan a la red de Ethereum directamente por internet (no admiten Tor): los demás nodos ven la IP pública de tu red. Puertos P2P: 30303 (Reth) y 9000 (Nimbus), solo salientes si no los abres en el router.</p>
       <div class="kv" id="redEth"></div>
+    </section>
+  </div>
+
+  <div data-sub-page="red-precios">
+    <section>
+      <h2 data-i18n>Precios</h2>
+      <p class="note" data-i18n>La página Precios pide a CoinGecko el precio de Bitcoin y Monero cada 5 minutos (y las gráficas cada 30), desde el nodo. Aquí eliges por dónde salen esas peticiones.</p>
+      <div class="opt first">
+        <div class="what"><b data-i18n>Conexión</b><span id="prHelp"></span></div>
+        <div class="seg">
+          <input type="radio" name="prred" id="prTor" value="tor"><label for="prTor"><i class="ico tor"></i>Tor</label>
+          <input type="radio" name="prred" id="prNet" value="internet"><label for="prNet"><i class="ico net"></i>Internet</label>
+          <input type="radio" name="prred" id="prNo" value="no" class="off"><label for="prNo" data-i18n>No pedirlos</label>
+        </div>
+      </div>
+      <div class="kv" id="prNow" style="margin-top:10px"></div>
+      <div class="row"><button class="primary" id="prSave" data-i18n>Guardar</button><span class="msg" id="prMsg"></span></div>
+      <p class="note" style="margin-top:10px" data-i18n>Se aplica al momento, sin reiniciar nada: el panel vuelve a pedir los precios por la conexión nueva.</p>
     </section>
   </div>
 
@@ -856,6 +875,13 @@ I18N.add({
   "Es la IP que ven los nodos que se conectan sin Tor: Knots por internet y Monero si sincroniza por internet.": "It's the IP seen by nodes connecting without Tor: Knots over the internet and Monero if it syncs over the internet.",
   "Es la IP que ven los nodos de Ethereum: Reth y Nimbus van siempre por internet.": "It's the IP Ethereum nodes see: Reth and Nimbus always go over the internet.",
   "Se aplicará": "Will apply", "todos los pasos (cambia el instalador o es la primera vez)": "all steps (the installer changed or it is the first time)", "nada: los cambios no afectan a lo instalado": "nothing: the changes don't affect what is installed",
+  "Precios": "Prices", "Conexión": "Connection", "No pedirlos": "Don't fetch", "Guardar": "Save", "Ahora": "Now", "Último precio": "Last price", "Error": "Error",
+  "no se piden": "not fetched", "internet (directo)": "internet (direct)",
+  "La página Precios pide a CoinGecko el precio de Bitcoin y Monero cada 5 minutos (y las gráficas cada 30), desde el nodo. Aquí eliges por dónde salen esas peticiones.": "The Prices page asks CoinGecko for the Bitcoin and Monero price every 5 minutes (and the charts every 30), from the node. Here you choose which way those requests go out.",
+  "Se aplica al momento, sin reiniciar nada: el panel vuelve a pedir los precios por la conexión nueva.": "It applies right away, without restarting anything: the panel fetches the prices again over the new connection.",
+  "Por Tor (127.0.0.1:9050): CoinGecko no ve la IP de tu red. Necesita Tor en marcha.": "Over Tor (127.0.0.1:9050): CoinGecko doesn't see your network's IP. Needs Tor running.",
+  "Directo por internet: CoinGecko ve la IP de tu red y que consultas precios de Bitcoin y Monero.": "Directly over the internet: CoinGecko sees your network's IP and that you check Bitcoin and Monero prices.",
+  "No se piden: la página Precios queda vacía y el nodo no contacta con CoinGecko.": "Not fetched: the Prices page stays empty and the node doesn't contact CoinGecko.",
   "General": "General", "Test de conexión": "Connection test", "desactivado. Actívalo en Admin → Cadenas → Nodos.": "turned off. Turn it on in Admin → Blockchains → Nodes.",
   "Sigue la cadena BLAKE2b (BIP110): solo se conecta a nodos de esa cadena, no a los de Bitcoin Core.": "It follows the BLAKE2b chain (BIP110): it only connects to nodes on that chain, not to Bitcoin Core ones.",
   "Solo por Tor: los nodos de la cadena BLAKE2b no ven tu IP. Más lento.": "Tor only: the BLAKE2b chain's nodes don't see your IP. Slower.",
@@ -1342,12 +1368,13 @@ let tab = 'servicios', sub = 'btcxmr';
 function showTab() {
   const [h, s2] = location.hash.slice(1).split('/');
   tab = TABS.includes(h) ? h : 'servicios';
-  sub = tab === 'red' ? `red-${['bitcoin', 'knots', 'monero', 'ethereum', 'test'].includes(s2) ? s2 : 'general'}`
+  sub = tab === 'red' ? `red-${['bitcoin', 'knots', 'monero', 'ethereum', 'precios', 'test'].includes(s2) ? s2 : 'general'}`
     : tab !== 'cadenas' ? 'nodos' : s2 === 'ethereum' ? 'ethereum' : s2 === 'carpetas' ? 'btcxmr' : 'nodos';
   document.querySelectorAll('[data-page]').forEach((d) => { d.hidden = d.dataset.page !== tab; });
   document.querySelectorAll('[data-sub-page]').forEach((d) => { d.hidden = d.dataset.subPage !== sub; });
   document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
   document.querySelectorAll('.subtabs a').forEach((a) => a.classList.toggle('on', a.dataset.sub === sub));
+  if (sub === 'red-precios') prNow();
   if (sub === 'red-test' && !rtLoaded) { rtLoaded = true; api('red-test').then((r) => renderTest(r.test, r.running)).catch(() => {}); }
   if (tab === 'red') renderRedNodes();
   if (tab === 'cadenas' && sub === 'btcxmr' && !chainsLoaded) loadChains();
@@ -1429,6 +1456,7 @@ function fill(st) {
   $('maxconn').value = v.BITCOIN_MAXCONN || ''; $('maxup').value = v.BITCOIN_MAXUPLOAD || '';
   setRadio('xsync', v.XMR_SYNC || 'tor'); setRadio('xtx', v.XMR_TX || 'tor+i2p');
   setRadio('knsync', v.KNOTS_SYNC === 'tor' ? 'tor' : 'internet');
+  setRadio('prred', ['tor', 'internet', 'no'].includes(v.PRECIOS_RED) ? v.PRECIOS_RED : 'tor');
   $('xout').value = v.XMR_OUT_PEERS || ''; $('xin').value = v.XMR_IN_PEERS || ''; $('xup').value = v.XMR_LIMIT_UP || ''; $('xdown').value = v.XMR_LIMIT_DOWN || '';
   netForm();
   // Horario
@@ -2039,6 +2067,8 @@ function netForm() {
   const tx = radio('xtx');
   if (document.querySelector(`input[name="xtx"][value="${tx}"]`)?.disabled) setRadio('xtx', tor ? 'tor' : i2p ? 'i2p' : '');
   $('syncHelp').textContent = t(SYNC_HELP[radio('xsync')] || '');
+  $('prTor').disabled = (settings && settings.TOR_ACTIVO) === '0';
+  $('prHelp').textContent = t(PR_HELP[radio('prred')] || '');
   $('txHelp').textContent = (!tor && !i2p) ? t('Sin Tor ni I2P, tus transacciones de Monero salen directas por internet (se ve tu IP).') : t(TX_HELP[radio('xtx')] || '');
 }
 document.querySelectorAll('[data-page="red"] input[type="radio"]').forEach((r) => r.addEventListener('change', netForm));
@@ -2074,6 +2104,23 @@ document.querySelectorAll('.redSave').forEach((btn) => btn.addEventListener('cli
   if (!confirm(q)) return;
   save('red', vals, btn, $(btn.dataset.msg));
 }));
+
+// Precios: conexión que usa el panel para pedirlos a CoinGecko (sin install.sh: el panel lo lee al momento)
+const PR_HELP = {
+  tor: 'Por Tor (127.0.0.1:9050): CoinGecko no ve la IP de tu red. Necesita Tor en marcha.',
+  internet: 'Directo por internet: CoinGecko ve la IP de tu red y que consultas precios de Bitcoin y Monero.',
+  no: 'No se piden: la página Precios queda vacía y el nodo no contacta con CoinGecko.',
+};
+$('prSave').addEventListener('click', () => save('precios', { PRECIOS_RED: radio('prred') || 'tor' }, $('prSave'), $('prMsg')).then(() => setTimeout(prNow, 4000)));
+async function prNow() {
+  try {
+    const j = await (await fetch('api/prices', { cache: 'no-store' })).json();
+    const red = j.disabled ? t('no se piden') : j.red === 'internet' ? t('internet (directo)') : 'Tor (127.0.0.1:9050)';
+    const ult = j.updatedAt ? new Date(j.updatedAt).toLocaleString(I18N.locale) : '—';
+    $('prNow').innerHTML = `<span>${esc(t('Ahora'))}</span><span>${esc(red)}</span><span>${esc(t('Último precio'))}</span><span>${esc(ult)}</span>`
+      + (j.error ? `<span>${esc(t('Error'))}</span><span style="color:var(--bad)">${esc(j.error)}</span>` : '');
+  } catch { $('prNow').innerHTML = ''; }
+}
 
 // Secciones de cada cadena: avisar si el nodo está desactivado; Ethereum, solo información
 function renderRedNodes() {

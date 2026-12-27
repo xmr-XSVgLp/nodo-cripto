@@ -143,6 +143,9 @@ XMR_EXPLORER_MONERO_SRC=0.18.4.0
 # de Monero salen directas por internet.
 TOR_ACTIVO=1
 I2P_ACTIVO=1
+# Precios de la página Precios (CoinGecko): tor = por Tor (CoinGecko no ve tu IP), internet = directo,
+# no = no pedirlos. El panel lo lee sin reiniciar (Admin → Red → Precios).
+PRECIOS_RED=tor
 # Bitcoin: aceptar conexiones entrantes de otros nodos (por Tor; 0 = solo salientes)
 BITCOIN_LISTEN=1
 # Bitcoin: máximo de conexiones (vacío = el de Bitcoin Core, 125) y límite de subida en MiB/día (vacío = sin límite)

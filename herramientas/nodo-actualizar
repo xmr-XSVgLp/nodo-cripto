@@ -77,7 +77,7 @@ pasos_var() { # VARIABLE
     PANEL_PORT|CARTERA_IPS|HORARIO|HORARIO_*) echo panel ;;
     BACKUP_*) echo backups ;;
     SIMPLEX_*|INSTALL_AVISOS) echo avisos ;;
-    JOBS) ;;
+    JOBS|PRECIOS_RED) ;;   # PRECIOS_RED lo lee el panel en cada vuelta
     *) echo todos ;;
   esac
 }
