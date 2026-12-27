@@ -141,6 +141,13 @@ function serveStatic(req, res, prefix = '', spa = true) {
 
   // Rutas de la app (Angular): devolver el index.html del idioma
   const index = path.join(root, lang, 'index.html');
+  // Enlace sin idioma (p. ej. /btc/tx/<txid>, el que da nodos.json): la web de un idioma que no es el de
+  // por defecto tiene <base href="/btc/es/"> y Angular no reconoce /btc/tx/…; se manda a /btc/es/tx/…
+  if (lang !== DEFAULT_LANG && !available.includes(first) && rest !== '/' && isFile(index, root) && (req.method === 'GET' || req.method === 'HEAD')) {
+    const q = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
+    res.writeHead(302, { Location: `${prefix}/${lang}${rest.split('/').map(encodeURIComponent).join('/')}${q}`, 'Cache-Control': 'no-store', Vary: 'Accept-Language' });
+    return res.end();
+  }
   if (isFile(index, root)) return sendFile(res, index, prefix);
   res.writeHead(404); res.end('not found');
 }
