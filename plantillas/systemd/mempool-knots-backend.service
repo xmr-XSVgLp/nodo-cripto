@@ -5,8 +5,9 @@ After=bitcoind-knots.service electrs-knots.service
 
 [Service]
 Type=simple
-WorkingDirectory=${HOME_DIR}/mempool/backend
-Environment=MEMPOOL_CONFIG_FILE=${HOME_DIR}/mempool/backend/mempool-knots-config.json
+# El fork de mempool con BLAKE2b (github.com/Horizon-btc/mempool), compilado por install.sh en ~/mempool-knots
+WorkingDirectory=${HOME_DIR}/mempool-knots/backend
+Environment=MEMPOOL_CONFIG_FILE=${HOME_DIR}/mempool-knots/backend/mempool-config.json
 ExecStart=/usr/bin/node --max-old-space-size=2048 dist/index.js
 Restart=on-failure
 RestartSec=30

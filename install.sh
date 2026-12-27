@@ -111,8 +111,20 @@ cargar_config() {
   # Mientras sincroniza desde Core, Knots arranca después de él
   KNOTS_DEPENDE=""; [[ "$KNOTS_SYNC" == local ]] && KNOTS_DEPENDE="bitcoind.service"
   # electrs y mempool de Knots: solo con KNOTS_EXPLORADOR=1. Las versiones de Knots desde la 29.4 siguen la
-  # cadena BLAKE2b (BIP110), con cabeceras de 164 bytes que el electrs y el mempool de aquí no entienden.
+  # cadena BLAKE2b (BIP110), con cabeceras de 164 bytes que el electrs y el mempool de Bitcoin Core no entienden:
+  # para Knots se compilan los que sí las leen (el electrs de mempool con BLAKE2b, de github.com/retropex/electrs,
+  # y el fork de mempool de github.com/Horizon-btc/mempool), fijados por commit.
+  : "${KNOTS_ELECTRS_COMMIT:=4453cac61979322c0260f4b90e899379ae606206}" "${KNOTS_MEMPOOL_COMMIT:=be665b6c2bc4fa7fe04fa0788195262497a88847}"
+  [[ "$KNOTS_ELECTRS_COMMIT" =~ ^[0-9a-f]{40}$ && "$KNOTS_MEMPOOL_COMMIT" =~ ^[0-9a-f]{40}$ ]] \
+    || fallo "KNOTS_ELECTRS_COMMIT y KNOTS_MEMPOOL_COMMIT tienen que ser commits completos (40 caracteres)."
   KNOTS_WEB=0; if si "$INSTALL_KNOTS" && si "$KNOTS_EXPLORADOR" && si "$INSTALL_MEMPOOL" && si "$INSTALL_ELECTRS"; then KNOTS_WEB=1; fi
+  # Política del mempool de Knots (vacío = lo que trae Knots por defecto)
+  local pk pv
+  for pk in KNOTS_DATACARRIER KNOTS_REJECTPARASITES KNOTS_BAREMULTISIG; do
+    pv="${!pk:-}"; [[ -z "$pv" || "$pv" =~ ^[01]$ ]] || fallo "$pk tiene que ser 0, 1 o vacío (en nodo.conf pone «$pv»)."
+  done
+  [[ -z "${KNOTS_DATACARRIERSIZE:-}" || "$KNOTS_DATACARRIERSIZE" =~ ^[0-9]{1,6}$ ]] || fallo "KNOTS_DATACARRIERSIZE tiene que ser un número de bytes."
+  [[ -z "${KNOTS_MAXMEMPOOL:-}" || ( "$KNOTS_MAXMEMPOOL" =~ ^[0-9]{1,5}$ && "$KNOTS_MAXMEMPOOL" -ge 5 ) ]] || fallo "KNOTS_MAXMEMPOOL tiene que ser un número de MB (5 o más)."
   export INSTALL_KNOTS KNOTS_DATADIR KNOTS_ELECTRS_DIR KNOTS_DBCACHE KNOTS_SYNC KNOTS_DEPENDE KNOTS_WEB
 
   # Panel en su propio puerto (HTTP, solo red local)
@@ -613,7 +625,7 @@ paso_knots() {
   fi
   if [[ ! -d "$KNOTS_DATADIR/chainstate" ]]; then
     local libre; libre="$(df -BG --output=avail "${bloques:-$KNOTS_DATADIR}" | tail -n1 | tr -dc 0-9)"
-    (( libre >= 900 )) || aviso "En ${bloques:-$KNOTS_DATADIR} solo hay $libre GB libres: la cadena completa necesita ~850 GB (y su electrs ~100 GB más)."
+    (( libre >= 900 )) || aviso "En ${bloques:-$KNOTS_DATADIR} solo hay $libre GB libres: la cadena completa necesita ~850 GB (y su explorador, si lo activas, unos cientos de GB más)."
   fi
   local e=""
   [[ -n "$bloques" ]] && e+="# Bloques en otra carpeta (KNOTS_BLOCKSDIR); aquí solo las bases de datos"$'\n'"blocksdir=$bloques"$'\n'
@@ -635,6 +647,14 @@ paso_knots() {
   fi
   [[ "$KNOTS_SYNC" != local && -n "$BITCOIN_MAXCONN" ]] && e+="maxconnections=$BITCOIN_MAXCONN"$'\n'
   [[ "$KNOTS_SYNC" != local && -n "$BITCOIN_MAXUPLOAD" ]] && e+="maxuploadtarget=$BITCOIN_MAXUPLOAD"$'\n'
+  # Política del mempool (Admin → Cadenas → Nodos → Knots): solo lo que no sea lo de Knots por defecto
+  local pol=""
+  [[ -n "${KNOTS_DATACARRIER:-}" ]] && pol+="datacarrier=$KNOTS_DATACARRIER"$'\n'
+  [[ -n "${KNOTS_DATACARRIERSIZE:-}" ]] && pol+="datacarriersize=$KNOTS_DATACARRIERSIZE"$'\n'
+  [[ -n "${KNOTS_REJECTPARASITES:-}" ]] && pol+="rejectparasites=$KNOTS_REJECTPARASITES"$'\n'
+  [[ -n "${KNOTS_BAREMULTISIG:-}" ]] && pol+="permitbaremultisig=$KNOTS_BAREMULTISIG"$'\n'
+  [[ -n "${KNOTS_MAXMEMPOOL:-}" ]] && pol+="maxmempool=$KNOTS_MAXMEMPOOL"$'\n'
+  [[ -n "$pol" ]] && e+=$'# --- Política del mempool ---\n'"$pol"
   export KNOTS_EXTRA="$e"
   BTC_RPC_PASS="$(secreto BTC_RPC_PASS)"; KNOTS_RPC_PASS="$(secreto KNOTS_RPC_PASS)"; export BTC_RPC_PASS KNOTS_RPC_PASS
   local c=0
@@ -676,6 +696,11 @@ clonar() { # repo carpeta etiqueta [--recursive]
 }
 
 paso_electrs() {
+  electrs_core
+  electrs_knots
+}
+
+electrs_core() {
   si "$INSTALL_ELECTRS" && si "$INSTALL_BITCOIN" || { info "electrs desactivado (o Bitcoin Core desactivado)"; quitar electrs-ssl.service electrs.service; return 0; }
   titulo "electrs $ELECTRS_VERSION (servidor Electrum)"
   local d="$HOME/electrs"
@@ -696,21 +721,50 @@ paso_electrs() {
   local s=0; servicio electrs-ssl && s=1 || true
   arrancar electrs-ssl "$s"
   info "electrs empieza a indexar cuando Bitcoin Core termine de sincronizar."
-  # electrs de Bitcoin Knots: mismo programa, su propia carpeta de trabajo (electrs.toml), índice y puertos
-  if si "$KNOTS_WEB"; then
-    carpeta_knots "$KNOTS_ELECTRS_DIR"
-    KNOTS_RPC_PASS="$(secreto KNOTS_RPC_PASS)"; export KNOTS_RPC_PASS
-    mkdir -p "$HOME/electrs-knots"
-    local k=0 ks=0
-    generar electrs-knots.toml "$HOME/electrs-knots/electrs.toml" 600 && k=1 || true
-    servicio electrs-knots && k=1 || true
-    arrancar electrs-knots "$k"
-    servicio electrs-knots-ssl && ks=1 || true
-    arrancar electrs-knots-ssl "$ks"
-    ok "electrs de Knots en los puertos 50011 / 50012 (SSL)"
-  else
+}
+
+# electrs de Bitcoin Knots: el de mempool (Esplora) con cabeceras BLAKE2b, de github.com/retropex/electrs en un
+# commit fijado. Electrum en 50011 / 50012 (SSL) y su API REST solo en 127.0.0.1:3011, para el mempool de Knots.
+# Lee los bloques por RPC (--jsonrpc-import): los archivos blk de Knots van cifrados con xor.dat y pueden estar
+# en otra carpeta (KNOTS_BLOCKSDIR). La contraseña RPC va en ~/electrs-knots/.cookie (600), no en la línea de
+# órdenes. Si no compila, se avisa y sigue el resto.
+electrs_knots() {
+  local d="$HOME/electrs-knots" src="$HOME/electrs-knots/src"
+  if ! si "$KNOTS_WEB"; then
     quitar electrs-knots-ssl.service electrs-knots.service
+    return 0
   fi
+  titulo "electrs de Bitcoin Knots (cadena BLAKE2b)"
+  mkdir -p "$d"; chmod 700 "$d"
+  rm -f "$d/electrs.toml" "$d"/electrs.toml.bak-*   # el del electrs anterior (romanz), que no lee BLAKE2b
+  if [[ "$(cat "$d/.nodo-version" 2>/dev/null)" != "$KNOTS_ELECTRS_COMMIT" || ! -x "$d/electrs" ]]; then
+    if ! clonar https://github.com/retropex/electrs.git "$src" "$KNOTS_ELECTRS_COMMIT"; then
+      aviso "no se ha podido descargar el electrs de Knots: queda sin instalar (el resto sigue)"; return 0
+    fi
+    [[ "$(git -C "$src" rev-parse HEAD)" == "$KNOTS_ELECTRS_COMMIT" ]] || fallo "el electrs de Knots no está en el commit esperado ($KNOTS_ELECTRS_COMMIT)"
+    info "compilando el electrs de Knots (20–60 min)…"
+    if (cd "$src" && cargo build --locked --release --bin electrs -j "$(nucleos)") >"$d/compilacion.log" 2>&1 \
+       && [[ -x "$src/target/release/electrs" ]]; then
+      install -m 755 "$src/target/release/electrs" "$d/electrs.nuevo" && mv "$d/electrs.nuevo" "$d/electrs"
+      echo "$KNOTS_ELECTRS_COMMIT" > "$d/.nodo-version"
+    else
+      tail -n 25 "$d/compilacion.log" >&2
+      aviso "no se ha podido compilar el electrs de Knots (detalles en ~/electrs-knots/compilacion.log): queda sin instalar (el resto sigue)"
+      return 0
+    fi
+  fi
+  ok "electrs de Knots compilado"
+  carpeta_knots "$KNOTS_ELECTRS_DIR"
+  KNOTS_RPC_PASS="$(secreto KNOTS_RPC_PASS)"; export KNOTS_RPC_PASS
+  local k=0 ks=0 ck
+  ck="$(umask 077; mktemp "$d/.cookie.XXXXXX")"
+  printf '%s:%s' "$BTC_RPC_USER" "$KNOTS_RPC_PASS" > "$ck"
+  if cmp -s "$ck" "$d/.cookie"; then rm -f "$ck"; else mv "$ck" "$d/.cookie"; k=1; fi
+  servicio electrs-knots && k=1 || true
+  arrancar electrs-knots "$k"
+  servicio electrs-knots-ssl && ks=1 || true
+  arrancar electrs-knots-ssl "$ks"
+  ok "electrs de Knots en los puertos 50011 / 50012 (SSL); indexa cuando Knots termine de sincronizar"
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -822,17 +876,53 @@ SQL
     quitar mempool-backend.service
   fi
   arrancar mempool-frontend "$f"
-  # mempool de Bitcoin Knots: el mismo programa con otro archivo de configuración, otra base de datos y la web en /knots/
-  if si "$KNOTS_WEB"; then
-    KNOTS_RPC_PASS="$(secreto KNOTS_RPC_PASS)"; export KNOTS_RPC_PASS
-    local kc=0
-    generar mempool-knots-config.json "$d/backend/mempool-knots-config.json" 600 && kc=1 || true
-    servicio mempool-knots-backend && kc=1 || true
-    arrancar mempool-knots-backend "$kc"
-    ok "mempool de Knots en http://$LAN_IP/knots/"
-  else
+  mempool_knots
+}
+
+# mempool de Bitcoin Knots: el fork de github.com/Horizon-btc/mempool (lee las cabeceras BLAKE2b), en un commit
+# fijado, en ~/mempool-knots. Su backend (127.0.0.1:8998) habla con el electrs de Knots por su API REST
+# (Esplora, 127.0.0.1:3011) y usa la base de datos mempool_knots; la web la sirve serve-frontend.js en /knots/.
+# Si no compila, se avisa y sigue el resto.
+mempool_knots() {
+  local d="$HOME/mempool-knots"
+  if ! si "$KNOTS_WEB"; then
     quitar mempool-knots-backend.service
+    return 0
   fi
+  titulo "mempool de Bitcoin Knots (cadena BLAKE2b)"
+  if [[ "$(cat "$d/.nodo-version" 2>/dev/null)" != "$KNOTS_MEMPOOL_COMMIT" || ! -f "$d/backend/dist/index.js" || ! -d "$d/frontend/dist/mempool/browser" ]]; then
+    if ! clonar https://github.com/Horizon-btc/mempool.git "$d" "$KNOTS_MEMPOOL_COMMIT"; then
+      aviso "no se ha podido descargar el mempool de Knots: queda sin instalar (el resto sigue)"; quitar mempool-knots-backend.service; return 0
+    fi
+    [[ "$(git -C "$d" rev-parse HEAD)" == "$KNOTS_MEMPOOL_COMMIT" ]] || fallo "el mempool de Knots no está en el commit esperado ($KNOTS_MEMPOOL_COMMIT)"
+    info "compilando el mempool de Knots: backend y web (20–60 min, usa bastante RAM)…"
+    rm -f "$d/.nodo-version"
+    if ( cd "$d/rust/gbt" && npm run build-release && npm run to-backend || exit 1
+         cd "$d/backend" || exit 1
+         npm ci --no-install-links --no-audit --no-fund --loglevel=error \
+           || npm install --no-install-links --no-audit --no-fund --loglevel=error || exit 1
+         npm run build --silent || exit 1
+         cd "$d/frontend" || exit 1
+         export NODE_OPTIONS=--max-old-space-size=4096
+         npm ci --no-audit --no-fund --loglevel=error || npm install --no-audit --no-fund --loglevel=error || exit 1
+         npm run build --silent ) >"$d/compilacion.log" 2>&1 \
+       && [[ -f "$d/backend/dist/index.js" && -d "$d/frontend/dist/mempool/browser" ]]; then
+      echo "$KNOTS_MEMPOOL_COMMIT" > "$d/.nodo-version"
+    else
+      tail -n 25 "$d/compilacion.log" >&2
+      aviso "no se ha podido compilar el mempool de Knots (detalles en ~/mempool-knots/compilacion.log): queda sin instalar (el resto sigue)"
+      quitar mempool-knots-backend.service
+      return 0
+    fi
+  fi
+  ok "mempool de Knots compilado"
+  KNOTS_RPC_PASS="$(secreto KNOTS_RPC_PASS)"; export KNOTS_RPC_PASS
+  local kc=0
+  generar mempool-knots-config.json "$d/backend/mempool-config.json" 600 && kc=1 || true
+  servicio mempool-knots-backend && kc=1 || true
+  arrancar mempool-knots-backend "$kc"
+  rm -f "$HOME/mempool/backend/mempool-knots-config.json"   # el del mempool anterior, que no lee BLAKE2b
+  ok "mempool de Knots en http://$LAN_IP/knots/"
 }
 
 # ---------------------------------------------------------------------------------------------

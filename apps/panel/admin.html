@@ -86,6 +86,11 @@
   .opt .what b { display: block; font-size: 14px; }
   .opt .what span { color: var(--muted); font-size: 12.5px; }
   .seg { display: flex; gap: 6px; flex-wrap: wrap; }
+  .pol { display: grid; grid-template-columns: minmax(200px, max-content) 230px; gap: 8px 12px; align-items: center; }
+  .pol label { color: var(--muted); }
+  .grid .pol select, .grid .pol input { width: 100%; max-width: none; box-sizing: border-box; }
+  .lbl.top { align-self: start; padding-top: 8px; }
+  @media (max-width: 700px) { .pol { grid-template-columns: 1fr; } }
   .seg label { display: inline-flex; align-items: center; gap: 7px; padding: 7px 13px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel2); cursor: pointer; font-size: 13px; font-weight: 600; user-select: none; }
   .seg label:hover { border-color: var(--muted); }
   .seg input { position: absolute; opacity: 0; pointer-events: none; }
@@ -911,7 +916,12 @@ I18N.add({
   "sin datos": "no data",
   "Conexión a la red": "Network connection", "Por internet": "Over the internet", "Por Tor": "Over Tor", "por internet": "over the internet", "por Tor": "over Tor", "cadena BLAKE2b": "BLAKE2b chain",
   "Esta versión de Knots sigue la cadena BLAKE2b (BIP110), que se separó de Bitcoin en el bloque 961.631: no puede sincronizar desde tu Bitcoin Core, solo desde otros nodos de esa cadena. Por internet es más rápido, pero esos nodos ven tu IP; por Tor no la ven.": "This Knots version follows the BLAKE2b chain (BIP110), which split from Bitcoin at block 961,631: it cannot sync from your Bitcoin Core, only from other nodes on that chain. Over the internet is faster, but those nodes see your IP; over Tor they don't.",
-  "Sin electrs ni explorador: los de nodo-cripto no entienden las cabeceras de 164 bytes de la cadena BLAKE2b.": "No electrs or explorer: nodo-cripto's do not understand the BLAKE2b chain's 164-byte headers.",
+  "Explorador y electrs": "Explorer and electrs", "mempool en http://IP/knots/ y electrs en los puertos 50011 / 50012 (SSL)": "mempool at http://IP/knots/ and electrs on ports 50011 / 50012 (SSL)",
+  "Versiones con BLAKE2b: el electrs de mempool de retropex y el mempool de Horizon-btc (el de mempool.guide). La primera vez se compilan (puede tardar una hora) y el índice ocupa unos cientos de GB en la carpeta de su electrs.": "BLAKE2b-capable versions: retropex's mempool electrs and Horizon-btc's mempool (the one behind mempool.guide). They are built the first time (it can take an hour) and the index takes a few hundred GB in its electrs folder.",
+  "Política del mempool": "Mempool policy", "Datos OP_RETURN (datacarrier)": "OP_RETURN data (datacarrier)", "Tamaño máximo OP_RETURN (bytes)": "Max OP_RETURN size (bytes)",
+  "Rechazar parásitos (rejectparasites)": "Reject parasites (rejectparasites)", "Multifirma desnuda (permitbaremultisig)": "Bare multisig (permitbaremultisig)", "Tamaño del mempool (MB)": "Mempool size (MB)",
+  "Knots: sí": "Knots: yes", "Knots: no": "Knots: no", "Por defecto": "Default", "Sí": "Yes", "No": "No",
+  "Solo decide qué transacciones acepta y reenvía tu nodo (y lo que ves en su explorador); los mineros pueden incluir otras. Vacío o «por defecto» = lo que trae Knots.": "It only decides which transactions your node accepts and relays (and what you see in its explorer); miners may still include others. Empty or “default” = Knots' own defaults.",
   "Nodo Bitcoin Knots: sigue la cadena BLAKE2b (BIP110), separada de Bitcoin desde el bloque 961.631. Necesita unos 950 GB.": "Bitcoin Knots node: follows the BLAKE2b chain (BIP110), split from Bitcoin since block 961,631. Needs about 950 GB.",
   "Elige por dónde sincroniza.": "Choose how it syncs.", "Tor está desactivado (Admin → Red): elige «por internet» o activa Tor.": "Tor is off (Admin → Network): choose \"over the internet\" or turn Tor on.",
   "Nodos": "Nodes",
@@ -1770,10 +1780,30 @@ function knotsForm(k) {
     <label for="nfCache">${esc(t('Caché (MB)'))}</label>
     <input type="number" id="nfCache" min="300" max="${NODES.maxDbcache}" step="256" value="${esc(k.dbcache)}">
     <div class="help">${esc(t('Más caché acelera la primera sincronización, pero usa más RAM (hasta {max} MB).', { max: NODES.maxDbcache }))}</div>
+    <span class="lbl">${esc(t('Explorador y electrs'))}</span>
+    <label class="row" style="margin:0;gap:8px;color:var(--text)"><input type="checkbox" id="nfExp" ${k.web ? 'checked' : ''} ${k.webPossible ? '' : 'disabled'}> <span>${esc(t('mempool en http://IP/knots/ y electrs en los puertos 50011 / 50012 (SSL)'))}</span></label>
+    <div class="help">${esc(t('Versiones con BLAKE2b: el electrs de mempool de retropex y el mempool de Horizon-btc (el de mempool.guide). La primera vez se compilan (puede tardar una hora) y el índice ocupa unos cientos de GB en la carpeta de su electrs.'))}</div>
+    <span class="lbl top">${esc(t('Política del mempool'))}</span>
+    <div class="pol">
+      ${polSel('datacarrier', t('Datos OP_RETURN (datacarrier)'), k.policy.datacarrier, t('Knots: sí'))}
+      ${polNum('datacarriersize', t('Tamaño máximo OP_RETURN (bytes)'), k.policy.datacarriersize, 'Knots: 42', 0, 100000)}
+      ${polSel('rejectparasites', t('Rechazar parásitos (rejectparasites)'), k.policy.rejectparasites, t('Knots: sí'))}
+      ${polSel('permitbaremultisig', t('Multifirma desnuda (permitbaremultisig)'), k.policy.permitbaremultisig, t('Knots: no'))}
+      ${polNum('maxmempool', t('Tamaño del mempool (MB)'), k.policy.maxmempool, 'Knots: 300', 5, 100000)}
+    </div>
+    <div class="help">${esc(t('Solo decide qué transacciones acepta y reenvía tu nodo (y lo que ves en su explorador); los mineros pueden incluir otras. Vacío o «por defecto» = lo que trae Knots.'))}</div>
   </form>
-  ${k.web && !k.dbReady && !k.helperDb ? `<div class="warnbox">${t('El explorador de Knots necesita una base de datos nueva y crearla pide permisos de root. Una sola vez, en una terminal del nodo: <code>cd ~/nodo-cripto &amp;&amp; ./install.sh sistema</code>. Después podrás activarlo desde aquí.')}</div>` : ''}
-  ${k.web ? '' : `<div class="warnbox">${esc(t('Sin electrs ni explorador: los de nodo-cripto no entienden las cabeceras de 164 bytes de la cadena BLAKE2b.'))}</div>`}
+  ${!k.web && k.webPossible && !k.dbReady && !k.helperDb ? `<div class="warnbox">${t('El explorador de Knots necesita una base de datos nueva y crearla pide permisos de root. Una sola vez, en una terminal del nodo: <code>cd ~/nodo-cripto &amp;&amp; ./install.sh sistema</code>. Después podrás activarlo desde aquí.')}</div>` : ''}
   <div class="row"><button class="primary" id="nfGo">${esc(t(k.enabled ? 'Guardar y aplicar' : 'Activar Bitcoin Knots'))}</button><button id="nfCancel">${esc(t('Cancelar'))}</button></div>`;
+}
+
+// Campos de la política del mempool de Knots: vacío = lo de Knots por defecto
+function polSel(id, label, v, def) {
+  const o = (val, txt) => `<option value="${val}" ${v === val ? 'selected' : ''}>${esc(txt)}</option>`;
+  return `<label for="pol_${id}">${esc(label)}</label><select id="pol_${id}" data-pol="${id}">${o('', `${t('Por defecto')} (${def})`)}${o('1', t('Sí'))}${o('0', t('No'))}</select>`;
+}
+function polNum(id, label, v, def, min, max) {
+  return `<label for="pol_${id}">${esc(label)}</label><input type="number" id="pol_${id}" data-pol="${id}" min="${min}" max="${max}" value="${esc(v)}" placeholder="${esc(`${t('Por defecto')} (${def})`)}">`;
 }
 
 function moneroForm(x) {
@@ -1844,7 +1874,11 @@ $('nodeList').addEventListener('click', async (e) => {
   if (e.target.closest('#nfGo')) {
     const nodo = $('nodeForm').dataset.nodo; const on = NODES[nodo].enabled;
     const body = { nodo, accion: on ? 'guardar' : 'activar', carpeta: $('nfDir').value.trim() };
-    if (nodo === 'knots') Object.assign(body, { sync: radio('nfSync'), dbcache: $('nfCache').value.trim() });
+    if (nodo === 'knots') {
+      const politica = {};
+      document.querySelectorAll('#nodeForm [data-pol]').forEach((el) => { politica[el.dataset.pol] = el.value.trim(); });
+      Object.assign(body, { sync: radio('nfSync'), dbcache: $('nfCache').value.trim(), explorador: $('nfExp').checked ? '1' : '0', politica });
+    }
     else Object.assign(body, { prune: radio('nfPrune'), explorer: $('nfExp').checked ? '1' : '0', rpcproxy: $('nfRpc').checked ? '1' : '0' });
     return nodeSend(body);
   }

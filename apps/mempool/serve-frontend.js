@@ -5,7 +5,8 @@
 // En la red local (puerto 80 y HTTPS) la web junta los dos exploradores:
 //   /       página de inicio para elegir explorador (inicio.html)
 //   /btc/   mempool (explorador de Bitcoin): se sirve con <base href="/btc/…">; la API sigue en /api
-//   /knots/ mempool de Bitcoin Knots (KNOTS=1): la misma web con <base href="/knots/…"> y su API en
+//   /knots/ mempool de Bitcoin Knots (KNOTS=1): la web del fork de mempool con BLAKE2b (~/mempool-knots, la
+//           compila install.sh; si aún no está, la de /btc/) con <base href="/knots/…"> y su API en
 //           /knots/api → backend de Knots (127.0.0.1:8998). Un script en la página pasa sus /api a /knots/api.
 //   /xmr/   explorador de Monero (xmrblocks, 127.0.0.1:8082), con sus enlaces pasados a /xmr/…
 //   /panel  el panel tiene su propio servidor (http://IP:PANEL_PORT): se redirige allí
@@ -37,10 +38,14 @@ const MIME = {
   '.wasm': 'application/wasm', '.mp4': 'video/mp4',
 };
 
-const langs = () => fs.readdirSync(ROOT).filter((d) => fs.statSync(path.join(ROOT, d)).isDirectory());
+// Web del mempool de Knots (fork con BLAKE2b); mientras no esté compilada, la de /btc/
+const KNOTS_ROOT = path.join(os.homedir(), 'mempool-knots', 'frontend', 'dist', 'mempool', 'browser');
+const knotsRoot = () => { try { return fs.statSync(KNOTS_ROOT).isDirectory() ? KNOTS_ROOT : ROOT; } catch { return ROOT; } };
 
-function pickLang(req) {
-  const available = langs();
+const langs = (root = ROOT) => fs.readdirSync(root).filter((d) => fs.statSync(path.join(root, d)).isDirectory());
+
+function pickLang(req, root = ROOT) {
+  const available = langs(root);
   const header = req.headers['accept-language'] || '';
   for (const part of header.split(',')) {
     const tag = part.split(';')[0].trim();
@@ -100,32 +105,33 @@ function sendFile(res, file, prefix = '') {
   fs.createReadStream(file).pipe(res);
 }
 
-function isFile(f) {
-  try { return f.startsWith(ROOT) && fs.statSync(f).isFile(); } catch { return false; }
+function isFile(f, root = ROOT) {
+  try { return f.startsWith(root + path.sep) && fs.statSync(f).isFile(); } catch { return false; }
 }
 
 function serveStatic(req, res, prefix = '', spa = true) {
   let urlPath;
   try { urlPath = decodeURIComponent(req.url.split('?')[0]); } catch { res.writeHead(400); return res.end(); }
   if (prefix) urlPath = urlPath.slice(prefix.length) || '/';
-  const available = langs();
+  const root = prefix === KNOTS_PREFIX ? knotsRoot() : ROOT;
+  const available = langs(root);
   const first = urlPath.split('/')[1];
   let lang, rest;
   if (available.includes(first)) { lang = first; rest = urlPath.slice(first.length + 1) || '/'; }
-  else { lang = pickLang(req); rest = urlPath; }
+  else { lang = pickLang(req, root); rest = urlPath; }
 
   const candidates = [
-    path.join(ROOT, lang, rest),
-    path.join(ROOT, lang, rest, 'index.html'),
-    path.join(ROOT, rest),
-    path.join(ROOT, DEFAULT_LANG, rest),
+    path.join(root, lang, rest),
+    path.join(root, lang, rest, 'index.html'),
+    path.join(root, rest),
+    path.join(root, DEFAULT_LANG, rest),
   ].map((p) => path.normalize(p));
-  for (const c of candidates) if (isFile(c)) return sendFile(res, c, prefix);
+  for (const c of candidates) if (isFile(c, root)) return sendFile(res, c, prefix);
   if (!spa) return false;
 
   // Rutas de la app (Angular): devolver el index.html del idioma
-  const index = path.join(ROOT, lang, 'index.html');
-  if (isFile(index)) return sendFile(res, index, prefix);
+  const index = path.join(root, lang, 'index.html');
+  if (isFile(index, root)) return sendFile(res, index, prefix);
   res.writeHead(404); res.end('not found');
 }
 

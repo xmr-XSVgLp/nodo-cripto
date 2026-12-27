@@ -35,6 +35,8 @@ pasos_install() { # desde hasta
       instalar_bitcoin_core) echo bitcoin ;;
       instalar_knots|carpeta_knots) echo knots ;;
       instalar_monerod) echo monero ;;
+      electrs_core|electrs_knots) echo electrs ;;
+      mempool_knots) echo mempool ;;
       db_ok|necesita_sudo) echo mempool ;;
       clonar) echo electrs; echo mempool; echo explorador ;;
       # No los ejecuta el actualizador: «sistema» y «admin» se lanzan a mano, «resumen» solo informa
@@ -67,6 +69,9 @@ pasos_var() { # VARIABLE
   case "$1" in
     BITCOIN_DBCACHE|BITCOIN_TXINDEX|BITCOIN_TOR_ONLY|BITCOIN_PRIVATEBROADCAST|BITCOIN_VERSION|BITCOIN_MIN_SIGS|BITCOIN_LISTEN|BITCOIN_MAXCONN|BITCOIN_MAXUPLOAD) echo bitcoin ;;
     KNOTS_VERSION|KNOTS_MIN_SIGS|KNOTS_DBCACHE|KNOTS_SYNC|KNOTS_BLOCKSDIR) echo knots ;;
+    KNOTS_DATACARRIER|KNOTS_DATACARRIERSIZE|KNOTS_REJECTPARASITES|KNOTS_BAREMULTISIG|KNOTS_MAXMEMPOOL) echo knots ;;
+    KNOTS_ELECTRS_COMMIT) echo electrs ;;
+    KNOTS_MEMPOOL_COMMIT) echo mempool ;;
     ELECTRS_VERSION) echo electrs ;;
     MEMPOOL_VERSION|INSTALL_OTTERSCAN|OTTERSCAN_VERSION|OTTERSCAN_COMMIT) echo mempool ;;
     MONERO_VERSION|MONERO_PRUNE|XMR_SYNC|XMR_TX|XMR_OUT_PEERS|XMR_IN_PEERS|XMR_LIMIT_UP|XMR_LIMIT_DOWN) echo monero ;;

@@ -1,14 +1,16 @@
 [Unit]
-Description=electrs de Bitcoin Knots (servidor Electrum, 50011)
+Description=electrs de Bitcoin Knots (cadena BLAKE2b; Electrum 50011, API REST 127.0.0.1:3011)
 RequiresMountsFor=${KNOTS_ELECTRS_DIR}
 Wants=bitcoind-knots.service
 After=bitcoind-knots.service
 
 [Service]
 Type=simple
-# Su propia carpeta: electrs lee el electrs.toml de la carpeta de trabajo
+# El electrs de mempool (Esplora) con BLAKE2b, compilado por install.sh. Bloques por RPC (--jsonrpc-import);
+# --lightmode: no guarda las transacciones, se las pide a Knots (txindex=1), y el índice ocupa mucho menos.
+# La contraseña RPC la lee de ${HOME_DIR}/electrs-knots/.cookie (--daemon-dir).
 WorkingDirectory=${HOME_DIR}/electrs-knots
-ExecStart=${HOME_DIR}/electrs/target/release/electrs --log-filters INFO
+ExecStart=${HOME_DIR}/electrs-knots/electrs -v --network mainnet --daemon-dir ${HOME_DIR}/electrs-knots --daemon-rpc-addr 127.0.0.1:8342 --jsonrpc-import --lightmode --db-dir ${KNOTS_ELECTRS_DIR} --electrum-rpc-addr 0.0.0.0:50011 --http-addr 127.0.0.1:3011 --monitoring-addr 127.0.0.1:14225
 Restart=on-failure
 RestartSec=30
 LimitNOFILE=65536

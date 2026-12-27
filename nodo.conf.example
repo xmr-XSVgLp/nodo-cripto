@@ -101,9 +101,21 @@ KNOTS_DBCACHE=2048
 # Por dónde se conecta: tor (los otros nodos no ven tu IP) o internet (más rápido; ven tu IP).
 # local = solo desde tu Bitcoin Core (red interna); solo sirve con una versión de Knots de la misma cadena que Core.
 KNOTS_SYNC=tor
-# 1 = también su electrs (50011/50012) y su explorador en /knots/. El electrs y el mempool de nodo-cripto no
-# entienden las cabeceras de 164 bytes de la cadena BLAKE2b: déjalo en 0 con las versiones de Knots desde la 29.4.
+# 1 = también su electrs (50011/50012) y su explorador en /knots/. Como la cadena BLAKE2b tiene cabeceras de
+# 164 bytes, para Knots se compilan versiones que las leen, fijadas por commit: el electrs de mempool de
+# github.com/retropex/electrs y el fork de mempool de github.com/Horizon-btc/mempool (el de mempool.guide).
+# El índice de su electrs (KNOTS_ELECTRS_DIR) ocupa unos cientos de GB. Se activa también desde el panel.
 KNOTS_EXPLORADOR=0
+KNOTS_ELECTRS_COMMIT=4453cac61979322c0260f4b90e899379ae606206
+KNOTS_MEMPOOL_COMMIT=be665b6c2bc4fa7fe04fa0788195262497a88847
+# Política del mempool de Knots (bitcoin.conf). Vacío = lo que trae Knots por defecto. También desde el panel
+# (Admin → Cadenas → Nodos → Knots). 0/1: datos OP_RETURN, rechazar parásitos, multifirma desnuda.
+# KNOTS_DATACARRIER=
+# KNOTS_DATACARRIERSIZE=
+# KNOTS_REJECTPARASITES=
+# KNOTS_BAREMULTISIG=
+# Tamaño del mempool en MB (Knots: 300)
+# KNOTS_MAXMEMPOOL=
 
 # --- electrs y mempool --------------------------------------------------------
 ELECTRS_VERSION=v0.12.1
