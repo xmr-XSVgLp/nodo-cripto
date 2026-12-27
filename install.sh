@@ -834,7 +834,7 @@ SQL
   local c=0 f=0
   generar mempool-config.json "$d/backend/mempool-config.json" 600 && c=1 || true
   local w
-  for w in serve-frontend.js inicio.html; do
+  for w in serve-frontend.js inicio.html knots-logo.svg; do
     if ! cmp -s "$REPO/apps/mempool/$w" "$d/$w"; then install -m 644 "$REPO/apps/mempool/$w" "$d/$w"; f=1; fi
   done
   # El icono del panel también para la página de inicio y los exploradores (lo sirve serve-frontend.js)

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 68">
+  <!-- Logo del explorador de Knots (/knots/): la «K» del panel y el nombre; sustituye al de mempool.guide del fork -->
+  <circle cx="34" cy="34" r="31" fill="#c46f0f" stroke="#2b2d2f" stroke-width="3.5"/>
+  <path d="M25 18v32M25 36 44 18M31 30l14 20" fill="none" stroke="#fff" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="76" y="44" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="30" font-weight="700" fill="#fff">Bitcoin Knots</text>
+</svg>

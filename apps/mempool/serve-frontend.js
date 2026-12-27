@@ -83,6 +83,16 @@ function conFavicon(html) {
   return html.replace(/<link\b[^>]*\brel=["']?(?:shortcut icon|icon|apple-touch-icon|mask-icon)["'\s>][^>]*>/gi, '')
     .replace(/<\/head>/i, `${FAVICON_LINK}</head>`);
 }
+// El fork de mempool de Knots pone su logo (mempool.guide) en /resources/mempooldotguide.png, que no viene en el
+// código: se sirve el del explorador de Knots (knots-logo.svg, copiado de apps/mempool)
+const KNOTS_LOGO = path.join(__dirname, 'knots-logo.svg');
+function knotsLogo(req, res) {
+  fs.readFile(KNOTS_LOGO, (err, buf) => {
+    if (err) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=86400' });
+    res.end(buf);
+  });
+}
 function favicon(req, res) {
   if (!hayFavicon()) { res.writeHead(404); return res.end(); }
   res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=86400' });
@@ -382,6 +392,7 @@ function handler(req, res) {
   if (u === '/panel' || u.startsWith('/panel/')) return panel(req, res);
   if (u === '/eth-altura') return ethAltura(req, res);
   if (u === '/favicon.svg' || u === '/favicon.ico') return favicon(req, res);
+  if (KNOTS_ON && /^\/(knots\/)?resources\/mempooldotguide\.png(\?|$)/.test(u)) return knotsLogo(req, res);
   if (u === XMR_PREFIX || u.startsWith(`${XMR_PREFIX}/`)) return monero(req, res);
   if (KNOTS_ON && (u === KNOTS_PREFIX || u.startsWith(`${KNOTS_PREFIX}/`))) {
     if (u === KNOTS_PREFIX) { res.writeHead(301, { Location: `${KNOTS_PREFIX}/` }); return res.end(); }
