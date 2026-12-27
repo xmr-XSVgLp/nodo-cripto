@@ -313,6 +313,7 @@ function problemas(S) {
 const gb = (b) => b == null ? '—' : b >= 1e12 ? `${(b / 1e12).toLocaleString('es-ES', { maximumFractionDigits: 2 })} TB` : `${Math.round(b / 1e9).toLocaleString('es-ES')} GB`;
 
 let previo = {}, reinicios = {}, primeraVuelta = true;
+const syncDesde = {};   // desde cuándo está cada cadena sincronizando (sin interrupción)
 async function vigilar() {
   let S;
   try { S = fuente() || {}; } catch { return; }
@@ -322,14 +323,17 @@ async function vigilar() {
   for (const c of cadenas(S)) if (c.s) muestra(c.clave, { pct: c.s.pct, fase: c.s.fase || '', estado: c.s.estado, h: c.h });
   if (S.nym && S.nym.usa) { if (!A.nymVisto) { A.nymVisto = true; guardar(); } }
 
-  // Fin de la sincronización
+  // Fin de la sincronización: solo si ha estado sincronizando de verdad (más de 30 min seguidos), no por un
+  // bloque nuevo que tarda unos segundos en procesarse o un reinicio corto del nodo
   for (const c of cadenas(S)) {
+    if (!c.s) continue;
     const antes = previo[c.clave];
-    if (A.alertas.sincro && antes === 'sync' && c.s && c.s.estado === 'ok') {
-      const h = hist[c.clave] || [];
-      if (h.length && now - h[0].t > 30 * MIN) avisar(`🎉 *${c.nombre}* ha terminado de sincronizar (bloque ${num(c.h)})`);
+    if (c.s.estado === 'sync' && antes !== 'sync') syncDesde[c.clave] = now;
+    if (A.alertas.sincro && antes === 'sync' && c.s.estado === 'ok' && syncDesde[c.clave] && now - syncDesde[c.clave] > 30 * MIN) {
+      avisar(`🎉 *${c.nombre}* ha terminado de sincronizar (bloque ${num(c.h)})`);
     }
-    if (c.s) previo[c.clave] = c.s.estado;
+    if (c.s.estado !== 'sync') delete syncDesde[c.clave];
+    previo[c.clave] = c.s.estado;
   }
   // Reinicios solos (el servicio se cayó y systemd lo levantó)
   if (A.alertas.caidas) {
