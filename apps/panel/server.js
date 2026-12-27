@@ -1034,10 +1034,29 @@ async function refresh() {
   try {
     const [svc, b, e, m, x, i, k] = await Promise.all([safe(services), BTC_ON ? safe(bitcoin) : null, ELECTRS_ON ? safe(electrs) : null, MEMPOOL_ON ? safe(mempoolApi) : null, MONERO_ON ? safe(monero) : null, I2P_ON ? safe(i2p) : null, KNOTS_ON ? knotsUltimo : null]);
     snapshot = { updatedAt: Date.now(), services: svc, bitcoin: b, electrs: e, mempool: m, monero: x, i2p: i, knots: k, tor: tor(), system: system(), cert: certInfo() };
+    revisarParados();
   } finally { busy = false; }
 }
 refresh();
 setInterval(refresh, INTERVAL_MS);
+
+// Servicios parados a propósito (Admin → Servicios) y cadenas apagadas en la web de los exploradores
+const parados = require('./parados');
+let webOff = { btc: false, knots: false, xmr: false, eth: false };
+function revisarParados() {
+  const estados = {};
+  for (const s of Array.isArray(snapshot.services) ? snapshot.services : []) estados[s.id] = s.active;
+  const e = eth.snapshot(), es = e && e.fase === 'instalado' && e.estado && e.estado.services;
+  if (es) for (const id of ['reth', 'nimbus']) if (es[id] && es[id].active) estados[id] = es[id].active;
+  try {
+    parados.revisar(estados);
+    webOff = parados.web(estados);
+    if (snapshot.system && snapshot.system.explorers) {
+      const x = snapshot.system.explorers;
+      snapshot.system.explorers = { btc: x.btc && !webOff.btc, knots: x.knots && !webOff.knots, xmr: x.xmr && !webOff.xmr };
+    }
+  } catch { /* sin disco: sigue como estaba */ }
+}
 
 // ---------- registro de sincronización (Admin → terminal → pestaña «Sincronización») ----------
 // Cada vez que cambia la altura de una cadena (o de un índice) se apunta una línea: hora, cadena y bloque. Se
@@ -1145,13 +1164,13 @@ function nodosJson(ipCliente = null) {
       activo: BTC_ON, red: 'mainnet', sincronizado: BTC_ON ? btcAlDia(b) : null, bloques: b ? b.blocks : null,
       electrum: ELECTRS_ON ? electrum(['electrs', 50001], ['electrs-ssl', 50002]) : null,
       mempool: MEMPOOL_ON ? { api: `https://${LAN_IP}/api/v1/`, api_http: `http://${LAN_IP}/api/v1/` } : null,
-      explorador: BTC_ON && MEMPOOL_ON && hayServicio('mempool-frontend') ? explorador(`https://${LAN_IP}/btc/`, `http://${LAN_IP}/btc/`) : null,
+      explorador: BTC_ON && MEMPOOL_ON && hayServicio('mempool-frontend') && !webOff.btc ? explorador(`https://${LAN_IP}/btc/`, `http://${LAN_IP}/btc/`) : null,
     },
     knots: {
       activo: KNOTS_ON, red: 'mainnet', sincronizado: KNOTS_ON ? btcAlDia(k) : null, bloques: k ? k.blocks : null,
       electrum: KNOTS_ON && KNOTS_WEB ? electrum(['electrs-knots', 50011], ['electrs-knots-ssl', 50012]) : null,
       mempool: KNOTS_ON && KNOTS_WEB ? { api: `https://${LAN_IP}/knots/api/v1/`, api_http: `http://${LAN_IP}/knots/api/v1/` } : null,
-      explorador: KNOTS_ON && KNOTS_WEB && hayServicio('mempool-frontend') ? explorador(`https://${LAN_IP}/knots/`, `http://${LAN_IP}/knots/`) : null,
+      explorador: KNOTS_ON && KNOTS_WEB && hayServicio('mempool-frontend') && !webOff.knots ? explorador(`https://${LAN_IP}/knots/`, `http://${LAN_IP}/knots/`) : null,
     },
     monero: {
       activo: MONERO_ON, red: 'mainnet', sincronizado: MONERO_ON && x ? !!x.synchronized : null, bloques: x ? x.height : null,
@@ -1160,7 +1179,7 @@ function nodosJson(ipCliente = null) {
         url: `http://${LAN_IP}:18089`, url_completo: `http://${LAN_IP}:18081`, auth: 'digest',
         requiere_password: ipCliente ? !enRedes(MONERO_LIBRE_NETS, ipCliente) : null,
       } : null,
-      explorador: MONERO_ON && hayServicio('xmr-explorer') && hayServicio('mempool-frontend')
+      explorador: MONERO_ON && hayServicio('xmr-explorer') && hayServicio('mempool-frontend') && !webOff.xmr
         ? explorador(`https://${LAN_IP}/xmr/`, `http://${LAN_IP}/xmr/`, { direccion: false }) : null,
     },
     ethereum: {
@@ -1169,7 +1188,7 @@ function nodosJson(ipCliente = null) {
       chain_id: reth && reth.chainId != null ? reth.chainId : (e && e.fase === 'instalado' ? 1 : null),
       rpc: e && e.fase === 'instalado' && e.ip ? { url: `http://${e.ip}:8545`, apis: ['eth', 'net', 'web3', 'ots'] } : null,
       // Otterscan en el puerto 5100 de la web del nodo (lo compila install.sh)
-      explorador: e && e.fase === 'instalado' && hayServicio('mempool-frontend') && fs.existsSync(OTTERSCAN_DIST)
+      explorador: e && e.fase === 'instalado' && hayServicio('mempool-frontend') && fs.existsSync(OTTERSCAN_DIST) && !webOff.eth
         ? explorador(`https://${LAN_IP}:5100/`, `http://${LAN_IP}:5100/`) : null,
     },
   };

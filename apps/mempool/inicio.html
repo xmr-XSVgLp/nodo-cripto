@@ -90,20 +90,23 @@
 </main>
 <script>
 const PANEL = '__PANEL__', XMR = '__XMR__' === '1', KNOTS = '__KNOTS__' === '1', BTC = '__BTC__' !== '0';
-const ETH = '__ETH__', ETH_PORT = /^\d+$/.test(ETH) ? ETH : '';
+const PARADOS = '__PARADOS__'.split(',').filter((x) => /^(btc|knots|xmr|eth)$/.test(x));
+const ETH = '__ETH__', ETH_PORT = /^\d+$/.test(ETH) && !PARADOS.includes('eth') ? ETH : '';
 const T = {
   es: { t: 'Exploradores de bloques', s: 'Tu propio nodo: las búsquedas no salen de tu red.', bw: 'Bloques, transacciones, direcciones y comisiones (mempool).',
         xw: 'Bloques, transacciones y el pool de transacciones (xmrblocks).', go: 'Abrir →', p: 'Panel del nodo', blk: 'bloque',
         kw: 'La cadena de tu nodo Knots (mempool).', soon: 'Próximamente',
         kwOff: 'Aún sin explorador: mempool no lee la cadena de Knots.',
         ewOff: 'Tu nodo Reth + Nimbus: aún no tiene explorador de bloques.',
-        ew: 'Bloques, transacciones y contratos (Otterscan).' },
+        ew: 'Bloques, transacciones y contratos (Otterscan).',
+        off: 'Parado', offW: 'El nodo está parado: arráncalo desde el panel (Admin → Servicios).' },
   en: { t: 'Block explorers', s: 'Your own node: your searches never leave your network.', bw: 'Blocks, transactions, addresses and fees (mempool).',
         xw: 'Blocks, transactions and the transaction pool (xmrblocks).', go: 'Open →', p: 'Node panel', blk: 'block',
         kw: 'Your Knots node\'s chain (mempool).', soon: 'Coming soon',
         kwOff: 'No explorer yet: mempool can\'t read the Knots chain.',
         ewOff: 'Your Reth + Nimbus node: no block explorer yet.',
-        ew: 'Blocks, transactions and contracts (Otterscan).' },
+        ew: 'Blocks, transactions and contracts (Otterscan).',
+        off: 'Stopped', offW: 'The node is stopped: start it from the panel (Admin → Services).' },
 };
 let lang; try { lang = localStorage.getItem('nodo-lang'); } catch { lang = null; }
 if (lang !== 'es' && lang !== 'en') lang = /^es\b/i.test(navigator.language || 'es') ? 'es' : 'en';
@@ -131,13 +134,20 @@ if (ETH_PORT) {
   e.href = `${location.protocol}//${location.hostname.includes(':') ? `[${location.hostname}]` : location.hostname}:${ETH_PORT}/`;
   e.querySelector('.what').dataset.t = 'ew'; e.querySelector('.go').dataset.t = 'go';
 }
+// Cadenas paradas desde el panel: la tarjeta se queda apagada y sin enlace
+for (const [k, id] of [['btc', 'cb'], ['knots', 'ck'], ['xmr', 'cx'], ['eth', 'ce']]) {
+  if (!PARADOS.includes(k)) continue;
+  const c = document.getElementById(id);
+  c.classList.add('off'); c.removeAttribute('href'); c.setAttribute('aria-disabled', 'true');
+  c.querySelector('.what').dataset.t = 'offW'; c.querySelector('.go').dataset.t = 'off';
+}
 if (PANEL) { const a = document.getElementById('panel'); a.href = PANEL; a.hidden = false; document.getElementById('panelUrl').textContent = PANEL.replace(/^http:\/\//, '').replace(/\/$/, ''); }
 paint();
 // Altura actual de cada cadena (si el explorador está en marcha)
-if (BTC) fetch('/api/blocks/tip/height', { cache: 'no-store' }).then((r) => r.ok ? r.text() : Promise.reject()).then((h) => { if (/^\d+$/.test(h.trim())) { heights.hb = +h; paint(); } }).catch(() => {});
-if (KNOTS) fetch('/knots/api/blocks/tip/height', { cache: 'no-store' }).then((r) => r.ok ? r.text() : Promise.reject()).then((h) => { if (/^\d+$/.test(h.trim())) { heights.hk = +h; paint(); } }).catch(() => {});
+if (BTC && !PARADOS.includes('btc')) fetch('/api/blocks/tip/height', { cache: 'no-store' }).then((r) => r.ok ? r.text() : Promise.reject()).then((h) => { if (/^\d+$/.test(h.trim())) { heights.hb = +h; paint(); } }).catch(() => {});
+if (KNOTS && !PARADOS.includes('knots')) fetch('/knots/api/blocks/tip/height', { cache: 'no-store' }).then((r) => r.ok ? r.text() : Promise.reject()).then((h) => { if (/^\d+$/.test(h.trim())) { heights.hk = +h; paint(); } }).catch(() => {});
 if (ETH_PORT) fetch('/eth-altura', { cache: 'no-store' }).then((r) => r.ok ? r.text() : Promise.reject()).then((h) => { if (/^\d+$/.test(h.trim())) { heights.he = +h; paint(); } }).catch(() => {});
-if (XMR) fetch('/xmr/api/networkinfo', { cache: 'no-store' }).then((r) => r.json()).then((j) => { const h = j && j.data && j.data.height; if (h) { heights.hx = h - 1; paint(); } }).catch(() => {});
+if (XMR && !PARADOS.includes('xmr')) fetch('/xmr/api/networkinfo', { cache: 'no-store' }).then((r) => r.json()).then((j) => { const h = j && j.data && j.data.height; if (h) { heights.hx = h - 1; paint(); } }).catch(() => {});
 </script>
 </body>
 </html>

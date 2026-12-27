@@ -16,6 +16,7 @@ const avisos = require('./avisos');
 const vigilancia = require('./vigilancia');
 const alertasPrecios = require('./alertas-precios');
 const analizador = require('./analizador');
+const parados = require('./parados');
 const FP = require('./fuentes-precios');
 
 const HOME = os.homedir();
@@ -621,6 +622,24 @@ const NODES_STOP_ORDER = ['mempool-frontend', 'mempool-backend', 'mempool-knots-
 // «Todo excepto el panel»: también la web de los exploradores, las webs con SSL, el proxy RPC de Monero, Tor e I2P
 const ALL_STOP_ORDER = ['mempool-frontend', 'mempool-backend', 'mempool-knots-backend', 'xmr-explorer-ssl', 'xmr-explorer', 'electrs-ssl', 'electrs', 'electrs-knots-ssl', 'electrs-knots', 'monero-rpc-auth', 'bitcoind', 'bitcoind-knots', 'monerod', 'i2pd-nodo', 'tor-nodo'];
 
+// Parar / arrancar un grupo: lo que se para queda marcado como parado a propósito (sin avisos por SimpleX
+// ni tarjeta en la web de los exploradores) hasta que se arranque
+async function grupoAccion(services, grupo, action) {
+  const stop = action === 'stop';
+  const pl = parados.plan(grupo, stop, (u) => services.some(([id]) => id === u) && !NO_STOP.has(u));
+  if (!pl) return null;
+  if (pl.g.eth) {
+    if (!eth.instalado()) return { unidades: [] };
+    parados.marcar(pl.unidades, stop);
+    await eth.todos(stop);
+    return { unidades: pl.unidades };
+  }
+  const list = stop ? pl.unidades : await enabledOnly(pl.unidades);
+  parados.marcar(stop ? list : pl.unidades, stop);
+  if (list.length) await run('systemctl', ['--user', '--no-block', stop ? 'stop' : 'start', ...list.map((u) => `${u}.service`)]);
+  return { unidades: list };
+}
+
 // Solo se arrancan los servicios activados (p. ej. Tor no, si está desactivado en Red)
 async function enabledOnly(units) {
   if (!units.length) return [];
@@ -704,6 +723,8 @@ async function handle(req, res, url, services) {
         lanIp: lanIp(),
         enabled: (() => { const c = readConf(['INSTALL_BITCOIN', 'INSTALL_KNOTS', 'INSTALL_MONERO']); return { bitcoin: c.INSTALL_BITCOIN !== '0', knots: c.INSTALL_KNOTS === '1', monero: c.INSTALL_MONERO !== '0' }; })(),
         services: services.map(([id, name]) => ({ id, name, canStop: !NO_STOP.has(id) })),
+        grupos: parados.GRUPOS.map((g) => ({ id: g.id, nombre: g.nombre, unidades: g.unidades, eth: !!g.eth, sinGrupo: !!g.sinGrupo })),
+        parados: parados.lista(),
         job: await jobState(),
         net: await netState(),
         backup: readJson(path.join(CACHE, 'backup.json')),
@@ -720,8 +741,21 @@ async function handle(req, res, url, services) {
       if (!services.some(([u]) => u === unit)) return send(res, 400, { error: 'Servicio desconocido.' });
       if (!['restart', 'stop', 'start'].includes(action)) return send(res, 400, { error: 'Acción no válida.' });
       if (action === 'stop' && NO_STOP.has(unit)) return send(res, 400, { error: 'Este servicio no se puede parar desde el panel.' });
+      // Parar el nodo de un grupo (Bitcoin Core, electrs, Knots, Monero) para también lo que depende de él
+      const g = parados.grupoDe(unit);
+      if (action === 'stop' && g && g.principal === unit) return send(res, 200, { ok: true, ...(await grupoAccion(services, g.id, 'stop')) });
+      if (action === 'stop') parados.marcar([unit], true); else parados.marcar([unit], false);
       await run('systemctl', ['--user', '--no-block', action, `${unit}.service`]);
       return send(res, 200, { ok: true });
+    }
+
+    // Un grupo de servicios a la vez (Admin → Servicios): Bitcoin Core, Electrum, Knots, Monero, Ethereum
+    if (req.method === 'POST' && route === 'grupo') {
+      const { grupo, action } = await readBody(req);
+      if (!['stop', 'start'].includes(action)) return send(res, 400, { error: 'Acción no válida.' });
+      const r = await grupoAccion(services, grupo, action);
+      if (!r) return send(res, 400, { error: 'Grupo desconocido.' });
+      return send(res, 200, { ok: true, ...r });
     }
 
     if (req.method === 'POST' && route === 'settings') {
@@ -860,6 +894,8 @@ async function handle(req, res, url, services) {
       const units = order.filter((u) => services.some(([id]) => id === u));
       const stop = action.startsWith('stop');
       const list = stop ? units : await enabledOnly([...units].reverse());
+      parados.marcar(stop ? units : [...units, ...list], stop);
+      if (eth.instalado()) parados.marcar(['reth', 'nimbus'], stop);
       if (list.length) await run('systemctl', ['--user', '--no-block', stop ? 'stop' : 'start', ...list.map((u) => `${u}.service`)]);
       await eth.todos(stop);   // y Ethereum, en su LXC
       return send(res, 200, { ok: true });

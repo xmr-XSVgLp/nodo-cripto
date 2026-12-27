@@ -195,6 +195,29 @@ const KNOTS_BACKEND_PORT = 8998;
 const KNOTS_ON = process.env.KNOTS === '1';
 // Explorador de Bitcoin: no, si Bitcoin Core está desactivado (BTC=0)
 const BTC_ON = process.env.BTC !== '0';
+// Cadenas paradas desde el panel (o con su nodo parado): sus tarjetas salen apagadas y su explorador no se abre.
+// Lo escribe el panel (apps/panel/parados.js) en ~/.config/nodo-cripto/web-apagado.json
+const WEB_APAGADO = path.join(os.homedir(), '.config', 'nodo-cripto', 'web-apagado.json');
+let apagadoCache = { t: 0, v: {} };
+function apagado() {
+  if (Date.now() - apagadoCache.t < 3000) return apagadoCache.v;
+  let v = {};
+  try { const j = JSON.parse(fs.readFileSync(WEB_APAGADO, 'utf8')); if (j && typeof j === 'object') v = j; } catch { /* sin archivo: todo encendido */ }
+  apagadoCache = { t: Date.now(), v };
+  return v;
+}
+const PARADO_HTML = (que) => `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">`
+  + `<title>${que} parado</title><style>body{font:16px system-ui,sans-serif;background:#0f1115;color:#e6e6e6;display:grid;place-items:center;min-height:90vh;margin:0}`
+  + `main{max-width:30em;padding:1.5em;text-align:center}a{color:#f7931a}</style></head><body><main><h1>${que} está parado</h1>`
+  + `<p>Su explorador vuelve a funcionar al arrancarlo desde el panel del nodo (Admin → Servicios).</p>`
+  + `<p lang="en">${que} is stopped. Start it again from the node panel (Admin → Services).</p></main></body></html>`;
+function parado(res, que) {
+  res.writeHead(503, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': '300' });
+  res.end(PARADO_HTML(que));
+}
+// Páginas (no la API) de un explorador parado: vuelven a la página de inicio
+const aInicio = (res) => { res.writeHead(302, { Location: '/', 'Cache-Control': 'no-store' }); res.end(); };
+
 const KNOTS_SHIM = `<script>(function(){var P='${KNOTS_PREFIX}';
 function fix(u){try{var a=new URL(u,location.href);if(a.host===location.host&&/^\\/(api(\\/|$)|ws(\\?|$))/.test(a.pathname)){a.pathname=P+a.pathname;return a.href}}catch(e){}return u}
 var o=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){arguments[1]=fix(u);return o.apply(this,arguments)};
@@ -245,7 +268,8 @@ function inicio(req, res) {
       .replace('__XMR__', process.env.XMR_EXPLORER === '0' ? '0' : '1')
       .replace('__KNOTS__', KNOTS_ON ? '1' : '0')
       .replace('__BTC__', BTC_ON ? '1' : '0')
-      .replace('__ETH__', otterscanListo() ? String(ETH_PORT) : '');
+      .replace('__ETH__', otterscanListo() ? String(ETH_PORT) : '')
+      .replace('__PARADOS__', Object.keys(apagado()).filter((k) => apagado()[k] === true).join(','));
     html = conFavicon(html);
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
     res.end(html);
@@ -327,7 +351,7 @@ function ethRpc(req, res) {
 function ethAltura(req, res) {
   const ip = ethIp();
   const no = () => { if (!res.headersSent) { res.writeHead(503); res.end(); } };
-  if (!ip || !otterscanListo()) return no();
+  if (!ip || !otterscanListo() || apagado().eth) return no();
   const datos = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_blockNumber', params: [] });
   const p = http.request({ host: ip, port: 8545, method: 'POST', path: '/', timeout: 5000,
     headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(datos) } }, (r) => {
@@ -350,8 +374,12 @@ function otterscan(req, res) {
   if (!ipLocal(origen(req).remote)) { res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('Solo desde la red local'); }
   let u;
   try { u = decodeURIComponent(req.url.split('?')[0]); } catch { res.writeHead(400); return res.end(); }
-  if (u === '/rpc') return ethRpc(req, res);
+  if (u === '/rpc' && !apagado().eth) return ethRpc(req, res);
   if (u === '/favicon.svg' || u === '/favicon.ico') return favicon(req, res);
+  if (apagado().eth) {
+    if (u === '/rpc') { res.writeHead(503, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Ethereum está parado' } })); }
+    return parado(res, 'Ethereum');
+  }
   if (!otterscanListo()) {
     res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' });
     return res.end('El explorador de Ethereum no está listo: hace falta el LXC de Ethereum instalado y Otterscan compilado (install.sh, paso otterscan).');
@@ -393,8 +421,12 @@ function handler(req, res) {
   if (u === '/eth-altura') return ethAltura(req, res);
   if (u === '/favicon.svg' || u === '/favicon.ico') return favicon(req, res);
   if (KNOTS_ON && /^\/(knots\/)?resources\/mempooldotguide\.png(\?|$)/.test(u)) return knotsLogo(req, res);
-  if (u === XMR_PREFIX || u.startsWith(`${XMR_PREFIX}/`)) return monero(req, res);
+  if (u === XMR_PREFIX || u.startsWith(`${XMR_PREFIX}/`)) {
+    if (apagado().xmr && !u.startsWith(`${XMR_PREFIX}/api/`)) return aInicio(res);
+    return monero(req, res);
+  }
   if (KNOTS_ON && (u === KNOTS_PREFIX || u.startsWith(`${KNOTS_PREFIX}/`))) {
+    if (apagado().knots && !u.startsWith(`${KNOTS_PREFIX}/api/`)) return aInicio(res);
     if (u === KNOTS_PREFIX) { res.writeHead(301, { Location: `${KNOTS_PREFIX}/` }); return res.end(); }
     if (knotsApi(req, res)) return;
     return serveStatic(req, res, KNOTS_PREFIX);
@@ -404,6 +436,7 @@ function handler(req, res) {
     if (u === '/btc' || u.startsWith('/btc/') || u.startsWith('/api/')) { res.writeHead(302, { Location: '/' }); return res.end(); }
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('No encontrado');
   }
+  if (apagado().btc && (u === '/btc' || u.startsWith('/btc/'))) return aInicio(res);
   if (u === '/btc') { res.writeHead(301, { Location: '/btc/' }); return res.end(); }
   if (u.startsWith('/btc/')) return serveStatic(req, res, '/btc');
   if (api(req, res)) return;

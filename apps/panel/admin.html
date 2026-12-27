@@ -76,6 +76,11 @@
   th { color: var(--muted); font-weight: 500; font-size: 12.5px; border-top: 0; }
   tr:first-child td { border-top: 0; }
   td.acts { text-align: right; white-space: nowrap; }
+  #svc tbody.grp tr.gh th { color: var(--text); font-weight: 600; font-size: 13.5px; padding-top: 16px; }
+  #svc tbody.grp tr.gh td { border-top: 0; padding-top: 16px; }
+  #svc tbody.grp:first-child tr.gh th, #svc tbody.grp:first-child tr.gh td { padding-top: 4px; }
+  #svc tbody.grp tr.gh button { font-size: 12px; padding: 3px 10px; }
+  #svc tbody.grp tr.gh + tr td { border-top: 0; }
   td.acts button { margin-left: 4px; padding: 4px 9px; }
   button.ico-btn { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 30px; padding: 0; }
   button.ico-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -1210,6 +1215,14 @@ I18N.add({
   '¿Parar todo excepto el panel? También la web de los exploradores, Tor, I2P, las webs con SSL y el RPC de Monero: las direcciones .onion y las carteras dejarán de funcionar hasta que lo arranques. Bitcoin Core puede tardar varios minutos en parar.': 'Stop everything except the panel? Also the explorers website, Tor, I2P, the SSL websites and the Monero RPC: the .onion addresses and wallets will stop working until you start it again. Bitcoin Core can take several minutes to stop.',
   'Bitcoin, electrs, mempool, Monero y la web de los exploradores. Tor, I2P y el panel siguen en marcha.': 'Bitcoin, electrs, mempool, Monero and the explorers website. Tor, I2P and the panel keep running.',
   'Reiniciar': 'Restart', 'Parar': 'Stop', 'Arrancar': 'Start',
+  'Parar grupo': 'Stop group', 'Arrancar grupo': 'Start group', 'parado desde el panel (sin avisos)': 'stopped from the panel (no alerts)',
+  'Electrum (electrs)': 'Electrum (electrs)', 'Web, red y avisos': 'Website, network and alerts',
+  '¿Parar Bitcoin Core? También se paran electrs y mempool, que dependen de él. Puede tardar varios minutos.': 'Stop Bitcoin Core? electrs and mempool, which depend on it, stop too. It can take several minutes.',
+  '¿Parar Electrum (electrs)? También se para el backend de mempool, que lo necesita.': 'Stop Electrum (electrs)? The mempool backend, which needs it, stops too.',
+  '¿Parar Bitcoin Knots? Se paran también su electrs y su mempool, y su explorador deja de salir en la web.': 'Stop Bitcoin Knots? Its electrs and mempool stop too, and its explorer is no longer shown on the website.',
+  '¿Parar Monero? También su explorador, el RPC con contraseña y la vigilancia de direcciones.': 'Stop Monero? Also its explorer, the password-protected RPC and the address watcher.',
+  '¿Parar Ethereum (Reth y Nimbus)? Su explorador deja de salir en la web.': 'Stop Ethereum (Reth and Nimbus)? Its explorer is no longer shown on the website.',
+  'No te llegarán avisos de que está caído hasta que lo arranques.': 'You will not get alerts that it is down until you start it again.',
   'en marcha': 'running', 'parado': 'stopped', 'con error': 'failed', 'arrancando': 'starting', 'parando': 'stopping', 'recargando': 'reloading',
   'Monero RPC (contraseña)': 'Monero RPC (password)', 'Explorador Monero': 'Monero explorer', 'Explorador Monero SSL': 'Monero explorer SSL', 'mempool web': 'mempool web',
   '¿{verb} {name}?': '{verb} {name}?',
@@ -1543,19 +1556,44 @@ async function recargarSiNueva() {
   }
 }
 
+// Servicios por grupos (Bitcoin Core, Electrum, Knots, Monero, Ethereum y el resto), cada grupo con parar/arrancar
+const svcOn = (a) => a === 'active' || a === 'activating' || a === 'reloading';
+const paradoTxt = (id) => ((ST && ST.parados) || []).includes(id) ? ` · ${t('parado desde el panel (sin avisos)')}` : '';
+function svcRow(s, live) {
+  const l = live[s.id] || {}; const a = l.active || 'unknown';
+  const btn = (act, cls) => `<button class="ico-btn ${cls}" data-u="${esc(s.id)}" data-a="${act}" title="${esc(t(VERB[act]))}" aria-label="${esc(`${t(VERB[act])} ${t(s.name)}`)}">${ICON[act]}</button>`;
+  return `<tr><td><span class="dot ${esc(a)}"></span><span class="sname">${esc(t(s.name))}</span> <span class="st">· ${esc(t(STATE_TXT[a] || a))}${esc(paradoTxt(s.id))}</span></td>
+    <td class="acts">
+      ${btn('restart', 'rs')}
+      ${svcOn(a) ? (s.canStop ? btn('stop', 'danger') : '') : btn('start', 'go')}
+    </td></tr>`;
+}
 function renderServices() {
   if (!ST) return;
   const sv = (lastStatus || {}).services;
   const live = Object.fromEntries((Array.isArray(sv) ? sv : []).map((x) => [x.id, x]));
-  $('svc').innerHTML = ST.services.map((s) => {
-    const l = live[s.id] || {}; const a = l.active || 'unknown';
-    const btn = (act, cls) => `<button class="ico-btn ${cls}" data-u="${esc(s.id)}" data-a="${act}" title="${esc(t(VERB[act]))}" aria-label="${esc(`${t(VERB[act])} ${t(s.name)}`)}">${ICON[act]}</button>`;
-    return `<tr><td><span class="dot ${esc(a)}"></span><span class="sname">${esc(t(s.name))}</span> <span class="st">· ${esc(t(STATE_TXT[a] || a))}</span></td>
-      <td class="acts">
-        ${btn('restart', 'rs')}
-        ${a === 'active' || a === 'activating' ? (s.canStop ? btn('stop', 'danger') : '') : btn('start', 'go')}
-      </td></tr>`;
-  }).join('') + ethSvcRows(true);
+  const grupos = Array.isArray(ST.grupos) ? ST.grupos : [];
+  const enGrupo = new Set(grupos.filter((g) => !g.sinGrupo).flatMap((g) => g.unidades));
+  const ethSv = ETH && ETH.fase === 'instalado' ? ((ETH.estado && ETH.estado.services) || {}) : null;
+  let html = '';
+  for (const g of grupos.length ? grupos : [{ id: 'otros', nombre: 'Servicios', sinGrupo: true }]) {
+    let rows, estados;
+    if (g.eth) {
+      if (!ethSv) continue;
+      rows = ethSvcRows(true);
+      estados = ['reth', 'nimbus'].map((id) => (ethSv[id] || {}).active || 'unknown');
+    } else {
+      const list = ST.services.filter((s) => (g.sinGrupo ? !enGrupo.has(s.id) : g.unidades.includes(s.id)));
+      if (!list.length) continue;
+      rows = list.map((s) => svcRow(s, live)).join('');
+      estados = list.map((s) => (live[s.id] || {}).active || 'unknown');
+    }
+    const gbtn = (act, cls, txt) => `<button class="${cls}" data-g="${esc(g.id)}" data-a="${act}" data-gname="${esc(t(g.nombre))}">${esc(t(txt))}</button>`;
+    const acts = g.sinGrupo ? '' : (estados.some(svcOn) ? gbtn('stop', 'danger', 'Parar grupo') : '')
+      + (estados.some((a) => !svcOn(a) && a !== 'unknown' && a !== 'deactivating') ? gbtn('start', 'go', 'Arrancar grupo') : '');
+    html += `<tbody class="grp"><tr class="gh"><th>${esc(t(g.nombre))}</th><td class="acts">${acts}</td></tr>${rows}</tbody>`;
+  }
+  $('svc').innerHTML = html;
 }
 // Reth y Nimbus (en el LXC de Ethereum, por SSH): en Servicios y en la página de Ethereum
 function ethSvcRows(inServices) {
@@ -1564,7 +1602,7 @@ function ethSvcRows(inServices) {
   return Object.entries({ reth: 'Reth (Ethereum)', nimbus: 'Nimbus (Ethereum)' }).map(([id, name]) => {
     const a = ETH.error && !ETH.estado ? 'unknown' : ((sv[id] || {}).active || 'unknown');
     const btn = (act, cls) => `<button class="ico-btn ${cls}" data-eth="${id}" data-a="${act}" title="${esc(t(VERB[act]))}" aria-label="${esc(`${t(VERB[act])} ${t(name)}`)}">${ICON[act]}</button>`;
-    return `<tr><td><span class="dot ${esc(a)}"></span><span class="sname">${esc(t(name))}</span> <span class="st">· ${esc(a === 'unknown' ? t('sin conexión') : t(STATE_TXT[a] || a))}${inServices ? ` · ${esc(t('LXC {ip}', { ip: ETH.lxc ? ETH.lxc.ip : '' }))}` : ''}</span></td>
+    return `<tr><td><span class="dot ${esc(a)}"></span><span class="sname">${esc(t(name))}</span> <span class="st">· ${esc(a === 'unknown' ? t('sin conexión') : t(STATE_TXT[a] || a))}${esc(paradoTxt(id))}${inServices ? ` · ${esc(t('LXC {ip}', { ip: ETH.lxc ? ETH.lxc.ip : '' }))}` : ''}</span></td>
       <td class="acts">${btn('restart', 'rs')}${a === 'active' || a === 'activating' ? btn('stop', 'danger') : btn('start', 'go')}</td></tr>`;
   }).join('');
 }
@@ -1758,7 +1796,22 @@ async function ethSvcClick(e) {
   catch (err) { alert(err.message); b.disabled = false; }
   return true;
 }
+const GRUPO_Q = {
+  bitcoin: '¿Parar Bitcoin Core? También se paran electrs y mempool, que dependen de él. Puede tardar varios minutos.',
+  electrum: '¿Parar Electrum (electrs)? También se para el backend de mempool, que lo necesita.',
+  knots: '¿Parar Bitcoin Knots? Se paran también su electrs y su mempool, y su explorador deja de salir en la web.',
+  monero: '¿Parar Monero? También su explorador, el RPC con contraseña y la vigilancia de direcciones.',
+  ethereum: '¿Parar Ethereum (Reth y Nimbus)? Su explorador deja de salir en la web.',
+};
 $('svc').addEventListener('click', async (e) => {
+  const gb = e.target.closest('button[data-g]');
+  if (gb) {
+    if (gb.dataset.a === 'stop' && !confirm(`${t(GRUPO_Q[gb.dataset.g] || '¿{verb} {name}?', { verb: t('Parar'), name: gb.dataset.gname })}\n\n${t('No te llegarán avisos de que está caído hasta que lo arranques.')}`)) return;
+    gb.disabled = true;
+    try { await api('grupo', { grupo: gb.dataset.g, action: gb.dataset.a }); setTimeout(() => load(false).catch(() => {}), 1500); }
+    catch (err) { alert(err.message); gb.disabled = false; }
+    return;
+  }
   if (await ethSvcClick(e)) return;
   const b = e.target.closest('button[data-u]'); if (!b) return;
   const name = b.closest('tr').querySelector('.sname').textContent.trim();

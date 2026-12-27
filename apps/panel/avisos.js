@@ -261,16 +261,20 @@ function discos(S) {
 }
 
 // Problemas de ahora mismo: { clave: { texto, espera } } (espera = cuánto tiene que durar antes de avisar)
+// Lo parado a propósito desde el panel (Admin → Servicios) no avisa
+const parados = require('./parados');
 function problemas(S) {
   const p = {};
   const al = A.alertas;
   if (al.caidas) {
     for (const s of S.services || []) {
+      if (parados.es(s.id)) continue;
       if (s.active === 'failed') p[`svc:${s.id}`] = { texto: `🔴 *${s.name}* se ha caído (con error)`, ok: `✅ *${s.name}* vuelve a funcionar`, espera: 2 * MIN };
       else if (s.sub === 'auto-restart' || (s.active === 'activating' && s.restarts > 0)) p[`svc:${s.id}`] = { texto: `🔴 *${s.name}* se cae y se reinicia una y otra vez (${s.restarts} reinicios)`, ok: `✅ *${s.name}* vuelve a funcionar`, espera: 5 * MIN };
     }
   }
   for (const c of cadenas(S)) {
+    if (c.eth ? parados.es('reth') || parados.es('nimbus') : c.svc && parados.es(c.svc.id)) continue;
     if (c.eth) {
       if (!al.eth) continue;
       if (c.ethErr && (!c.ethTs || Date.now() - c.ethTs > 5 * MIN)) { p['eth:lxc'] = { texto: `🔴 *Ethereum*: el panel no llega a su LXC (${String(c.ethErr).slice(0, 120)})`, ok: '✅ *Ethereum*: el panel vuelve a llegar a su LXC', espera: 10 * MIN }; continue; }
@@ -331,7 +335,7 @@ async function vigilar() {
   if (A.alertas.caidas) {
     for (const s of S.services || []) {
       const r = reinicios[s.id];
-      if (!primeraVuelta && r != null && s.restarts > r && s.active === 'active') avisar(`⚠️ *${s.name}* se ha caído y se ha vuelto a arrancar solo`);
+      if (!primeraVuelta && r != null && s.restarts > r && s.active === 'active' && !parados.es(s.id)) avisar(`⚠️ *${s.name}* se ha caído y se ha vuelto a arrancar solo`);
       reinicios[s.id] = s.restarts;
     }
   }
@@ -391,6 +395,7 @@ function arranque() {
 // ---------- textos ----------
 const ICO = { ok: '✅', sync: '🔄', espera: '⏳', mal: '🔴' };
 function lineaCadena(c) {
+  if (c.eth ? parados.es('reth') || parados.es('nimbus') : c.svc && parados.es(c.svc.id)) return `⏸️ *${c.nombre}*: parado desde el panel`;
   if (c.svc && c.svc.active === 'failed') return `🔴 *${c.nombre}*: caído (con error)`;
   if (c.svc && c.svc.active !== 'active') return `⏸️ *${c.nombre}*: ${c.svc.active === 'inactive' ? 'parado' : c.svc.active}`;
   if (c.d && c.d.error) return `🔴 *${c.nombre}*: no contesta`;
@@ -422,9 +427,10 @@ function informe() {
   for (const c of cadenas(S)) l.push(lineaCadena(c));
   const sv = S.services || [];
   const enMarcha = sv.filter((s) => s.active === 'active').length;
-  const parados = sv.filter((s) => s.active !== 'active');
+  const tuyos = sv.filter((s) => s.active !== 'active' && parados.es(s.id));
+  const caidos = sv.filter((s) => s.active !== 'active' && !parados.es(s.id));
   l.push('');
-  l.push(`⚙️ *Servicios*: ${enMarcha} en marcha${parados.length ? ` · ${parados.length} sin funcionar (${parados.map((s) => `${s.name}: ${s.active === 'failed' ? 'con error' : s.active === 'inactive' ? 'parado' : s.active}`).join(', ')})` : ''}`);
+  l.push(`⚙️ *Servicios*: ${enMarcha} en marcha${caidos.length ? ` · ${caidos.length} sin funcionar (${caidos.map((s) => `${s.name}: ${s.active === 'failed' ? 'con error' : s.active === 'inactive' ? 'parado' : s.active}`).join(', ')})` : ''}${tuyos.length ? ` · ${tuyos.length} parados desde el panel` : ''}`);
   const ds = discos(S);
   if (ds.length) l.push(`💾 *Discos*: ${ds.map((d) => `${d.nombre} ${Math.round(d.uso)} % (${gb(d.free)} libres)`).join(' · ')}`);
   const n = S.nym;

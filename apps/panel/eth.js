@@ -437,6 +437,8 @@ async function admin(req, res, route, send, readBody) {
   if (req.method === 'POST' && route === 'eth/servicio') {
     const { svc, accion } = await readBody(req);
     if (!SERVICIOS[svc] || !['start', 'stop', 'restart'].includes(accion)) return send(res, 400, { error: 'Acción no válida.' });
+    // Parado desde el panel: sin avisos de caída y sin explorador en la web hasta que se arranque
+    require('./parados').marcar([svc], accion === 'stop');
     await ssh(['servicio', svc, accion]);
     setTimeout(sondear, 1500);
     return send(res, 200, { ok: true });
