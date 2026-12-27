@@ -879,6 +879,31 @@ SQL
   mempool_knots
 }
 
+# Rust de una versión mínima (la del rust-toolchain del proyecto). Si el de Debian es más antiguo, se instala esa
+# versión solo para el usuario con rustup (~/.rustup y ~/.cargo, sin tocar el sistema ni el PATH de la sesión):
+# rustup-init de static.rust-lang.org, comprobado con su .sha256. Escribe en stdout la carpeta bin que hay que poner
+# delante en el PATH (vacía si vale el del sistema). Devuelve 1 si no se puede.
+rust_minimo() { # versión (p. ej. 1.88)
+  local min="$1" v arch t
+  v="$(rustc --version 2>/dev/null | awk '{print $2}')"
+  if [[ -n "$v" ]] && [[ "$(printf '%s\n%s\n' "$min" "$v" | sort -V | head -n1)" == "$min" ]]; then echo ""; return 0; fi
+  if [[ ! -x "$HOME/.cargo/bin/rustup" ]]; then
+    case "$(uname -m)" in x86_64) arch=x86_64-unknown-linux-gnu ;; aarch64) arch=aarch64-unknown-linux-gnu ;; *) return 1 ;; esac
+    info "el Rust del sistema ($v) es más antiguo que $min: instalo Rust $min para el usuario con rustup…" >&2
+    t="$(mktemp -d)"
+    if ! curl -fsSL --proto '=https' -o "$t/rustup-init" "https://static.rust-lang.org/rustup/dist/$arch/rustup-init" \
+       || ! curl -fsSL --proto '=https' -o "$t/rustup-init.sha256" "https://static.rust-lang.org/rustup/dist/$arch/rustup-init.sha256" \
+       || [[ "$(sha256sum "$t/rustup-init" | cut -d' ' -f1)" != "$(cut -d' ' -f1 < "$t/rustup-init.sha256")" ]]; then
+      rm -rf "$t"; return 1
+    fi
+    chmod 755 "$t/rustup-init"
+    "$t/rustup-init" -y --no-modify-path --profile minimal --default-toolchain none >&2 || { rm -rf "$t"; return 1; }
+    rm -rf "$t"
+  fi
+  "$HOME/.cargo/bin/rustup" toolchain install "$min" --profile minimal >&2 || return 1
+  echo "$HOME/.cargo/bin"
+}
+
 # mempool de Bitcoin Knots: el fork de github.com/Horizon-btc/mempool (lee las cabeceras BLAKE2b), en un commit
 # fijado, en ~/mempool-knots. Su backend (127.0.0.1:8998) habla con el electrs de Knots por su API REST
 # (Esplora, 127.0.0.1:3011) y usa la base de datos mempool_knots; la web la sirve serve-frontend.js en /knots/.
@@ -897,7 +922,14 @@ mempool_knots() {
     [[ "$(git -C "$d" rev-parse HEAD)" == "$KNOTS_MEMPOOL_COMMIT" ]] || fallo "el mempool de Knots no está en el commit esperado ($KNOTS_MEMPOOL_COMMIT)"
     info "compilando el mempool de Knots: backend y web (20–60 min, usa bastante RAM)…"
     rm -f "$d/.nodo-version"
-    if ( cd "$d/rust/gbt" && npm run build-release && npm run to-backend || exit 1
+    # Su parte en Rust (rust/gbt) pide un Rust más nuevo que el de Debian 13 (1.85)
+    local rmin rbin=""
+    rmin="$(tr -dc '0-9.' < "$d/rust/gbt/rust-toolchain" 2>/dev/null)"
+    if [[ -n "$rmin" ]] && ! rbin="$(rust_minimo "$rmin")"; then
+      aviso "no se ha podido instalar Rust $rmin para el mempool de Knots: queda sin instalar (el resto sigue)"; quitar mempool-knots-backend.service; return 0
+    fi
+    if ( if [[ -n "$rbin" ]]; then export PATH="$rbin:$PATH" RUSTUP_TOOLCHAIN="$rmin"; fi
+         cd "$d/rust/gbt" && npm run build-release && npm run to-backend || exit 1
          cd "$d/backend" || exit 1
          npm ci --no-install-links --no-audit --no-fund --loglevel=error \
            || npm install --no-install-links --no-audit --no-fund --loglevel=error || exit 1
