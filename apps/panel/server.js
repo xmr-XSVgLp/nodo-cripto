@@ -682,6 +682,7 @@ function preciosPrincipales() {
   const q = admin.precioPares();
   for (const par of FP.PARES.filter((p) => q.has(p))) {
     for (const id of admin.precioFuentes()) {
+      if ((FP.POR_ID[id] || {}).swap) continue;   // los swaps (Wagyu, ChangeNOW) dan cotizaciones de cambio, no el precio
       const e = fuentesEstado[id];
       const v = e && e.precios && e.precios[par];
       if (v && Date.now() - e.at < PRICE_FRESH_MS()) { out[par] = { precio: v, fuente: id, at: e.at }; break; }
@@ -745,6 +746,8 @@ async function preciosJson() {
       const prioridad = activas.indexOf(f.id);
       return {
         id: f.id, nombre: f.nombre, web: f.web, pares: f.pares, nota: f.nota || null,
+        // swap: en precios, xmr_btc = BTC que da por 1 XMR y btc_xmr = XMR que da por 1 BTC
+        ...(f.swap ? { swap: true } : {}),
         activa: prioridad >= 0, prioridad: prioridad >= 0 ? prioridad + 1 : null,
         precios: e.precios || {}, actualizado: iso(e.at), error: e.error || null, error_hora: iso(e.errorAt),
       };

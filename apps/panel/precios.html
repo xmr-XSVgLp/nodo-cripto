@@ -112,7 +112,7 @@
 </header>
 <main>
   <div class="err" id="err"></div>
-  <nav class="tabs" id="tabs"><a data-v="resumen" data-i18n>Resumen</a><a data-v="exchange" data-i18n>Por exchange</a><a data-v="par" data-i18n>Por par</a></nav>
+  <nav class="tabs" id="tabs"><a data-v="resumen" data-i18n>Resumen</a><a data-v="exchange" data-i18n>Por exchange</a><a data-v="swap" data-i18n>Swaps</a><a data-v="par" data-i18n>Por par</a></nav>
   <div class="subtabs" id="subtabs" hidden></div>
   <div id="vDetalle" hidden></div>
   <div id="vResumen">
@@ -172,7 +172,14 @@ I18N.add({
   'Precio más alto y más bajo de cada par': 'Highest and lowest price of each pair', 'Par': 'Pair', 'Más alto': 'Highest', 'Más bajo': 'Lowest', 'Diferencia': 'Difference',
   'Último precio de cada exchange activo.': 'Last price from each active exchange.',
   'Precios guardados en el nodo de cada exchange activo, con su fecha.': 'Prices saved on the node from each active exchange, with their date.',
-  'Wagyu y ChangeNOW dan una cotización de cambio, con su comisión.': 'Wagyu and ChangeNOW give a swap quote, fee included.',
+  'Los swaps (Wagyu, ChangeNOW) se ven en su pestaña.': 'Swaps (Wagyu, ChangeNOW) are on their own tab.',
+  'Swaps': 'Swaps', 'No hay swaps activos.': 'No active swaps.',
+  'Vender XMR': 'Sell XMR', 'Comprar XMR': 'Buy XMR', 'Lo que da por 1 XMR': 'What you get for 1 XMR', 'Lo que da por 1 BTC': 'What you get for 1 BTC',
+  '{sats} sats por XMR': '{sats} sats per XMR', 'Pagas {p} BTC por cada XMR': 'You pay {p} BTC for each XMR',
+  'Mercado ({f}): {v}': 'Market ({f}): {v}', 'vs. mercado': 'vs. market',
+  'Comprar y vender, en BTC por XMR': 'Buying and selling, in BTC per XMR', 'Comprar (lo que pagas por 1 XMR)': 'Buy (what you pay for 1 XMR)', 'Vender (lo que te dan por 1 XMR)': 'Sell (what you get for 1 XMR)',
+  'Diferencia entre comprar y vender': 'Spread between buying and selling',
+  'Un swap da un precio distinto en cada sentido, con su comisión ya descontada: no cuenta para el precio principal.': 'A swap quotes a different price each way, fee already taken: it does not count for the main price.',
   'Ahora': 'Now', '1 mes': '1 month', 'Aún no hay precios guardados en este rango.': 'No prices saved in this range yet.',
   '24 h': '24 h', '30 días': '30 days', '1 año': '1 year', 'Todo': 'All',
 });
@@ -319,6 +326,8 @@ const PAIRS_USD = [
   { key: 'btc_usd', title: 'BTC / USD', logo: '<img src="btc.svg" alt="₿">', color: 'var(--btc)', fmt: (v) => nf(v, 0), unit: '$', full: usd },
   { key: 'xmr_usd', title: 'XMR / USD', logo: '<img src="xmr.svg" alt="ɱ">', color: 'var(--xmr)', fmt: (v) => nf(v, 2), unit: '$', full: usd },
   { key: 'eth_usd', title: 'ETH / USD', logo: '<img src="eth.svg" alt="Ξ">', color: 'var(--eth)', fmt: (v) => nf(v, v >= 1000 ? 0 : 2), unit: '$', full: usd },
+  // swaps: XMR que dan por 1 BTC (el otro sentido, xmr_btc, son los BTC que dan por 1 XMR)
+  { key: 'btc_xmr', title: '1 BTC → XMR', logo: '<img src="xmr.svg" alt="ɱ">', color: 'var(--xmr)', fmt: (v) => nf(v, 4), unit: 'XMR', full: (v) => nf(v, 4) + ' XMR' },
   { key: 'xbt_usd', title: 'XBT / USD', logo: '<img src="knots.svg" alt="K">', color: 'var(--btc)', fmt: (v) => nf(v, 2), unit: '$', full: usd },
 ];
 const ORDEN_PARES = ['btc_eur', 'btc_usd', 'xmr_eur', 'xmr_usd', 'xmr_btc', 'eth_eur', 'eth_usd', 'eth_btc', 'xbt_eur', 'xbt_usd', 'xbt_btc'];
@@ -332,7 +341,7 @@ let vista = 'resumen', sel = '', rango = '7d', pj = null, hist = null, histKey =
 
 function leerHash() {
   const [v, s2, r] = location.hash.replace(/^#/, '').split('/');
-  vista = ['exchange', 'par'].includes(v) ? v : 'resumen';
+  vista = ['exchange', 'swap', 'par'].includes(v) ? v : 'resumen';
   sel = s2 ? decodeURIComponent(s2) : '';
   rango = RANGOS.some(([k]) => k === r) ? r : '7d';
 }
@@ -342,10 +351,11 @@ const guardados = () => (pj && pj.historial && pj.historial.guardados) || {};
 const paresActivos = () => (pj ? pj.pares.filter((p) => p.activo).map((p) => p.id) : []);
 
 // Fuentes que salen en el menú «Por exchange»: las activas y las que tienen historial guardado
-function listaFuentes() {
+// (sin los swaps, que tienen su propia pestaña)
+function listaFuentes(swaps = false) {
   if (!pj) return [];
   const g = guardados();
-  return pj.fuentes.filter((f) => f.activa || g[f.id]).sort((a, b) => (a.prioridad ?? 99) - (b.prioridad ?? 99));
+  return pj.fuentes.filter((f) => !f.swap === !swaps && (f.activa || g[f.id])).sort((a, b) => (a.prioridad ?? 99) - (b.prioridad ?? 99));
 }
 // Pares de una fuente: los activos que da ahora o que tiene guardados
 function paresDe(f) {
@@ -367,17 +377,17 @@ function pintarMenus() {
   const st = $('subtabs');
   if (vista === 'resumen' || !pj) { st.hidden = true; return; }
   let items;
-  if (vista === 'exchange') {
-    items = listaFuentes().map((f) => ({ id: f.id, html: `<span class="dot" style="background:${colorFuente(f.id)}"></span>${esc(f.nombre)}`, off: !f.activa }));
+  if (vista === 'exchange' || vista === 'swap') {
+    items = listaFuentes(vista === 'swap').map((f) => ({ id: f.id, html: `<span class="dot" style="background:${colorFuente(f.id)}"></span>${esc(f.nombre)}`, off: !f.activa }));
   } else {
     const g = guardados();
-    const conDatos = (p) => pj.fuentes.some((f) => f.precios[p] != null || (g[f.id] || []).includes(p));
+    const conDatos = (p) => pj.fuentes.some((f) => !f.swap && f.precios[p] != null || (g[f.id] || []).includes(p));
     items = ORDEN_PARES.filter((p) => paresActivos().includes(p) && conDatos(p)).map((p) => ({ id: p, html: `${parInfo(p).logo ? `<span class="logo" style="background:${parInfo(p).color};width:18px;height:18px;border-radius:5px">${parInfo(p).logo}</span>` : ''}${esc(parInfo(p).title)}` }));
   }
   if (!items.some((x) => x.id === sel) && items.length) { sel = items[0].id; ponerHash(); }
   st.hidden = false;
   st.innerHTML = items.length ? items.map((x) => `<a data-s="${esc(x.id)}" class="${x.id === sel ? 'on' : ''} ${x.off ? 'off' : ''}" ${x.off ? `title="${esc(t('Desactivada: solo su historial'))}"` : ''}>${x.html}</a>`).join('')
-    : `<span class="vacio" style="padding:0">${esc(t(vista === 'exchange' ? 'No hay fuentes activas.' : 'No hay pares con precios.'))}</span>`;
+    : `<span class="vacio" style="padding:0">${esc(t(vista === 'par' ? 'No hay pares con precios.' : vista === 'swap' ? 'No hay swaps activos.' : 'No hay fuentes activas.'))}</span>`;
 }
 
 // Gráfica de una o varias series en el tiempo: [{ nombre, color, puntos: [[ms, precio]] }]
@@ -463,7 +473,7 @@ async function cargarHistorial(forzar) {
   if (vista === 'resumen' || !sel) return;
   const key = `${vista}|${sel}|${rango}`;
   if (!forzar && key === histKey && Date.now() - histAt < 60000) return;
-  const q = vista === 'exchange' ? `fuente=${encodeURIComponent(sel)}` : `par=${encodeURIComponent(sel)}`;
+  const q = vista !== 'par' ? `fuente=${encodeURIComponent(sel)}` : `par=${encodeURIComponent(sel)}`;
   try {
     const r = await fetch(`api/precios/historial?${q}&rango=${rango}`, { cache: 'no-store' });
     const j = await r.json();
@@ -506,6 +516,7 @@ function pintarDetalle() {
       }).join('')}</div>` : `<div class="vacio">${esc(t('Esta fuente no da ninguno de los pares activos.'))}</div>`}`;
     return;
   }
+  if (vista === 'swap') { pintarSwap(box, aviso, cargando); return; }
   // Por par: todas las fuentes de ese par
   const P = parInfo(sel), fs = fuentesDe(sel), pr = pj.precios[sel];
   const series = fs.map((f) => ({ f, s: serie(f.id, sel) }));
@@ -553,7 +564,7 @@ async function cargarExtremos(forzar) {
 function pintarExtremos() {
   const box = $('extremos');
   const act = paresActivos();
-  const activa = (id) => pj && pj.fuentes.some((f) => f.id === id && f.activa);
+  const activa = (id) => pj && pj.fuentes.some((f) => f.id === id && f.activa && !f.swap);   // los swaps van aparte
   const ahora = extRango === 'ahora';
   const fecha = (ts) => new Date(ts).toLocaleString(I18N.locale, extRango === '24h' ? { weekday: 'short', hour: '2-digit', minute: '2-digit' } : extRango === '1a' ? { day: 'numeric', month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const fuenteHtml = (id, nombre, ts) => `<span class="nombre" style="font-weight:500"><span class="dot" style="width:9px;height:9px;border-radius:50%;background:${colorFuente(id)}"></span>${esc(nombre)}</span>${ts ? `<div class="nota">${esc(fecha(ts))}</div>` : ''}`;
@@ -561,7 +572,7 @@ function pintarExtremos() {
   const filas = !pj || cargando ? [] : ORDEN_PARES.filter((p) => act.includes(p)).map((p) => {
     // candidatos: { id, nombre, max: [t, v], min: [t, v] }
     const cs = ahora
-      ? pj.fuentes.filter((f) => f.activa && f.precios[p] != null && isFinite(f.precios[p])).map((f) => ({ id: f.id, nombre: f.nombre, max: [null, f.precios[p]], min: [null, f.precios[p]] }))
+      ? pj.fuentes.filter((f) => f.activa && !f.swap && f.precios[p] != null && isFinite(f.precios[p])).map((f) => ({ id: f.id, nombre: f.nombre, max: [null, f.precios[p]], min: [null, f.precios[p]] }))
       : ((ext.extremos || {})[p] || []).filter((e) => activa(e.fuente)).map((e) => ({ id: e.fuente, nombre: fuenteNombre(e.fuente), max: e.max, min: e.min }));
     if (!cs.length) return '';
     const P = parInfo(p);
@@ -583,12 +594,58 @@ function pintarExtremos() {
     ? `<div class="tbwrap"><table class="tb" style="margin-top:4px"><tr><th>${esc(t('Par'))}</th><th class="num">${esc(t('Más alto'))}</th><th>${esc(t('Exchange'))}</th><th class="num">${esc(t('Más bajo'))}</th><th>${esc(t('Exchange'))}</th><th class="num">${esc(t('Diferencia'))}</th></tr>${filas.join('')}</table></div>`
     : `<div class="vacio">${esc(extErr ? t('No se pudo leer el historial: {err}', { err: extErr }) : cargando ? t('Cargando…') : t('Aún no hay precios guardados en este rango.'))}</div>`;
   box.innerHTML = `<h2 style="flex-wrap:wrap">${esc(t('Precio más alto y más bajo de cada par'))}${botones}</h2>${cuerpo}
-    <div class="nota" style="color:var(--dim);font-size:12px;margin-top:10px">${esc(t(ahora ? 'Último precio de cada exchange activo.' : 'Precios guardados en el nodo de cada exchange activo, con su fecha.'))} ${esc(t('Wagyu y ChangeNOW dan una cotización de cambio, con su comisión.'))}</div>`;
+    <div class="nota" style="color:var(--dim);font-size:12px;margin-top:10px">${esc(t(ahora ? 'Último precio de cada exchange activo.' : 'Precios guardados en el nodo de cada exchange activo, con su fecha.'))} ${esc(t('Los swaps (Wagyu, ChangeNOW) se ven en su pestaña.'))}</div>`;
 }
 $('extremos').addEventListener('click', (e) => {
   const a = e.target.closest('a[data-er]'); if (!a || a.dataset.er === extRango) return;
   extRango = a.dataset.er; extErr = null; pintarExtremos(); cargarExtremos(true);
 });
+
+// Swaps (Wagyu, ChangeNOW): el cambio en los dos sentidos, comparado con el precio de mercado de XMR/BTC
+function pintarSwap(box, aviso, cargando) {
+  const f = pj.fuentes.find((x) => x.id === sel);
+  if (!f) { box.innerHTML = ''; return; }
+  const PV = parInfo('xmr_btc'), PC = parInfo('btc_xmr');
+  const sv = serie(f.id, 'xmr_btc'), sc = serie(f.id, 'btc_xmr');
+  const ult = (s, p) => (f.precios[p] != null ? f.precios[p] : s && s.puntos.length ? s.puntos[s.puntos.length - 1][1] : null);
+  const vende = ult(sv, 'xmr_btc'), compra = ult(sc, 'btc_xmr');
+  const mk = pj.precios.xmr_btc, mercado = mk && mk.precio;
+  const mkNombre = mk ? String(mk.fuente).split('+').map(fuenteNombre).join(' + ') : '';
+  const difHtml = (d) => (d == null ? '—' : `<span class="${d >= 0 ? 'up' : 'down'}">${d > 0 ? '+' : ''}${nf(d, 2)} %</span>`);
+  const rv = resumenSerie(sv && sv.puntos, f.precios.xmr_btc), rc = resumenSerie(sc && sc.puntos, f.precios.btc_xmr);
+  const estado = !f.activa ? `<span>${esc(t('Desactivada en Admin → Precios: solo se ve lo que se guardó.'))}</span>`
+    : f.error ? `<span class="bad">✗ ${esc(f.error)}</span>${f.actualizado ? ` · ${esc(t('último precio bueno {h}', { h: hace(f.actualizado) }))}` : ''}`
+    : f.actualizado ? `<span class="up">✓</span> ${esc(t('actualizado {h}', { h: hace(f.actualizado) }))}` : esc(t('aún sin precios'));
+  const tarjeta = (P, s, v, r, titulo, sub, dif) => `<div class="card" data-par="${P.key}">
+      <h2><span class="logo" style="background:${P.color}">${P.logo}</span><span class="pair">${esc(t(titulo))}</span></h2>
+      <div class="price">${v == null ? '—' : P.fmt(v)}<small>${P.unit}</small></div>
+      <div class="sub">${esc(sub)}</div>
+      <div class="chg"><span class="badge"><span class="k">${esc(t('vs. mercado'))}</span>${difHtml(dif)}</span><span class="badge"><span class="k">${esc(t(RANGOS.find(([k]) => k === rango)[1]))}</span>${pct(r.cambio)}</span></div>
+      ${cargando && !s ? `<div class="vacio">${esc(t('Cargando…'))}</div>` : grafica(s ? [{ nombre: f.nombre, color: P.color, puntos: s.puntos }] : [], P.full)}
+      <dl><dt>${esc(t('Máximo'))}</dt><dd>${r.max == null ? '—' : esc(P.full(r.max))}</dd><dt>${esc(t('Mínimo'))}</dt><dd>${r.min == null ? '—' : esc(P.full(r.min))}</dd></dl></div>`;
+  // Las dos en BTC por XMR: vender (lo que te dan) y comprar (lo que pagas = 1 / XMR por BTC)
+  const pagas = compra ? 1 / compra : null;
+  const spread = vende && pagas ? (pagas / vende - 1) * 100 : null;
+  const juntas = [
+    sc && { nombre: t('Comprar (lo que pagas por 1 XMR)'), color: 'var(--bad)', puntos: sc.puntos.map(([tm, v]) => [tm, 1 / v]) },
+    sv && { nombre: t('Vender (lo que te dan por 1 XMR)'), color: 'var(--ok)', puntos: sv.puntos },
+  ].filter(Boolean);
+  box.innerHTML = `${aviso}<div class="cab"><div class="card">
+      <h2><span class="dot" style="width:12px;height:12px;border-radius:50%;background:${colorFuente(f.id)}"></span><span class="pair" style="font-size:16px">${esc(f.nombre)}</span>
+        ${f.web ? `<a href="${esc(f.web)}" target="_blank" rel="noopener noreferrer" style="color:var(--muted);font-size:12.5px;font-weight:400">${esc(f.web.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a>` : ''}</h2>
+      <div class="estado">${esc(t('Un swap da un precio distinto en cada sentido, con su comisión ya descontada: no cuenta para el precio principal.'))}</div>
+      <div class="estado">${estado}${mercado ? ` · ${esc(t('Mercado ({f}): {v}', { f: mkNombre, v: PV.full(mercado) }))}` : ''}</div>
+    </div>${rangosHtml()}</div>
+    <div class="grid">
+      ${tarjeta(PV, sv, vende, rv, 'Vender XMR', vende == null ? '' : `${t('Lo que da por 1 XMR')} · ${t('{sats} sats por XMR', { sats: nf(Math.round(vende * 1e8), 0) })}`, vende && mercado ? (vende / mercado - 1) * 100 : null)}
+      ${tarjeta(PC, sc, compra, rc, 'Comprar XMR', compra == null ? '' : `${t('Lo que da por 1 BTC')} · ${t('Pagas {p} BTC por cada XMR', { p: nf(1 / compra, 8) })}`, compra && mercado ? (compra * mercado - 1) * 100 : null)}
+    </div>
+    <div class="card" data-par="xmr_btc" style="margin-top:16px">
+      <h2><span class="pair">${esc(t('Comprar y vender, en BTC por XMR'))}</span>${spread == null ? '' : `<span class="badge" style="margin-left:auto"><span class="k">${esc(t('Diferencia entre comprar y vender'))}</span>${nf(spread, 2)} %</span>`}</h2>
+      ${cargando && !juntas.length ? `<div class="vacio">${esc(t('Cargando…'))}</div>` : grafica(juntas, PV.full, 200)}
+      ${juntas.length > 1 ? `<div class="leyenda">${juntas.map((x) => `<span><span class="dot" style="background:${x.color}"></span>${esc(x.nombre)}</span>`).join('')}</div>` : ''}
+    </div>`;
+}
 
 async function cargarFuentes() {
   try { pj = await (await fetch('api/precios.json', { cache: 'no-store' })).json(); } catch { return; }

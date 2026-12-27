@@ -105,24 +105,50 @@ async function nonkyc(get, q) {
   return limpiar(out);
 }
 
-// Wagyu y ChangeNOW (como en Atomic Market): cotización de cambio de 1 XMR a BTC, con su comisión ya
-// descontada; no es precio de mercado, así que van al final por defecto.
-const WAGYU_1XMR = '1000000000000';   // 1 XMR en piconeros
-async function wagyu(get) {
+// Wagyu y ChangeNOW (como en Atomic Market) no son exchanges sino swaps: dan una cotización de cambio, con su
+// comisión ya descontada, y no es la misma en los dos sentidos. De cada uno se piden los dos:
+//   xmr_btc: los BTC que da por 1 XMR (vender XMR)
+//   btc_xmr: los XMR que da por 1 BTC (comprar XMR)
+// No cuentan para el precio principal de ningún par; se ven aparte, en la pestaña Swaps de la página Precios.
+const SWAP_PARES = ['xmr_btc', 'btc_xmr'];
+function limpiarSwap(o, errores) {
+  const out = {};
+  for (const p of SWAP_PARES) { const n = num(o[p]); if (n != null) out[p] = n; }
+  if (!Object.keys(out).length) throw errores.find(Boolean) || new Error('la respuesta no trae precios');
+  return out;
+}
+const WAGYU = { xmr: { chain: 0, token: 'XMR', simbolo: 'XMR', uno: '1000000000000', dec: 12 },        // piconeros
+  btc: { chain: 20000000000001, token: 'bitcoin', simbolo: 'BTC', uno: '100000000', dec: 8 } };        // satoshis
+async function wagyuCambio(get, de, a) {
+  const D = WAGYU[de], A = WAGYU[a];
   const j = await get('https://api.wagyu.xyz/v2/swaps/quote', {
-    fromChainId: 0, toChainId: 20000000000001, fromToken: 'XMR', toToken: 'bitcoin', fromAmount: WAGYU_1XMR,
+    fromChainId: D.chain, toChainId: A.chain, fromToken: D.token, toToken: A.token, fromAmount: D.uno,
   });
   if (!j || j.error || j.code) throw new Error(String((j && (j.message || j.error || j.code)) || 'sin respuesta'));
-  if ((j.fromSymbol && j.fromSymbol !== 'XMR') || (j.toSymbol && j.toSymbol !== 'BTC') || String(j.fromAmount) !== WAGYU_1XMR) {
-    throw new Error('la cotización no es de 1 XMR a BTC');
+  if ((j.fromSymbol && j.fromSymbol !== D.simbolo) || (j.toSymbol && j.toSymbol !== A.simbolo) || String(j.fromAmount) !== D.uno) {
+    throw new Error(`la cotización no es de 1 ${D.simbolo} a ${A.simbolo}`);
   }
-  if (!/^\d+$/.test(String(j.toAmount))) throw new Error('la cotización no trae toAmount');
-  return limpiar({ xmr_btc: Number(j.toAmount) / 1e8 });   // satoshis → BTC
+  const t = String(j.toAmount);
+  if (/^\d+$/.test(t)) return Number(t) / 10 ** A.dec;   // en la unidad mínima (satoshis, piconeros)
+  if (/^\d*\.\d+$/.test(t)) return Number(t);              // por si la da ya en monedas
+  throw new Error('la cotización no trae toAmount');
+}
+async function wagyu(get) {
+  const out = {}, errores = [];
+  try { out.xmr_btc = await wagyuCambio(get, 'xmr', 'btc'); } catch (e) { errores.push(e); }
+  try { out.btc_xmr = await wagyuCambio(get, 'btc', 'xmr'); } catch (e) { errores.push(e); }
+  return limpiarSwap(out, errores);
 }
 async function changenow(get) {
-  const j = await get('https://api.changenow.io/v1/exchange-amount/1/xmr_btc');
-  if (!j || j.error) throw new Error(String((j && (j.message || j.error)) || 'sin respuesta'));
-  return limpiar({ xmr_btc: j.estimatedAmount });
+  const out = {}, errores = [];
+  for (const [par, ruta] of [['xmr_btc', 'xmr_btc'], ['btc_xmr', 'btc_xmr']]) {
+    try {
+      const j = await get(`https://api.changenow.io/v1/exchange-amount/1/${ruta}`);
+      if (!j || j.error) throw new Error(String((j && (j.message || j.error)) || 'sin respuesta'));
+      out[par] = j.estimatedAmount;
+    } catch (e) { errores.push(e); }
+  }
+  return limpiarSwap(out, errores);
 }
 
 // ---------- historial (se descarga una vez por fuente y par, para rellenar el historial guardado) ----------
@@ -211,8 +237,8 @@ const FUENTES = [
   { id: 'coinbase', nombre: 'Coinbase', web: 'https://www.coinbase.com', pares: ['btc_eur', 'btc_usd', 'eth_eur', 'eth_usd', 'eth_btc'], pedir: coinbase, historial: coinbaseHist },
   { id: 'mempool', nombre: 'mempool.space', web: 'https://mempool.space', pares: ['btc_eur', 'btc_usd'], pedir: mempool, historial: mempoolHist },
   { id: 'nonkyc', nombre: 'NonKYC', web: 'https://nonkyc.io', pares: ['xbt_btc', 'xbt_usd', 'xmr_btc', 'xmr_usd', 'eth_btc', 'eth_usd', 'btc_usd'], pedir: nonkyc, historial: nonkycHist, nota: 'XBT, XMR y ETH contra BTC y USDT (como USD)' },
-  { id: 'wagyu', nombre: 'Wagyu', web: 'https://wagyu.xyz', pares: ['xmr_btc'], pedir: wagyu, nota: 'Cotización de cambio de 1 XMR (con comisión)' },
-  { id: 'changenow', nombre: 'ChangeNOW', web: 'https://changenow.io', pares: ['xmr_btc'], pedir: changenow, nota: 'Cotización de cambio de 1 XMR (con comisión)' },
+  { id: 'wagyu', nombre: 'Wagyu', web: 'https://wagyu.xyz', pares: ['xmr_btc'], swap: true, pedir: wagyu, nota: 'Swap: cambio de 1 XMR a BTC y de 1 BTC a XMR (con comisión)' },
+  { id: 'changenow', nombre: 'ChangeNOW', web: 'https://changenow.io', pares: ['xmr_btc'], swap: true, pedir: changenow, nota: 'Swap: cambio de 1 XMR a BTC y de 1 BTC a XMR (con comisión)' },
   { id: 'xbtlive', nombre: 'xbt.live', web: 'https://xbt.live', pares: ['xbt_eur', 'xbt_usd'], pedir: xbtlive, nota: 'XBT, la moneda de la cadena de Bitcoin Knots (no es BTC)' },
 ];
 const IDS = FUENTES.map((f) => f.id);
@@ -231,4 +257,4 @@ function leerPares(v) {
 const paresValidos = (v) => v === '' || (/^[a-z_,]+$/.test(v) && v.split(',').every((x, i, a) => PARES.includes(x) && a.indexOf(x) === i));
 const listaValida = (v) => v === '' || (/^[a-z,]+$/.test(v) && v.split(',').every((x, i, a) => IDS.includes(x) && a.indexOf(x) === i));
 
-module.exports = { PARES, NOMBRE_PAR, FUENTES, IDS, POR_ID, leerLista, listaValida, leerPares, paresValidos };
+module.exports = { PARES, NOMBRE_PAR, SWAP_PARES, FUENTES, IDS, POR_ID, leerLista, listaValida, leerPares, paresValidos };
