@@ -280,9 +280,9 @@ async function jobState() {
   try { log = await run('journalctl', ['--user', '-u', job.unit, '-o', 'cat', '--no-pager', '-n', '400']); } catch { /* sin log */ }
   // Fuera los mensajes del propio systemd sobre la unidad temporal ("Started …", "Failed to open …/transient/…")
   log = log.split('\n').filter((l) => !l.startsWith(`${job.unit}.service:`) && !/^(Started|Finished|Stopped) nodo-admin-/.test(l) && !/^\S*\[systemd-run\]/.test(l)).join('\n');
-  // Sin nada en el journal: la copia en archivo (últimas 400 líneas)
-  if (!log.trim()) {
-    try { log = fs.readFileSync(jobLogFile(job.unit), 'utf8').split('\n').slice(-400).join('\n'); } catch { /* sin copia */ }
+  // Sin salida en el journal (aparte de la línea de fin): la copia en archivo (últimas 400 líneas)
+  if (!log.replace(/^nodo-admin: fin \d+$/m, '').trim()) {
+    try { const f = fs.readFileSync(jobLogFile(job.unit), 'utf8').split('\n').slice(-400).join('\n'); if (f.trim()) log = f; } catch { /* sin copia */ }
   }
   // El envoltorio escribe "nodo-admin: fin <código>" al acabar install.sh
   const fin = log.match(/^nodo-admin: fin (\d+)$/m);
@@ -325,10 +325,12 @@ async function startTask(label, prog, args) {
     const viejos = fs.readdirSync(JOB_LOGS).filter((f) => /^nodo-admin-\d+\.log$/.test(f)).sort();
     for (const f of viejos.slice(0, Math.max(0, viejos.length - 9))) fs.rmSync(path.join(JOB_LOGS, f), { force: true });
   } catch { /* sin copia en archivo: queda el journal */ }
-  // La salida va al journal y, con tee, también al archivo; el código de salida es el de la herramienta, no el de tee
+  // La salida va al journal y, con tee, también al archivo ($0); con pipefail el código es el de la herramienta.
+  // Ojo: systemd sustituye $NOMBRE y ${NOMBRE} en la orden, así que aquí solo valen $0, $@ y $?
   await run('systemd-run', ['--user', `--unit=${unit}`, '--collect', '--quiet', `--property=WorkingDirectory=${REPO}`,
-    `--setenv=NODO_REPO=${REPO}`, '--setenv=NODO_WEB=0', '--setenv=NODO_COLOR=1', `--setenv=NODO_TAREA_LOG=${jobLogFile(unit)}`,
-    '/bin/bash', '-c', '"$0" "$@" 2>&1 | tee -a "$NODO_TAREA_LOG" 2>/dev/null; rc=${PIPESTATUS[0]}; echo "nodo-admin: fin $rc" | tee -a "$NODO_TAREA_LOG" 2>/dev/null', prog, ...args]);
+    `--setenv=NODO_REPO=${REPO}`, '--setenv=NODO_WEB=0', '--setenv=NODO_COLOR=1',
+    '/bin/bash', '-c', 'set -o pipefail; exec 3>>"$0" || exec 3>/dev/null; "$@" 2>&1 | tee -a /dev/fd/3; echo "nodo-admin: fin $?" | tee -a /dev/fd/3',
+    jobLogFile(unit), prog, ...args]);
   job = { unit, steps: [label], started: Date.now() };
   saveJob();
   return job;
@@ -397,9 +399,13 @@ async function chainsState() {
     const exists = fs.existsSync(dir);
     chains.push({ id: c, dir, exists, has: exists && hasChain(c, dir), bytes: exists ? await dirSize(dir) : null, fs: await dfInfo(dir) });
   }
-  const blocks = readConf(['BITCOIN_BLOCKSDIR']).BITCOIN_BLOCKSDIR || '';
-  // Solo para ver tamaño y espacio libre: Bitcoin Knots (su carpeta se elige en Cadenas → Nodos) y Ethereum (en su LXC)
+  const blocks = noSlash(readConf(['BITCOIN_BLOCKSDIR']).BITCOIN_BLOCKSDIR) || '';
+  // Bloques de Bitcoin Core aparte, Bitcoin Knots y Ethereum (este, solo para ver tamaño y espacio libre: va en su LXC)
   const extra = [];
+  if (blocks) {
+    const exists = fs.existsSync(blocks);
+    extra.push({ id: 'bitcoin-bloques', dir: blocks, exists, has: exists && fs.existsSync(path.join(blocks, 'blocks')), bytes: exists ? await dirSize(blocks) : null, fs: await dfInfo(blocks) });
+  }
   const k = readConf(['INSTALL_KNOTS', 'KNOTS_DIR', 'KNOTS_ELECTRS_DIR', 'KNOTS_EXPLORADOR', 'KNOTS_BLOCKSDIR']);
   if (k.INSTALL_KNOTS === '1') {
     const kb = noSlash(k.KNOTS_BLOCKSDIR);
@@ -839,14 +845,22 @@ async function handle(req, res, url, services) {
       const bin = path.join(BIN, 'nodo-cadena');
       if (!fs.existsSync(bin)) return send(res, 409, { error: 'Falta nodo-cadena: ejecuta ./install.sh panel en el nodo.' });
       if (!['mover', 'copiar', 'usar', 'separar'].includes(action)) return send(res, 400, { error: 'Acción no válida.' });
-      const conKnots = readConf(['INSTALL_KNOTS']).INSTALL_KNOTS === '1';
-      if (!CHAIN_KEYS[chain] && !(chain === 'knots' && conKnots)) return send(res, 400, { error: 'Cadena no válida.' });
+      const kc = readConf(['INSTALL_KNOTS', 'KNOTS_ELECTRS_DIR', 'BITCOIN_BLOCKSDIR', 'KNOTS_BLOCKSDIR']);
+      const conKnots = kc.INSTALL_KNOTS === '1';
+      const knotsElectrs = noSlash(kc.KNOTS_ELECTRS_DIR) || '/mnt/knots/electrs-db';
+      // Carpeta actual de cada cosa que se puede mover (las de Knots, solo con Knots; los bloques, solo si van aparte)
+      const actual = { ...Object.fromEntries(Object.keys(CHAIN_KEYS).map((c) => [c, chainDir(c)])),
+        ...(conKnots ? { knots: knotsDir(), 'knots-electrs': knotsElectrs } : {}),
+        ...(noSlash(kc.BITCOIN_BLOCKSDIR) ? { 'bitcoin-bloques': noSlash(kc.BITCOIN_BLOCKSDIR) } : {}),
+        ...(conKnots && noSlash(kc.KNOTS_BLOCKSDIR) ? { 'knots-bloques': noSlash(kc.KNOTS_BLOCKSDIR) } : {}) };
+      if (!actual[chain]) return send(res, 400, { error: 'Cadena no válida.' });
       if (action === 'separar' && !['bitcoin', 'knots'].includes(chain)) return send(res, 400, { error: 'Separar bases de datos y bloques solo vale para Bitcoin Core y Bitcoin Knots.' });
+      if (chain.endsWith('-bloques') && !['mover', 'copiar'].includes(action)) return send(res, 400, { error: 'Los bloques solo se pueden mover o copiar.' });
       const d = String(dest || '').trim().replace(/\/+$/, '');
       if (!RUTA(d)) return send(res, 400, { error: 'Pon una ruta absoluta sin espacios (p. ej. /mnt/disco2/Bitcoin).' });
-      const cur = chain === 'knots' ? knotsDir() : chainDir(chain);
+      const cur = actual[chain];
       if (d === cur) return send(res, 400, { error: 'Es la carpeta que ya usa.' });
-      for (const o of [...chainDirs(), ...(conKnots ? [knotsDir()] : []), ...blocksDirs()].filter(Boolean)) {
+      for (const o of [...chainDirs(), ...(conKnots ? [knotsDir(), knotsElectrs] : []), ...blocksDirs()].filter(Boolean)) {
         if (o !== cur && (d === o || d.startsWith(`${o}/`) || o.startsWith(`${d}/`))) return send(res, 400, { error: `Se solapa con ${o}.` });
       }
       if (d.startsWith(`${cur}/`) || cur.startsWith(`${d}/`)) return send(res, 400, { error: 'El destino no puede estar dentro de la carpeta actual (ni al revés).' });
