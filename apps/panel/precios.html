@@ -109,7 +109,7 @@ I18N.add({
   'Precio de {fuentes}; pedidos por {via} desde el nodo cada {min} min.': 'Price from {fuentes}; fetched over {via} by the node every {min} min.',
   'Gráficas y variaciones de CoinGecko (las gráficas cada 30 min, últimos 7 días).': 'Charts and changes from CoinGecko (charts every 30 min, last 7 days).',
   'Sin gráficas: CoinGecko está desactivada o no responde.': 'No charts: CoinGecko is turned off or not responding.',
-  'Fuente': 'Source', 'XBT: la moneda de la cadena de Bitcoin Knots (no es BTC)': 'XBT: the coin of the Bitcoin Knots chain (not BTC)', 'Todos los precios en JSON': 'All prices as JSON',
+  'Fuente': 'Source', '{sats} sats por XBT': '{sats} sats per XBT', 'XBT: la moneda de la cadena de Bitcoin Knots (no es BTC)': 'XBT: the coin of the Bitcoin Knots chain (not BTC)', 'Todos los precios en JSON': 'All prices as JSON',
   'Próxima actualización en {t}.': 'Next update in {t}.',
   'No se pudo contactar con el panel: {err}': 'Could not reach the panel: {err}',
   'precios de hace {t}': 'prices from {t} ago',
@@ -132,6 +132,8 @@ const PAIRS = [
   // XBT: la moneda de la cadena BLAKE2b de Bitcoin Knots (no es BTC). Solo sale si alguna fuente activa la da.
   { key: 'xbt_eur', title: 'XBT / EUR', logo: '<img src="knots.svg" alt="K">', color: 'var(--btc)', fmt: (v) => nf(v, 2), unit: '€', full: eur, opcional: true,
     sub: () => t('XBT: la moneda de la cadena de Bitcoin Knots (no es BTC)') },
+  { key: 'xbt_btc', title: 'XBT / BTC', logo: '<img src="knots.svg" alt="K">', color: 'var(--btc)', fmt: (v) => nf(v, 8), unit: 'BTC', full: btcAmt, opcional: true,
+    sub: (p) => t('{sats} sats por XBT', { sats: nf(Math.round(p * 1e8), 0) }) },
 ];
 let data = null, last = 0, lastJ = null, loadErr = null;
 

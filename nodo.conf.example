@@ -159,7 +159,7 @@ I2P_ACTIVO=1
 # no = no pedirlos. El panel lo lee sin reiniciar (Admin → Precios).
 PRECIOS_RED=tor
 # Fuentes de precios activas, en orden de prioridad (Admin → Precios). Vacío = todas:
-# coingecko,kraken,bitstamp,coinbase,mempool,xbtlive. El precio de cada par sale de la primera que lo tenga.
+# coingecko,kraken,bitstamp,coinbase,mempool,nonkyc,xbtlive. El precio de cada par sale de la primera que lo tenga.
 PRECIOS_FUENTES=
 # Bitcoin: aceptar conexiones entrantes de otros nodos (por Tor; 0 = solo salientes)
 BITCOIN_LISTEN=1

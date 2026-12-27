@@ -628,7 +628,7 @@ function preciosVista() {
   const pr = preciosPrincipales();
   const v = { ...prices, intervalMs: PRICE_INTERVAL_MS, now: Date.now() };
   const nombre = (f) => String(f).split('+').map((x) => (FP.POR_ID[x] || {}).nombre || x).join(' + ');
-  for (const par of ['btc_eur', 'xmr_eur', 'xmr_btc', 'xbt_eur']) {
+  for (const par of ['btc_eur', 'xmr_eur', 'xmr_btc', 'xbt_eur', 'xbt_btc']) {
     if (!pr[par]) continue;
     if (v[par]) {
       if (pr[par].fuente !== 'coingecko') {

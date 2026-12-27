@@ -3,11 +3,11 @@
 // CoinGecko es la única que da gráficas, variaciones y capitalización (eso lo pide server.js aparte);
 // aquí solo se piden los precios al contado de cada una. Cada fuente devuelve los pares que tenga:
 //   btc_eur, btc_usd, xmr_eur, xmr_usd, xmr_btc (números; el par que no tenga, no aparece).
-//   xbt_eur, xbt_usd: XBT, la moneda de la cadena BLAKE2b de Bitcoin Knots (NO es BTC; solo la da xbt.live).
+//   xbt_eur, xbt_usd, xbt_btc: XBT, la moneda de la cadena BLAKE2b de Bitcoin Knots (NO es BTC; la dan xbt.live y NonKYC).
 // En PRECIOS_FUENTES (nodo.conf) va la lista de las activas, en orden de prioridad: el precio que
 // se muestra en el panel de cada par es el de la primera fuente activa que lo tenga.
 
-const PARES = ['btc_eur', 'btc_usd', 'xmr_eur', 'xmr_usd', 'xmr_btc', 'xbt_eur', 'xbt_usd'];
+const PARES = ['btc_eur', 'btc_usd', 'xmr_eur', 'xmr_usd', 'xmr_btc', 'xbt_eur', 'xbt_usd', 'xbt_btc'];
 
 const num = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : null; };
 function limpiar(o) {
@@ -61,13 +61,33 @@ async function xbtlive(get) {
   return limpiar({ xbt_eur: j.EUR, xbt_usd: j.USD });
 }
 
+// NonKYC (nonkyc.io): un mercado por petición. Sus pares en USDT se toman como USD.
+// La respuesta trae lastPriceNumber (último precio) y bestBidNumber/bestAskNumber (se usa el medio si no hay último).
+async function nonkyc(get) {
+  const NK = 'https://api.nonkyc.io/api/v2/market/getbysymbol/';
+  const MERCADOS = { xbt_btc: 'XBT_BTC', xbt_usd: 'XBT_USDT', xmr_btc: 'XMR_BTC', xmr_usd: 'XMR_USDT', btc_usd: 'BTC_USDT' };
+  const out = {}; let error = null;
+  for (const [par, m] of Object.entries(MERCADOS)) {
+    try {
+      const j = await get(NK + m);
+      if (!j || j.isActive === false || j.isPaused === true) continue;   // mercado parado: no se usa
+      const ult = num(j.lastPriceNumber ?? j.lastPrice);
+      const bid = num(j.bestBidNumber ?? j.bestBid), ask = num(j.bestAskNumber ?? j.bestAsk);
+      out[par] = ult ?? (bid && ask ? (bid + ask) / 2 : null);
+    } catch (e) { error = error || e; }
+  }
+  if (!Object.values(out).some((v) => v != null) && error) throw error;
+  return limpiar(out);
+}
+
 // coingecko: sin función propia, la rellena server.js con lo que ya pide (gráficas y variaciones)
 const FUENTES = [
   { id: 'coingecko', nombre: 'CoinGecko', web: 'https://www.coingecko.com', pares: ['btc_eur', 'xmr_eur', 'xmr_btc'], nota: 'Gráficas, variaciones y capitalización' },
-  { id: 'kraken', nombre: 'Kraken', web: 'https://www.kraken.com', pares: PARES, pedir: kraken, nota: 'Monero no está en todos los países' },
+  { id: 'kraken', nombre: 'Kraken', web: 'https://www.kraken.com', pares: ['btc_eur', 'btc_usd', 'xmr_eur', 'xmr_usd', 'xmr_btc'], pedir: kraken, nota: 'Monero no está en todos los países' },
   { id: 'bitstamp', nombre: 'Bitstamp', web: 'https://www.bitstamp.net', pares: ['btc_eur', 'btc_usd'], pedir: bitstamp, nota: 'Bloquea las peticiones por Tor' },
   { id: 'coinbase', nombre: 'Coinbase', web: 'https://www.coinbase.com', pares: ['btc_eur', 'btc_usd'], pedir: coinbase },
   { id: 'mempool', nombre: 'mempool.space', web: 'https://mempool.space', pares: ['btc_eur', 'btc_usd'], pedir: mempool },
+  { id: 'nonkyc', nombre: 'NonKYC', web: 'https://nonkyc.io', pares: ['xbt_btc', 'xbt_usd', 'xmr_btc', 'xmr_usd', 'btc_usd'], pedir: nonkyc, nota: 'XBT y XMR contra BTC y USDT (como USD)' },
   { id: 'xbtlive', nombre: 'xbt.live', web: 'https://xbt.live', pares: ['xbt_eur', 'xbt_usd'], pedir: xbtlive, nota: 'XBT, la moneda de la cadena de Bitcoin Knots (no es BTC)' },
 ];
 const IDS = FUENTES.map((f) => f.id);
