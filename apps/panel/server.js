@@ -742,17 +742,50 @@ async function preciosJson() {
   const activas = admin.precioFuentes();
   const iso = (t) => (t ? new Date(t).toISOString() : null);
   const pr = preciosPrincipales();
+  const ahora = Date.now();
+  const fresco = (id) => { const e = fuentesEstado[id]; return e && e.precios && ahora - e.at < PRICE_FRESH_MS(id) ? e : null; };
+  const pct = (a, b) => (a && b ? Math.round((a / b - 1) * 1e4) / 100 : null);   // % con 2 decimales
+  const monedas = (par) => { const [b, c] = par.split('_'); return { base: b.toUpperCase(), cotiza: c.toUpperCase() }; };
+  // Precio más alto y más bajo de cada par entre los exchanges activos con precio reciente (sin los swaps)
+  const comparar = (par) => {
+    const xs = activas.filter((id) => !(FP.POR_ID[id] || {}).swap).map((id) => [id, (fresco(id) || { precios: {} }).precios[par]]).filter(([, v]) => v);
+    if (!xs.length) return null;
+    const max = xs.reduce((a, b) => (b[1] > a[1] ? b : a)), min = xs.reduce((a, b) => (b[1] < a[1] ? b : a));
+    return { fuentes: xs.length, max: { precio: max[1], fuente: max[0] }, min: { precio: min[1], fuente: min[0] }, diferencia_pct: pct(max[1], min[1]) };
+  };
+  const mercadoXmrBtc = pr.xmr_btc && pr.xmr_btc.precio;
   return {
     generado: new Date().toISOString(),
+    esquema: 2,                    // sube si cambia o desaparece algún campo (los nuevos se añaden sin subirlo)
+    // Otras direcciones de la API de precios
+    api: {
+      historial: '/api/precios/historial?fuente=<id>&par=<par>&rango=24h|7d|30d|1a|todo',
+      extremos: '/api/precios/extremos?rango=24h|7d|30d|1a',
+    },
     conexion: red,                 // tor | internet | no
     cada_segundos: PRICE_INTERVAL_MS() / 1000,
     proxima: red === 'no' || !prices.nextAt ? null : iso(prices.nextAt),
     // Precio de cada par según la prioridad de Admin → Precios
     precios: Object.fromEntries(Object.entries(pr).map(([par, x]) => [par, {
       precio: x.precio, fuente: x.fuente, actualizado: iso(x.at), ...(x.calculado ? { calculado: true } : {}),
+      ...monedas(par), edad_segundos: Math.round((ahora - x.at) / 1000),
+      entre_exchanges: comparar(par),
     }])),
+    // Swaps (Wagyu, ChangeNOW): cotización de cambio con su comisión, distinta en cada sentido; no cuentan para
+    // «precios». vender_xmr: BTC que da por 1 XMR; comprar_xmr: XMR que da por 1 BTC (y lo que sale cada XMR)
+    swaps: FP.FUENTES.filter((f) => f.swap && activas.includes(f.id)).map((f) => {
+      const e = fuentesEstado[f.id] || {}, p = e.precios || {};
+      const vende = p.xmr_btc || null, compra = p.btc_xmr || null, pagas = compra ? 1 / compra : null;
+      return {
+        id: f.id, nombre: f.nombre,
+        vender_xmr: vende ? { btc_por_1_xmr: vende, vs_mercado_pct: pct(vende, mercadoXmrBtc) } : null,
+        comprar_xmr: compra ? { xmr_por_1_btc: compra, btc_por_xmr: pagas, vs_mercado_pct: pct(mercadoXmrBtc, pagas) } : null,
+        diferencia_compra_venta_pct: pct(pagas, vende),
+        actualizado: iso(e.at), error: e.error || null,
+      };
+    }),
     // Todos los pares que conoce el panel y si están activos (Admin → Precios)
-    pares: FP.PARES.map((p) => ({ id: p, nombre: FP.NOMBRE_PAR[p], activo: admin.precioPares().has(p) })),
+    pares: FP.PARES.map((p) => ({ id: p, nombre: FP.NOMBRE_PAR[p], ...monedas(p), activo: admin.precioPares().has(p) })),
     fuentes: FP.FUENTES.map((f) => {
       const e = fuentesEstado[f.id] || {};
       const prioridad = activas.indexOf(f.id);
