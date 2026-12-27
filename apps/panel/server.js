@@ -642,7 +642,8 @@ async function priceRound() {
   // Historial previo: unas pocas descargas por vuelta (las que falten de las fuentes y pares activos)
   try { await descargarHistorial(10); } catch (e) { console.error(`Historial de precios: ${e.message}`); }
   // La próxima vuelta, cuando le toque a la primera fuente (como poco dentro de 15 s)
-  const toca = activas.filter((id) => FP.POR_ID[id] && (FP.POR_ID[id].pedir || id === 'coingecko'))
+  // Las que no dan ningún par activo no cuentan: no se les pide nada y harían repetir la vuelta sin parar
+  const toca = activas.filter((id) => { const f = FP.POR_ID[id]; return id === 'coingecko' ? cgMonedas(q).length : f && f.pedir && f.pares.some((p) => q.has(p)); })
     .map((id) => (id === 'coingecko' ? cgNextAt + 5000 : (pedidaAt[id] || 0) + minutosDe(id) * 60 * 1000));
   const espera = Math.max(15 * 1000, Math.min(PRICE_INTERVAL_MS(), ...toca.map((x) => x - Date.now())));
   prices.nextAt = Date.now() + espera;
