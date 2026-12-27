@@ -166,6 +166,8 @@ PRECIOS_FUENTES=
 PRECIOS_PARES=
 # Cada cuántos minutos se piden los precios (1-1440; vacío = 5)
 PRECIOS_MINUTOS=
+# Minutos propios de algunas fuentes (Admin → Precios), p. ej. kraken:1,coingecko:10; las demás usan PRECIOS_MINUTOS
+PRECIOS_MINUTOS_FUENTE=
 # Carpeta del historial de precios (todos los que se recogen, por fuente y par; vacío = DATA_DIR/precios).
 # Se mueve en Admin → Cadenas → Carpetas.
 PRECIOS_DIR=

@@ -254,7 +254,21 @@ function leerPares(v) {
   if (v == null || String(v).trim() === '') return new Set(PARES);
   return new Set(String(v).split(',').map((x) => x.trim()).filter((x) => PARES.includes(x)));
 }
+// Valor de PRECIOS_MINUTOS_FUENTE («kraken:1,coingecko:10») → { kraken: 1, coingecko: 10 }: cada cuántos minutos
+// se pide a cada fuente. La que no está usa PRECIOS_MINUTOS.
+function leerMinutos(v) {
+  const out = {};
+  for (const x of String(v || '').split(',')) {
+    const m = /^\s*([a-z0-9]+)\s*:\s*(\d{1,4})\s*$/.exec(x);
+    if (m && IDS.includes(m[1]) && +m[2] >= 1 && +m[2] <= 1440) out[m[1]] = +m[2];
+  }
+  return out;
+}
+const minutosValidos = (v) => v === '' || v.split(',').every((x, i, a) => {
+  const m = /^([a-z0-9]+):(\d{1,4})$/.exec(x);
+  return m && IDS.includes(m[1]) && +m[2] >= 1 && +m[2] <= 1440 && a.findIndex((y) => y.startsWith(`${m[1]}:`)) === i;
+});
 const paresValidos = (v) => v === '' || (/^[a-z_,]+$/.test(v) && v.split(',').every((x, i, a) => PARES.includes(x) && a.indexOf(x) === i));
 const listaValida = (v) => v === '' || (/^[a-z,]+$/.test(v) && v.split(',').every((x, i, a) => IDS.includes(x) && a.indexOf(x) === i));
 
-module.exports = { PARES, NOMBRE_PAR, SWAP_PARES, FUENTES, IDS, POR_ID, leerLista, listaValida, leerPares, paresValidos };
+module.exports = { PARES, NOMBRE_PAR, SWAP_PARES, FUENTES, IDS, POR_ID, leerLista, listaValida, leerPares, paresValidos, leerMinutos, minutosValidos };

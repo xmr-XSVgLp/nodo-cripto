@@ -139,6 +139,8 @@ const SETTINGS = {
   PRECIOS_PARES: { group: 'precios', check: (v) => FP.paresValidos(v) },
   // Cada cuántos minutos se piden (vacío: 5)
   PRECIOS_MINUTOS: { group: 'precios', check: numOrEmpty(1, 1440) },
+  // Cada cuántos minutos se pide a cada fuente («kraken:1,coingecko:10»; la que no está, PRECIOS_MINUTOS)
+  PRECIOS_MINUTOS_FUENTE: { group: 'precios', check: (v) => FP.minutosValidos(v) },
   // Horario de conexión
   HORARIO: { group: 'horario', check: b01 },
   HORARIO_DESDE: { group: 'horario', check: HHMM },
@@ -947,6 +949,8 @@ function precioMinutos() {
   const n = parseInt(CONF ? readConf(['PRECIOS_MINUTOS']).PRECIOS_MINUTOS : '', 10);
   return n >= 1 && n <= 1440 ? n : 5;
 }
+// Minutos de cada fuente que tenga los suyos: { kraken: 1, … }
+function precioMinutosFuente() { return FP.leerMinutos(CONF ? readConf(['PRECIOS_MINUTOS_FUENTE']).PRECIOS_MINUTOS_FUENTE : ''); }
 // Pares activos (Set)
 function precioPares() { return FP.leerPares(CONF ? readConf(['PRECIOS_PARES']).PRECIOS_PARES : ''); }
 function precioFuentes() { return FP.leerLista(CONF ? readConf(['PRECIOS_FUENTES']).PRECIOS_FUENTES : ''); }
@@ -954,7 +958,7 @@ let preciosCb = null;
 const alCambiarPrecios = (fn) => { preciosCb = fn; };
 function avisarPrecios() { try { if (preciosCb) preciosCb(); } catch { /* el bucle de precios sigue con su horario */ } }
 
-module.exports = { handle, precioRed, precioFuentes, precioMinutos, precioPares, precioDir, alCambiarPrecios };
+module.exports = { handle, precioRed, precioFuentes, precioMinutos, precioMinutosFuente, precioPares, precioDir, alCambiarPrecios };
 
 // "node admin.js --hash": lee la contraseña por la entrada estándar e imprime su hash (lo usa install.sh)
 if (require.main === module && process.argv[2] === '--hash') {

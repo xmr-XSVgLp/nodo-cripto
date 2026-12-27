@@ -60,6 +60,8 @@
   .prpares label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; font-variant-numeric: tabular-nums; }
   table.prf td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   table.prf td.ord { white-space: nowrap; width: 1%; }
+  table.prf td.mins { white-space: nowrap; width: 1%; }
+  table.prf td.mins input { width: 64px; padding: 3px 6px; }
   table.prf td.ord button { padding: 2px 7px; margin-right: 2px; }
   table.prf tr.off td:not(.ord):not(.chk) { opacity: .5; }
   table.prf .prio { display: inline-block; min-width: 18px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -531,7 +533,7 @@
       <div class="grid" style="margin-top:10px">
         <label for="prMin" data-i18n>Cada cuántos minutos</label>
         <input type="number" id="prMin" min="1" max="1440" placeholder="5">
-        <div class="help" data-i18n>En cada vuelta se pide una vez a cada fuente activa (las gráficas de CoinGecko, cada 30 min). Muy a menudo, alguna fuente puede limitar las peticiones, sobre todo por Tor. Vacío = 5.</div>
+        <div class="help" data-i18n>Para las fuentes que no tengan sus propios minutos en la tabla de abajo (las gráficas de CoinGecko, cada 30 min). Muy a menudo, alguna fuente puede limitar las peticiones, sobre todo por Tor. Vacío = 5.</div>
       </div>
       <div class="kv" id="prNow" style="margin-top:10px"></div>
     </section>
@@ -1136,11 +1138,13 @@ I18N.add({
   "Bloquea las peticiones por Tor": "Blocks requests over Tor",
   "Cada cuántos minutos": "Every how many minutes",
   "Cotización de cambio de 1 XMR (con comisión)": "Swap quote for 1 XMR (fee included)",
-  "En cada vuelta se pide una vez a cada fuente activa (las gráficas de CoinGecko, cada 30 min). Muy a menudo, alguna fuente puede limitar las peticiones, sobre todo por Tor. Vacío = 5.": "Each round asks every active source once (CoinGecko charts, every 30 min). Too often, and some sources may rate-limit you, especially over Tor. Empty = 5.",
+  "Swap: cambio de 1 XMR a BTC y de 1 BTC a XMR (con comisión)": "Swap: 1 XMR to BTC and 1 BTC to XMR (fee included)",
+  "Para las fuentes que no tengan sus propios minutos en la tabla de abajo (las gráficas de CoinGecko, cada 30 min). Muy a menudo, alguna fuente puede limitar las peticiones, sobre todo por Tor. Vacío = 5.": "For sources without their own minutes in the table below (CoinGecko charts, every 30 min). Too often, some sources may rate-limit requests, especially over Tor. Empty = 5.",
   "XBT, XMR y ETH contra BTC y USDT (como USD)": "XBT, XMR and ETH against BTC and USDT (as USD)",
   "Pares": "Pairs",
   "Solo se piden los pares activos: desactiva los que no uses para gastar menos datos (y menos peticiones por Tor). XBT es la moneda de la cadena de Bitcoin Knots, no BTC.": "Only active pairs are fetched: turn off the ones you don't use to save data (and Tor requests). XBT is the coin of the Bitcoin Knots chain, not BTC.",
   "sin pares activos: no se le pide nada": "no active pairs: nothing is fetched from it",
+  "Cada": "Every", "Vacío: los minutos generales ({n})": "Empty: the general minutes ({n})", "Minutos entre 1 y 1440.": "Minutes between 1 and 1440.",
   "Deja al menos un par activo.": "Leave at least one pair active.",
   "desactivada": "off", "esperando…": "waiting…", "hace {t}": "{t} ago", "Subir": "Move up", "Bajar": "Move down",
   "Orden": "Order", "Fuente": "Source", "Próxima vuelta": "Next round", "Por dónde se piden": "How they're fetched",
@@ -1575,6 +1579,7 @@ function fill(st) {
   setRadio('xsync', v.XMR_SYNC || 'tor'); setRadio('xtx', v.XMR_TX || 'tor+i2p');
   setRadio('knsync', v.KNOTS_SYNC === 'tor' ? 'tor' : 'internet');
   setRadio('prred', ['tor', 'internet', 'no'].includes(v.PRECIOS_RED) ? v.PRECIOS_RED : 'tor');
+  prMinDesdeAjustes(v.PRECIOS_MINUTOS_FUENTE);
   prDesdeAjustes(v.PRECIOS_FUENTES, v.PRECIOS_PARES);
   $('prMin').value = v.PRECIOS_MINUTOS || '';
   $('xout').value = v.XMR_OUT_PEERS || ''; $('xin').value = v.XMR_IN_PEERS || ''; $('xup').value = v.XMR_LIMIT_UP || ''; $('xdown').value = v.XMR_LIMIT_DOWN || '';
@@ -2338,6 +2343,14 @@ let PR_PARES = { btc_eur: 'BTC/EUR', btc_usd: 'BTC/USD', xmr_eur: 'XMR/EUR', xmr
 // prParesOn: pares activos (casillas de arriba), también se guardan con «Guardar».
 let prMeta = null, prOrden = null, prOn = new Set(), prAjuste = null, prUltimo = null;
 let prParesOn = null, prParesAjuste = null;
+// prMinFu: minutos propios de cada fuente (vacío: los generales), PRECIOS_MINUTOS_FUENTE; también con «Guardar»
+let prMinFu = {}, prMinAjuste = null;
+function prMinDesdeAjustes(v) {
+  if (prMinAjuste === (v ?? '')) return;   // sin cambios guardados: se dejan los cambios sin guardar
+  prMinAjuste = v ?? '';
+  prMinFu = {};
+  for (const x of prMinAjuste.split(',')) { const m = /^([a-z0-9]+):(\d+)$/.exec(x.trim()); if (m) prMinFu[m[1]] = m[2]; }
+}
 function prDesdeAjustes(v, pares) {
   if (prParesAjuste !== (pares ?? '') || !prParesOn) { prParesAjuste = pares ?? ''; prParesOn = null; }
   if (prAjuste === (v ?? '') && prOrden) { prPintar(); return; }   // sin cambios guardados: se dejan los cambios sin guardar de la tabla
@@ -2371,14 +2384,13 @@ function prPintar() {
   prPreparar();
   if (!prOrden) { $('prFuentes').innerHTML = `<tr><td class="st">${esc(t('Cargando…'))}</td></tr>`; return; }
   const est = Object.fromEntries(((prUltimo && prUltimo.fuentes) || []).map((f) => [f.id, f]));
-  const fmt = (par, v) => (v == null ? '—' : par.endsWith('_btc') ? nf(v, v < 0.0001 ? 8 : 6) : nf(v, v >= 1000 ? 0 : 2));
   let n = 0;
-  const cols = Object.keys(PR_PARES).filter((p) => prParesOn.has(p));   // columnas: solo los pares activos
+  const general = $('prMin').value.trim() || '5';
   const filas = prOrden.map((id, i) => {
     const m = prMeta.find((f) => f.id === id); const e = est[id] || {}; const on = prOn.has(id);
-    const pr = e.precios || {};
     const util = m.pares.some((p) => prParesOn.has(p));   // ¿da algún par activo? Si no, no se le pide nada
-    const vals = cols.map((p) => `<td class="num" title="${PR_PARES[p]}">${m.pares.includes(p) || pr[p] ? fmt(p, pr[p]) : '<span class="st">·</span>'}</td>`).join('');
+    // cada cuántos minutos se le pide (vacío: los generales)
+    const mins = `<td class="mins"><input type="number" min="1" max="1440" data-min="${esc(id)}" value="${esc(prMinFu[id] || '')}" placeholder="${esc(general)}" title="${esc(t('Vacío: los minutos generales ({n})', { n: general }))}" aria-label="${esc(m.nombre)}: ${esc(t('Cada cuántos minutos'))}"> <span class="st">min</span></td>`;
     const estado = !on ? `<span class="st">${esc(t('desactivada'))}</span>`
       : !util ? `<span class="st">${esc(t('sin pares activos: no se le pide nada'))}</span>`
       : e.error ? `<span class="est bad" title="${esc(e.error)}">✗ ${esc(e.error.length > 60 ? `${e.error.slice(0, 60)}…` : e.error)}</span>`
@@ -2388,12 +2400,21 @@ function prPintar() {
       <td class="chk"><input type="checkbox" ${on ? 'checked' : ''} aria-label="${esc(m.nombre)}"></td>
       <td class="ord"><span class="prio">${on ? ++n : ''}</span><button data-mv="-1" ${i ? '' : 'disabled'} aria-label="${esc(t('Subir'))}">↑</button><button data-mv="1" ${i < prOrden.length - 1 ? '' : 'disabled'} aria-label="${esc(t('Bajar'))}">↓</button></td>
       <td class="src"><span class="fn"><a href="${esc(m.web)}" target="_blank" rel="noopener noreferrer">${esc(m.nombre)}</a></span><span class="sub">${esc(m.pares.map((p) => PR_PARES[p]).join(' · '))}${m.nota ? ` — ${esc(t(m.nota))}` : ''}</span></td>
-      ${vals}<td>${estado}</td></tr>`;
+      ${mins}<td>${estado}</td></tr>`;
   }).join('');
-  $('prFuentes').innerHTML = `<tr><th></th><th>${esc(t('Orden'))}</th><th>${esc(t('Fuente'))}</th>${cols.map((p) => `<th class="num"${p.startsWith('xbt') ? ` title="${esc(t('XBT: la moneda de la cadena de Bitcoin Knots'))}"` : ''}>${esc(PR_PARES[p])}</th>`).join('')}<th>${esc(t('Estado'))}</th></tr>${filas}`;
+  $('prFuentes').innerHTML = `<tr><th></th><th>${esc(t('Orden'))}</th><th>${esc(t('Fuente'))}</th><th>${esc(t('Cada'))}</th><th>${esc(t('Estado'))}</th></tr>${filas}`;
 }
 const nf = (v, d) => (v == null || !isFinite(v) ? '—' : Number(v).toLocaleString(I18N.locale, { minimumFractionDigits: d, maximumFractionDigits: d }));
 const hace = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`; };
+// minutos de cada fuente: se apuntan sin repintar (para no perder el foco al escribir)
+$('prFuentes').addEventListener('input', (ev) => {
+  const id = ev.target.dataset && ev.target.dataset.min; if (!id) return;
+  const v = ev.target.value.trim();
+  if (v) prMinFu[id] = v; else delete prMinFu[id];
+  $('prMsg').textContent = '';
+});
+// al cambiar los minutos generales, se ve en los huecos vacíos de la tabla
+$('prMin').addEventListener('input', () => { const g = $('prMin').value.trim() || '5'; document.querySelectorAll('#prFuentes input[data-min]').forEach((i) => { i.placeholder = g; }); });
 $('prFuentes').addEventListener('click', (ev) => {
   const tr = ev.target.closest('tr[data-id]'); if (!tr) return;
   const id = tr.dataset.id;
@@ -2414,10 +2435,13 @@ $('prSave').addEventListener('click', () => {
   if (!activas.length && radio('prred') !== 'no') { msg($('prMsg'), t('Deja al menos una fuente activa (o elige «No pedirlos»).'), false); return; }
   if (!prParesOn || !prParesOn.size) { msg($('prMsg'), t('Deja al menos un par activo.'), false); return; }
   const todos = Object.keys(PR_PARES);
-  const vals = { PRECIOS_RED: radio('prred') || 'tor', PRECIOS_MINUTOS: $('prMin').value.trim(),
+  const malos = Object.values(prMinFu).filter((x) => !/^\d{1,4}$/.test(x) || +x < 1 || +x > 1440);
+  if (malos.length) { msg($('prMsg'), t('Minutos entre 1 y 1440.'), false); return; }
+  const minFu = prMeta ? prMeta.map((f) => f.id).filter((id) => prMinFu[id]).map((id) => `${id}:${+prMinFu[id]}`).join(',') : (prMinAjuste || '');
+  const vals = { PRECIOS_RED: radio('prred') || 'tor', PRECIOS_MINUTOS: $('prMin').value.trim(), PRECIOS_MINUTOS_FUENTE: minFu,
     PRECIOS_PARES: todos.every((p) => prParesOn.has(p)) ? '' : todos.filter((p) => prParesOn.has(p)).join(',') };
   if (activas.length) vals.PRECIOS_FUENTES = activas.join(',');
-  save('precios', vals, $('prSave'), $('prMsg')).then((r) => { if (r && r.changed && 'PRECIOS_FUENTES' in r.changed) prAjuste = r.changed.PRECIOS_FUENTES; if (r && r.changed && 'PRECIOS_PARES' in r.changed) prParesAjuste = r.changed.PRECIOS_PARES; setTimeout(prNow, 4000); setTimeout(prNow, 20000); });
+  save('precios', vals, $('prSave'), $('prMsg')).then((r) => { if (r && r.changed && 'PRECIOS_FUENTES' in r.changed) prAjuste = r.changed.PRECIOS_FUENTES; if (r && r.changed && 'PRECIOS_PARES' in r.changed) prParesAjuste = r.changed.PRECIOS_PARES; if (r && r.changed && 'PRECIOS_MINUTOS_FUENTE' in r.changed) prMinAjuste = r.changed.PRECIOS_MINUTOS_FUENTE; setTimeout(prNow, 4000); setTimeout(prNow, 20000); });
 });
 document.querySelectorAll('input[name="prred"]').forEach((r) => r.addEventListener('change', () => { $('prHelp').textContent = t(PR_HELP[radio('prred')] || ''); }));
 async function prNow() {

@@ -468,7 +468,10 @@ async function getLogs(src, lines) {
 // a pedirle; las demás fuentes se piden en cada vuelta igualmente.
 const PRICE_INTERVAL_MS = () => admin.precioMinutos() * 60 * 1000;   // se lee de nodo.conf en cada vuelta
 const CHART_INTERVAL_MS = 30 * 60 * 1000;
-const PRICE_FRESH_MS = () => Math.max(30 * 60 * 1000, 3 * PRICE_INTERVAL_MS());   // un precio más viejo no se usa como principal
+// Cada fuente puede tener sus propios minutos (PRECIOS_MINUTOS_FUENTE); si no, los generales
+const minutosDe = (id) => admin.precioMinutosFuente()[id] || admin.precioMinutos();
+const PRICE_FRESH_MS = (id) => Math.max(30 * 60 * 1000, 3 * minutosDe(id) * 60 * 1000);   // un precio más viejo no se usa como principal
+let pedidaAt = {};   // última vez que se pidió a cada fuente (para respetar sus minutos)
 const CG = 'https://api.coingecko.com/api/v3';
 const PRICE_VIA = { tor: 'Tor (127.0.0.1:9050)', internet: 'internet' };
 let prices = { updatedAt: null, error: null, red: 'tor', via: PRICE_VIA.tor };
@@ -597,12 +600,12 @@ async function priceRound() {
   if (red === 'no') {
     // Desactivados: se olvidan los últimos y se mira cada minuto si se vuelven a activar
     prices = { updatedAt: null, error: null, red, via: null, disabled: true, nextAt: null };
-    fuentesEstado = {};
+    fuentesEstado = {}; pedidaAt = {};
     priceFails = 0; cgNextAt = 0;
     priceTimer = setTimeout(priceLoop, 60 * 1000);
     return;
   }
-  if (prices.red !== red) { prices = { ...prices, red, via: PRICE_VIA[red], disabled: false, error: null }; fuentesEstado = {}; priceFails = 0; cgNextAt = 0; }
+  if (prices.red !== red) { prices = { ...prices, red, via: PRICE_VIA[red], disabled: false, error: null }; fuentesEstado = {}; pedidaAt = {}; priceFails = 0; cgNextAt = 0; }
   const activas = admin.precioFuentes();
   const q = admin.precioPares();
   if (activas.includes('coingecko') && cgMonedas(q).length) {
@@ -616,7 +619,8 @@ async function priceRound() {
         fuenteError('coingecko', e);
       }
       // sin fallos: cada 5 min; con fallos: 5, 10, 20, 30 min (respeta el límite de CoinGecko)
-      cgNextAt = Date.now() + (priceFails ? Math.max(PRICE_INTERVAL_MS(), Math.min(5 * 60 * 1000 * 2 ** (priceFails - 1), 30 * 60 * 1000)) : PRICE_INTERVAL_MS()) - 5000;
+      const cgMs = minutosDe('coingecko') * 60 * 1000;
+      cgNextAt = Date.now() + (priceFails ? Math.max(cgMs, Math.min(5 * 60 * 1000 * 2 ** (priceFails - 1), 30 * 60 * 1000)) : cgMs) - 5000;
     }
   } else if (prices.updatedAt || prices.error) {
     // CoinGecko desactivada (o sin pares que pedirle): se quitan sus datos (gráficas y variaciones)
@@ -628,14 +632,21 @@ async function priceRound() {
     if (!f || !f.pedir) continue;
     // Sin pares activos que dar, no se le pide nada (menos datos)
     if (!f.pares.some((p) => q.has(p))) { delete fuentesEstado[id]; continue; }
+    // A cada una, cuando le toca según sus minutos (5 s de margen por lo que tarda la vuelta)
+    if (pedidaAt[id] && Date.now() - pedidaAt[id] < minutosDe(id) * 60 * 1000 - 5000) continue;
+    pedidaAt[id] = Date.now();
     try { fuenteOk(id, await f.pedir(getJson, q)); } catch (e) { fuenteError(id, e); }
   }
   // Las que se han desactivado dejan de salir
   for (const id of Object.keys(fuentesEstado)) if (!activas.includes(id)) delete fuentesEstado[id];
   // Historial previo: unas pocas descargas por vuelta (las que falten de las fuentes y pares activos)
   try { await descargarHistorial(10); } catch (e) { console.error(`Historial de precios: ${e.message}`); }
-  prices.nextAt = Date.now() + PRICE_INTERVAL_MS();
-  priceTimer = setTimeout(priceLoop, PRICE_INTERVAL_MS());
+  // La próxima vuelta, cuando le toque a la primera fuente (como poco dentro de 15 s)
+  const toca = activas.filter((id) => FP.POR_ID[id] && (FP.POR_ID[id].pedir || id === 'coingecko'))
+    .map((id) => (id === 'coingecko' ? cgNextAt + 5000 : (pedidaAt[id] || 0) + minutosDe(id) * 60 * 1000));
+  const espera = Math.max(15 * 1000, Math.min(PRICE_INTERVAL_MS(), ...toca.map((x) => x - Date.now())));
+  prices.nextAt = Date.now() + espera;
+  priceTimer = setTimeout(priceLoop, espera);
 }
 // Historial previo de cada fuente y par activos (una sola vez; ver historial en fuentes-precios.js). Si falla,
 // se reintenta más tarde (1 h, 2 h… hasta 6 h; si la fuente limita las peticiones, 429, a los 15 min). Va dentro
@@ -685,7 +696,7 @@ function preciosPrincipales() {
       if ((FP.POR_ID[id] || {}).swap) continue;   // los swaps (Wagyu, ChangeNOW) dan cotizaciones de cambio, no el precio
       const e = fuentesEstado[id];
       const v = e && e.precios && e.precios[par];
-      if (v && Date.now() - e.at < PRICE_FRESH_MS()) { out[par] = { precio: v, fuente: id, at: e.at }; break; }
+      if (v && Date.now() - e.at < PRICE_FRESH_MS(id)) { out[par] = { precio: v, fuente: id, at: e.at }; break; }
     }
   }
   // XMR/BTC y ETH/BTC: si ninguna lo da directo, se calculan con los precios en euros (si el par está activo)
@@ -749,6 +760,7 @@ async function preciosJson() {
         // swap: en precios, xmr_btc = BTC que da por 1 XMR y btc_xmr = XMR que da por 1 BTC
         ...(f.swap ? { swap: true } : {}),
         activa: prioridad >= 0, prioridad: prioridad >= 0 ? prioridad + 1 : null,
+        cada_minutos: minutosDe(f.id), minutos_propios: admin.precioMinutosFuente()[f.id] != null,
         precios: e.precios || {}, actualizado: iso(e.at), error: e.error || null, error_hora: iso(e.errorAt),
       };
     }),
@@ -800,7 +812,7 @@ async function preciosExtremos(q) {
   return j;
 }
 // Al cambiar la conexión o las fuentes en Admin → Precios, se piden enseguida
-admin.alCambiarPrecios(() => { chartsAt = 0; cgNextAt = 0; priceLoop(); });
+admin.alCambiarPrecios(() => { chartsAt = 0; cgNextAt = 0; pedidaAt = {}; priceLoop(); });
 priceLoop();
 
 // Bitcoin Knots: el nodo, su electrs y su mempool
