@@ -499,9 +499,19 @@ async function getJson(url, cuerpo = null) {   // con cuerpo: POST de JSON
   }
 }
 const cgGet = (pathq) => getJson(`${CG}${pathq}`);
+// Monedas de CoinGecko y sus pares en EUR (los pares contra BTC se calculan dividiendo por BTC/EUR)
+const CG_MONEDAS = { bitcoin: 'btc', monero: 'xmr', ethereum: 'eth' };
+// Qué monedas hay que pedir a CoinGecko según los pares activos (BTC hace falta también para XMR/BTC y ETH/BTC)
+function cgMonedas(q = admin.precioPares()) {
+  const m = [];
+  if (q.has('btc_eur') || q.has('xmr_btc') || q.has('eth_btc')) m.push('bitcoin');
+  if (q.has('xmr_eur') || q.has('xmr_btc')) m.push('monero');
+  if (q.has('eth_eur') || q.has('eth_btc')) m.push('ethereum');
+  return m;
+}
 async function refreshCharts() {
   const out = {};
-  for (const id of ['bitcoin', 'monero']) {
+  for (const id of cgMonedas()) {
     const j = await cgGet(`/coins/${id}/market_chart?vs_currency=eur&days=7`);
     out[id] = (j.prices || []).filter((p) => Array.isArray(p) && isFinite(p[1]));
     await sleep(3000);
@@ -533,27 +543,37 @@ function withSeries(r, series) {
   return r;
 }
 async function refreshPrices() {
-  if (Date.now() - chartsAt > CHART_INTERVAL_MS) {
+  const monedas = cgMonedas();
+  if (Date.now() - chartsAt > CHART_INTERVAL_MS || monedas.some((m) => !charts[m])) {
     try { await refreshCharts(); } catch (e) { console.error(`Gráficas: ${e.message}`); }
     await sleep(3000);
   }
-  const eur = await cgGet('/coins/markets?vs_currency=eur&ids=bitcoin,monero&price_change_percentage=24h,7d');
-  const b = Array.isArray(eur) && eur.find((x) => x.id === 'bitcoin');
-  const x = Array.isArray(eur) && eur.find((x) => x.id === 'monero');
-  if (!b || !x) throw new Error('respuesta incompleta de CoinGecko');
-  const btc_eur = pairFrom(b, charts.bitcoin || []);
-  const xmr_eur = pairFrom(x, charts.monero || []);
-  const ser = ratioSeries(charts.monero || [], charts.bitcoin || []);
+  const eur = await cgGet(`/coins/markets?vs_currency=eur&ids=${monedas.join(',')}&price_change_percentage=24h,7d`);
+  const nuevos = {};
+  for (const id of monedas) {
+    const m = Array.isArray(eur) && eur.find((x) => x.id === id);
+    if (!m) throw new Error('respuesta incompleta de CoinGecko');
+    nuevos[`${CG_MONEDAS[id]}_eur`] = pairFrom(m, charts[id] || []);
+  }
+  // XMR/BTC y ETH/BTC: su precio en EUR ÷ BTC/EUR
   const rel = (a, c) => (a == null || c == null ? null : ((1 + a / 100) / (1 + c / 100) - 1) * 100);
-  const xmr_btc = withSeries({
-    price: xmr_eur.price / btc_eur.price,
-    change24h: rel(xmr_eur.change24h, btc_eur.change24h),
-    change7d: rel(xmr_eur.change7d, btc_eur.change7d),
-    derived: true,
-  }, ser);
-  const day = ser.filter((p) => p[0] >= Date.now() - 24 * 3600e3).map((p) => p[1]).concat(xmr_btc.price);
-  xmr_btc.high24h = Math.max(...day); xmr_btc.low24h = Math.min(...day);
-  prices = { ...prices, btc_eur, xmr_eur, xmr_btc, updatedAt: Date.now(), chartsAt, error: null, errorAt: null };
+  for (const id of ['monero', 'ethereum']) {
+    const b = CG_MONEDAS[id];
+    if (!nuevos[`${b}_eur`] || !nuevos.btc_eur) continue;
+    const ser = ratioSeries(charts[id] || [], charts.bitcoin || []);
+    const r = withSeries({
+      price: nuevos[`${b}_eur`].price / nuevos.btc_eur.price,
+      change24h: rel(nuevos[`${b}_eur`].change24h, nuevos.btc_eur.change24h),
+      change7d: rel(nuevos[`${b}_eur`].change7d, nuevos.btc_eur.change7d),
+      derived: true,
+    }, ser);
+    const day = ser.filter((p) => p[0] >= Date.now() - 24 * 3600e3).map((p) => p[1]).concat(r.price);
+    r.high24h = Math.max(...day); r.low24h = Math.min(...day);
+    nuevos[`${b}_btc`] = r;
+  }
+  const limpio = { ...prices };
+  for (const p of ['btc_eur', 'xmr_eur', 'xmr_btc', 'eth_eur', 'eth_btc']) delete limpio[p];
+  prices = { ...limpio, ...nuevos, updatedAt: Date.now(), chartsAt, error: null, errorAt: null };
 }
 let priceFails = 0, priceTimer = null, priceBusy = false, priceAgain = false, cgNextAt = 0;
 async function priceLoop() {
@@ -580,11 +600,12 @@ async function priceRound() {
   }
   if (prices.red !== red) { prices = { ...prices, red, via: PRICE_VIA[red], disabled: false, error: null }; fuentesEstado = {}; priceFails = 0; cgNextAt = 0; }
   const activas = admin.precioFuentes();
-  if (activas.includes('coingecko')) {
+  const q = admin.precioPares();
+  if (activas.includes('coingecko') && cgMonedas(q).length) {
     if (Date.now() >= cgNextAt) {
       try {
         await refreshPrices(); priceFails = 0;
-        fuenteOk('coingecko', { btc_eur: prices.btc_eur.price, xmr_eur: prices.xmr_eur.price, xmr_btc: prices.xmr_btc.price });
+        fuenteOk('coingecko', Object.fromEntries(['btc_eur', 'xmr_eur', 'xmr_btc', 'eth_eur', 'eth_btc'].filter((p) => prices[p]).map((p) => [p, prices[p].price])));
       } catch (e) {
         priceFails++;
         prices = { ...prices, error: `${e.message}`.slice(0, 200), errorAt: Date.now() };
@@ -593,15 +614,17 @@ async function priceRound() {
       // sin fallos: cada 5 min; con fallos: 5, 10, 20, 30 min (respeta el límite de CoinGecko)
       cgNextAt = Date.now() + (priceFails ? Math.max(PRICE_INTERVAL_MS(), Math.min(5 * 60 * 1000 * 2 ** (priceFails - 1), 30 * 60 * 1000)) : PRICE_INTERVAL_MS()) - 5000;
     }
-  } else if (prices.btc_eur || prices.error) {
-    // CoinGecko desactivada: se quitan sus datos (gráficas y variaciones)
+  } else if (prices.updatedAt || prices.error) {
+    // CoinGecko desactivada (o sin pares que pedirle): se quitan sus datos (gráficas y variaciones)
     prices = { updatedAt: null, error: null, red, via: PRICE_VIA[red], disabled: false };
     charts = { bitcoin: [], monero: [] }; chartsAt = 0; priceFails = 0; cgNextAt = 0;
   }
   for (const id of activas) {
     const f = FP.POR_ID[id];
     if (!f || !f.pedir) continue;
-    try { fuenteOk(id, await f.pedir(getJson)); } catch (e) { fuenteError(id, e); }
+    // Sin pares activos que dar, no se le pide nada (menos datos)
+    if (!f.pares.some((p) => q.has(p))) { delete fuentesEstado[id]; continue; }
+    try { fuenteOk(id, await f.pedir(getJson, q)); } catch (e) { fuenteError(id, e); }
   }
   // Las que se han desactivado dejan de salir
   for (const id of Object.keys(fuentesEstado)) if (!activas.includes(id)) delete fuentesEstado[id];
@@ -611,16 +634,20 @@ async function priceRound() {
 // Precio principal de cada par: el de la primera fuente activa (por prioridad) que lo tenga reciente
 function preciosPrincipales() {
   const out = {};
-  for (const par of FP.PARES) {
+  const q = admin.precioPares();
+  for (const par of FP.PARES.filter((p) => q.has(p))) {
     for (const id of admin.precioFuentes()) {
       const e = fuentesEstado[id];
       const v = e && e.precios && e.precios[par];
       if (v && Date.now() - e.at < PRICE_FRESH_MS()) { out[par] = { precio: v, fuente: id, at: e.at }; break; }
     }
   }
-  // XMR/BTC: si ninguna lo da directo, se calcula con los dos precios en euros
-  if (!out.xmr_btc && out.xmr_eur && out.btc_eur) {
-    out.xmr_btc = { precio: out.xmr_eur.precio / out.btc_eur.precio, fuente: `${out.xmr_eur.fuente}+${out.btc_eur.fuente}`, at: Math.min(out.xmr_eur.at, out.btc_eur.at), calculado: true };
+  // XMR/BTC y ETH/BTC: si ninguna lo da directo, se calculan con los precios en euros (si el par está activo)
+  for (const b of ['xmr', 'eth']) {
+    const k = `${b}_btc`, e = out[`${b}_eur`];
+    if (q.has(k) && !out[k] && e && out.btc_eur) {
+      out[k] = { precio: e.precio / out.btc_eur.precio, fuente: `${e.fuente}+${out.btc_eur.fuente}`, at: Math.min(e.at, out.btc_eur.at), calculado: true };
+    }
   }
   return out;
 }
@@ -629,8 +656,8 @@ function preciosVista() {
   const pr = preciosPrincipales();
   const v = { ...prices, intervalMs: PRICE_INTERVAL_MS(), now: Date.now() };
   const nombre = (f) => String(f).split('+').map((x) => (FP.POR_ID[x] || {}).nombre || x).join(' + ');
-  for (const par of ['btc_eur', 'xmr_eur', 'xmr_btc', 'xbt_eur', 'xbt_btc']) {
-    if (!pr[par]) continue;
+  for (const par of ['btc_eur', 'xmr_eur', 'xmr_btc', 'eth_eur', 'eth_btc', 'xbt_eur', 'xbt_btc']) {
+    if (!pr[par]) { delete v[par]; continue; }   // par desactivado o sin precio
     if (v[par]) {
       if (pr[par].fuente !== 'coingecko') {
         v[par] = { ...v[par], price: pr[par].precio, fuente: nombre(pr[par].fuente), ...(par === 'xmr_btc' ? { derived: !!pr[par].calculado } : {}) };
@@ -666,11 +693,13 @@ function preciosJson() {
     precios: Object.fromEntries(Object.entries(pr).map(([par, x]) => [par, {
       precio: x.precio, fuente: x.fuente, actualizado: iso(x.at), ...(x.calculado ? { calculado: true } : {}),
     }])),
+    // Todos los pares que conoce el panel y si están activos (Admin → Precios)
+    pares: FP.PARES.map((p) => ({ id: p, nombre: FP.NOMBRE_PAR[p], activo: admin.precioPares().has(p) })),
     fuentes: FP.FUENTES.map((f) => {
       const e = fuentesEstado[f.id] || {};
       const prioridad = activas.indexOf(f.id);
       return {
-        id: f.id, nombre: f.nombre, web: f.web, pares: f.pares,
+        id: f.id, nombre: f.nombre, web: f.web, pares: f.pares, nota: f.nota || null,
         activa: prioridad >= 0, prioridad: prioridad >= 0 ? prioridad + 1 : null,
         precios: e.precios || {}, actualizado: iso(e.at), error: e.error || null, error_hora: iso(e.errorAt),
       };

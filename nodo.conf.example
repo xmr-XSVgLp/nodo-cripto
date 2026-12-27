@@ -161,6 +161,9 @@ PRECIOS_RED=tor
 # Fuentes de precios activas, en orden de prioridad (Admin → Precios). Vacío = todas:
 # coingecko,kraken,bitstamp,coinbase,mempool,nonkyc,wagyu,changenow,xbtlive. El precio de cada par sale de la primera que lo tenga.
 PRECIOS_FUENTES=
+# Pares activos (vacío = todos); solo se piden esos: btc_eur,btc_usd,xmr_eur,xmr_usd,xmr_btc,
+# eth_eur,eth_usd,eth_btc,xbt_eur,xbt_usd,xbt_btc (XBT = la moneda de la cadena de Knots, no BTC)
+PRECIOS_PARES=
 # Cada cuántos minutos se piden los precios (1-1440; vacío = 5)
 PRECIOS_MINUTOS=
 # Bitcoin: aceptar conexiones entrantes de otros nodos (por Tor; 0 = solo salientes)

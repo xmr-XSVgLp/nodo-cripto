@@ -53,6 +53,11 @@
   button.primary { border-color: var(--info); color: var(--info); font-weight: 600; }
   button.danger { color: var(--bad); }
   table { width: 100%; border-collapse: collapse; }
+  .prpares { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; align-items: center; }
+  .prpares .mon { font-weight: 600; display: flex; align-items: center; gap: 6px; }
+  .prpares .mon img { width: 18px; height: 18px; }
+  .prpares .ps { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+  .prpares label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; font-variant-numeric: tabular-nums; }
   table.prf td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   table.prf td.ord { white-space: nowrap; width: 1%; }
   table.prf td.ord button { padding: 2px 7px; margin-right: 2px; }
@@ -508,8 +513,13 @@
   <!-- ============ Horario ============ -->
   <div data-page="precios">
     <section>
+      <h2 data-i18n>Pares</h2>
+      <p class="note" data-i18n>Solo se piden los pares activos: desactiva los que no uses para gastar menos datos (y menos peticiones por Tor). XBT es la moneda de la cadena de Bitcoin Knots, no BTC.</p>
+      <div id="prPares" class="prpares"></div>
+    </section>
+    <section>
       <h2 data-i18n>Por dónde se piden</h2>
-      <p class="note" data-i18n>El panel pide los precios de Bitcoin y Monero cada pocos minutos, desde el nodo, a las fuentes activas de abajo. Aquí eliges por dónde salen esas peticiones.</p>
+      <p class="note" data-i18n>El panel pide los precios cada pocos minutos, desde el nodo, a las fuentes activas de abajo. Aquí eliges por dónde salen esas peticiones.</p>
       <div class="opt first">
         <div class="what"><b data-i18n>Conexión</b><span id="prHelp"></span></div>
         <div class="seg">
@@ -1111,7 +1121,7 @@ I18N.add({
   "Estado": "Status",
   "Cargando…": "Loading…",
   "Fuentes de precios": "Price sources",
-  "El panel pide los precios de Bitcoin y Monero cada pocos minutos, desde el nodo, a las fuentes activas de abajo. Aquí eliges por dónde salen esas peticiones.": "The panel fetches Bitcoin and Monero prices every few minutes, from the node, from the active sources below. Here you choose how those requests go out.",
+  "El panel pide los precios cada pocos minutos, desde el nodo, a las fuentes activas de abajo. Aquí eliges por dónde salen esas peticiones.": "The panel fetches prices every few minutes, from the node, from the active sources below. Here you choose how those requests go out.",
   "Marca las que quieras usar y ordénalas con las flechas: el precio de cada par que se ve en el panel es el de la primera fuente activa que lo tenga. CoinGecko es la única que da gráficas y variaciones de 24 h y 7 días; sin ella, la página Precios solo muestra el precio.": "Tick the ones you want and order them with the arrows: the price of each pair shown in the panel comes from the first active source that has it. CoinGecko is the only one with charts and 24 h / 7 day changes; without it, the Prices page only shows the price.",
   "Se aplica al momento, sin reiniciar nada: el panel vuelve a pedir los precios enseguida.": "Applied right away, nothing restarts: the panel fetches the prices again at once.",
   "Todos los precios de todas las fuentes, en JSON, para otras apps de tu red:": "Every price from every source, as JSON, for other apps on your network:",
@@ -1127,7 +1137,11 @@ I18N.add({
   "Cada cuántos minutos": "Every how many minutes",
   "Cotización de cambio de 1 XMR (con comisión)": "Swap quote for 1 XMR (fee included)",
   "En cada vuelta se pide una vez a cada fuente activa (las gráficas de CoinGecko, cada 30 min). Muy a menudo, alguna fuente puede limitar las peticiones, sobre todo por Tor. Vacío = 5.": "Each round asks every active source once (CoinGecko charts, every 30 min). Too often, and some sources may rate-limit you, especially over Tor. Empty = 5.",
-  "XBT y XMR contra BTC y USDT (como USD)": "XBT and XMR against BTC and USDT (as USD)",
+  "XBT, XMR y ETH contra BTC y USDT (como USD)": "XBT, XMR and ETH against BTC and USDT (as USD)",
+  "Pares": "Pairs",
+  "Solo se piden los pares activos: desactiva los que no uses para gastar menos datos (y menos peticiones por Tor). XBT es la moneda de la cadena de Bitcoin Knots, no BTC.": "Only active pairs are fetched: turn off the ones you don't use to save data (and Tor requests). XBT is the coin of the Bitcoin Knots chain, not BTC.",
+  "sin pares activos: no se le pide nada": "no active pairs: nothing is fetched from it",
+  "Deja al menos un par activo.": "Leave at least one pair active.",
   "desactivada": "off", "esperando…": "waiting…", "hace {t}": "{t} ago", "Subir": "Move up", "Bajar": "Move down",
   "Orden": "Order", "Fuente": "Source", "Próxima vuelta": "Next round", "Por dónde se piden": "How they're fetched",
   "Programas": "Programs",
@@ -1558,7 +1572,7 @@ function fill(st) {
   setRadio('xsync', v.XMR_SYNC || 'tor'); setRadio('xtx', v.XMR_TX || 'tor+i2p');
   setRadio('knsync', v.KNOTS_SYNC === 'tor' ? 'tor' : 'internet');
   setRadio('prred', ['tor', 'internet', 'no'].includes(v.PRECIOS_RED) ? v.PRECIOS_RED : 'tor');
-  prDesdeAjustes(v.PRECIOS_FUENTES);
+  prDesdeAjustes(v.PRECIOS_FUENTES, v.PRECIOS_PARES);
   $('prMin').value = v.PRECIOS_MINUTOS || '';
   $('xout').value = v.XMR_OUT_PEERS || ''; $('xin').value = v.XMR_IN_PEERS || ''; $('xup').value = v.XMR_LIMIT_UP || ''; $('xdown').value = v.XMR_LIMIT_DOWN || '';
   netForm();
@@ -2315,14 +2329,33 @@ const PR_HELP = {
   internet: 'Directo por internet: las fuentes ven la IP de tu red y que consultas precios de Bitcoin y Monero.',
   no: 'No se piden: la página Precios queda vacía y el nodo no contacta con ninguna fuente.',
 };
-const PR_PARES = { btc_eur: 'BTC/EUR', btc_usd: 'BTC/USD', xmr_eur: 'XMR/EUR', xmr_usd: 'XMR/USD', xmr_btc: 'XMR/BTC', xbt_eur: 'XBT/EUR', xbt_usd: 'XBT/USD', xbt_btc: 'XBT/BTC' };
+// Nombres de los pares (la lista completa la da /api/precios.json en «pares»)
+let PR_PARES = { btc_eur: 'BTC/EUR', btc_usd: 'BTC/USD', xmr_eur: 'XMR/EUR', xmr_usd: 'XMR/USD', xmr_btc: 'XMR/BTC', eth_eur: 'ETH/EUR', eth_usd: 'ETH/USD', eth_btc: 'ETH/BTC', xbt_eur: 'XBT/EUR', xbt_usd: 'XBT/USD', xbt_btc: 'XBT/BTC' };
 // prOrden: todas las fuentes (activas primero, por prioridad); prOn: las activas. Se cambian en la tabla y se guardan con «Guardar».
+// prParesOn: pares activos (casillas de arriba), también se guardan con «Guardar».
 let prMeta = null, prOrden = null, prOn = new Set(), prAjuste = null, prUltimo = null;
-function prDesdeAjustes(v) {
-  if (prAjuste === (v ?? '') && prOrden) return;   // sin cambios guardados: se dejan los cambios sin guardar de la tabla
+let prParesOn = null, prParesAjuste = null;
+function prDesdeAjustes(v, pares) {
+  if (prParesAjuste !== (pares ?? '') || !prParesOn) { prParesAjuste = pares ?? ''; prParesOn = null; }
+  if (prAjuste === (v ?? '') && prOrden) { prPintar(); return; }   // sin cambios guardados: se dejan los cambios sin guardar de la tabla
   prAjuste = v ?? '';
   prOrden = null; prPintar();
 }
+const PR_MONEDAS = [['btc', 'BTC', 'btc.svg'], ['xmr', 'XMR', 'xmr.svg'], ['eth', 'ETH', 'eth.svg'], ['xbt', 'XBT', 'knots.svg']];
+function prParesPintar() {
+  const todos = Object.keys(PR_PARES);
+  if (!prParesOn) prParesOn = new Set(prParesAjuste ? prParesAjuste.split(',').filter((p) => todos.includes(p)) : todos);
+  $('prPares').innerHTML = PR_MONEDAS.map(([b, nom, img]) => {
+    const ps = todos.filter((p) => p.startsWith(`${b}_`));
+    return `<div class="mon"><img src="${img}" alt="">${nom}</div><div class="ps">${ps.map((p) => `<label><input type="checkbox" data-par="${p}" ${prParesOn.has(p) ? 'checked' : ''}>${esc(PR_PARES[p])}</label>`).join('')}</div>`;
+  }).join('');
+}
+$('prPares').addEventListener('change', (ev) => {
+  const p = ev.target.dataset && ev.target.dataset.par; if (!p) return;
+  if (ev.target.checked) prParesOn.add(p); else prParesOn.delete(p);
+  $('prMsg').textContent = '';
+  prPintar();
+});
 function prPreparar() {
   if (prOrden || !prMeta) return;
   const ids = prMeta.map((f) => f.id);
@@ -2331,26 +2364,30 @@ function prPreparar() {
   prOrden = [...on, ...ids.filter((x) => !prOn.has(x))];
 }
 function prPintar() {
+  prParesPintar();
   prPreparar();
   if (!prOrden) { $('prFuentes').innerHTML = `<tr><td class="st">${esc(t('Cargando…'))}</td></tr>`; return; }
   const est = Object.fromEntries(((prUltimo && prUltimo.fuentes) || []).map((f) => [f.id, f]));
   const fmt = (par, v) => (v == null ? '—' : par.endsWith('_btc') ? nf(v, v < 0.0001 ? 8 : 6) : nf(v, v >= 1000 ? 0 : 2));
   let n = 0;
+  const cols = Object.keys(PR_PARES).filter((p) => prParesOn.has(p));   // columnas: solo los pares activos
   const filas = prOrden.map((id, i) => {
     const m = prMeta.find((f) => f.id === id); const e = est[id] || {}; const on = prOn.has(id);
     const pr = e.precios || {};
-    const vals = ['btc_eur', 'btc_usd', 'xmr_eur', 'xmr_btc', 'xbt_eur', 'xbt_btc'].map((p) => `<td class="num" title="${PR_PARES[p]}">${m.pares.includes(p) || pr[p] ? fmt(p, pr[p]) : '<span class="st">·</span>'}</td>`).join('');
+    const util = m.pares.some((p) => prParesOn.has(p));   // ¿da algún par activo? Si no, no se le pide nada
+    const vals = cols.map((p) => `<td class="num" title="${PR_PARES[p]}">${m.pares.includes(p) || pr[p] ? fmt(p, pr[p]) : '<span class="st">·</span>'}</td>`).join('');
     const estado = !on ? `<span class="st">${esc(t('desactivada'))}</span>`
+      : !util ? `<span class="st">${esc(t('sin pares activos: no se le pide nada'))}</span>`
       : e.error ? `<span class="est bad" title="${esc(e.error)}">✗ ${esc(e.error.length > 60 ? `${e.error.slice(0, 60)}…` : e.error)}</span>`
       : e.actualizado ? `<span class="est">✓ ${esc(t('hace {t}', { t: hace(Date.now() - Date.parse(e.actualizado)) }))}</span>`
       : `<span class="st">${esc(t('esperando…'))}</span>`;
-    return `<tr class="${on ? '' : 'off'}" data-id="${esc(id)}">
+    return `<tr class="${on && util ? '' : 'off'}" data-id="${esc(id)}">
       <td class="chk"><input type="checkbox" ${on ? 'checked' : ''} aria-label="${esc(m.nombre)}"></td>
       <td class="ord"><span class="prio">${on ? ++n : ''}</span><button data-mv="-1" ${i ? '' : 'disabled'} aria-label="${esc(t('Subir'))}">↑</button><button data-mv="1" ${i < prOrden.length - 1 ? '' : 'disabled'} aria-label="${esc(t('Bajar'))}">↓</button></td>
       <td class="src"><span class="fn"><a href="${esc(m.web)}" target="_blank" rel="noopener noreferrer">${esc(m.nombre)}</a></span><span class="sub">${esc(m.pares.map((p) => PR_PARES[p]).join(' · '))}${m.nota ? ` — ${esc(t(m.nota))}` : ''}</span></td>
       ${vals}<td>${estado}</td></tr>`;
   }).join('');
-  $('prFuentes').innerHTML = `<tr><th></th><th>${esc(t('Orden'))}</th><th>${esc(t('Fuente'))}</th><th class="num">BTC/EUR</th><th class="num">BTC/USD</th><th class="num">XMR/EUR</th><th class="num">XMR/BTC</th><th class="num" title="${esc(t('XBT: la moneda de la cadena de Bitcoin Knots'))}">XBT/EUR</th><th class="num" title="${esc(t('XBT: la moneda de la cadena de Bitcoin Knots'))}">XBT/BTC</th><th>${esc(t('Estado'))}</th></tr>${filas}`;
+  $('prFuentes').innerHTML = `<tr><th></th><th>${esc(t('Orden'))}</th><th>${esc(t('Fuente'))}</th>${cols.map((p) => `<th class="num"${p.startsWith('xbt') ? ` title="${esc(t('XBT: la moneda de la cadena de Bitcoin Knots'))}"` : ''}>${esc(PR_PARES[p])}</th>`).join('')}<th>${esc(t('Estado'))}</th></tr>${filas}`;
 }
 const nf = (v, d) => (v == null || !isFinite(v) ? '—' : Number(v).toLocaleString(I18N.locale, { minimumFractionDigits: d, maximumFractionDigits: d }));
 const hace = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`; };
@@ -2372,17 +2409,20 @@ $('prSave').addEventListener('click', () => {
   if (!prOrden) return;
   const activas = prOrden.filter((x) => prOn.has(x));
   if (!activas.length && radio('prred') !== 'no') { msg($('prMsg'), t('Deja al menos una fuente activa (o elige «No pedirlos»).'), false); return; }
-  const vals = { PRECIOS_RED: radio('prred') || 'tor', PRECIOS_MINUTOS: $('prMin').value.trim() };
+  if (!prParesOn || !prParesOn.size) { msg($('prMsg'), t('Deja al menos un par activo.'), false); return; }
+  const todos = Object.keys(PR_PARES);
+  const vals = { PRECIOS_RED: radio('prred') || 'tor', PRECIOS_MINUTOS: $('prMin').value.trim(),
+    PRECIOS_PARES: todos.every((p) => prParesOn.has(p)) ? '' : todos.filter((p) => prParesOn.has(p)).join(',') };
   if (activas.length) vals.PRECIOS_FUENTES = activas.join(',');
-  save('precios', vals, $('prSave'), $('prMsg')).then((r) => { if (r && r.changed && 'PRECIOS_FUENTES' in r.changed) prAjuste = r.changed.PRECIOS_FUENTES; setTimeout(prNow, 4000); setTimeout(prNow, 20000); });
+  save('precios', vals, $('prSave'), $('prMsg')).then((r) => { if (r && r.changed && 'PRECIOS_FUENTES' in r.changed) prAjuste = r.changed.PRECIOS_FUENTES; if (r && r.changed && 'PRECIOS_PARES' in r.changed) prParesAjuste = r.changed.PRECIOS_PARES; setTimeout(prNow, 4000); setTimeout(prNow, 20000); });
 });
 document.querySelectorAll('input[name="prred"]').forEach((r) => r.addEventListener('change', () => { $('prHelp').textContent = t(PR_HELP[radio('prred')] || ''); }));
 async function prNow() {
   try {
     const j = await (await fetch('api/precios.json', { cache: 'no-store' })).json();
     prUltimo = j;
-    if (!prMeta) { prMeta = j.fuentes.map(({ id, nombre, web, pares }) => ({ id, nombre, web, pares })); }
-    prMeta.forEach((m) => { m.nota = { coingecko: 'Gráficas, variaciones y capitalización', kraken: 'Monero no está en todos los países', bitstamp: 'Bloquea las peticiones por Tor', nonkyc: 'XBT y XMR contra BTC y USDT (como USD)', wagyu: 'Cotización de cambio de 1 XMR (con comisión)', changenow: 'Cotización de cambio de 1 XMR (con comisión)', xbtlive: 'XBT, la moneda de la cadena de Bitcoin Knots (no es BTC)' }[m.id]; });
+    prMeta = j.fuentes.map(({ id, nombre, web, pares, nota }) => ({ id, nombre, web, pares, nota }));
+    if (Array.isArray(j.pares) && j.pares.length) PR_PARES = Object.fromEntries(j.pares.map((p) => [p.id, p.nombre]));
     const red = j.conexion === 'no' ? t('no se piden') : j.conexion === 'internet' ? t('internet (directo)') : 'Tor (127.0.0.1:9050)';
     const princ = Object.entries(j.precios || {}).map(([p, x]) => `${PR_PARES[p]} ${p.endsWith('_btc') ? nf(x.precio, x.precio < 0.0001 ? 8 : 6) : nf(x.precio, x.precio >= 1000 ? 0 : 2)} (${String(x.fuente).split('+').map((f) => (prMeta.find((m) => m.id === f) || { nombre: f }).nombre).join(' + ')})`).join(' · ');
     $('prNow').innerHTML = `<span>${esc(t('Ahora'))}</span><span>${esc(red)}</span><span>${esc(t('Precios'))}</span><span>${esc(princ || '—')}</span>`
