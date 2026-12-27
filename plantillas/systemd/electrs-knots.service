@@ -8,9 +8,10 @@ After=bitcoind-knots.service
 Type=simple
 # El electrs de mempool (Esplora) con BLAKE2b, compilado por install.sh. Bloques por RPC (--jsonrpc-import);
 # --lightmode: no guarda las transacciones, se las pide a Knots (txindex=1), y el índice ocupa mucho menos.
+# -vv: registra por qué altura va el índice («Tx indexing / History indexing is up to height=…»).
 # La contraseña RPC la lee de ${HOME_DIR}/electrs-knots/.cookie (--daemon-dir).
 WorkingDirectory=${HOME_DIR}/electrs-knots
-ExecStart=${HOME_DIR}/electrs-knots/electrs -v --network mainnet --daemon-dir ${HOME_DIR}/electrs-knots --daemon-rpc-addr 127.0.0.1:8342 --jsonrpc-import --lightmode --db-dir ${KNOTS_ELECTRS_DIR} --electrum-rpc-addr 0.0.0.0:50011 --http-addr 127.0.0.1:3011 --monitoring-addr 127.0.0.1:14225
+ExecStart=${HOME_DIR}/electrs-knots/electrs -vv --timestamp --network mainnet --daemon-dir ${HOME_DIR}/electrs-knots --daemon-rpc-addr 127.0.0.1:8342 --jsonrpc-import --lightmode --db-dir ${KNOTS_ELECTRS_DIR} --electrum-rpc-addr 0.0.0.0:50011 --http-addr 127.0.0.1:3011 --monitoring-addr 127.0.0.1:14225
 Restart=on-failure
 RestartSec=30
 LimitNOFILE=65536
