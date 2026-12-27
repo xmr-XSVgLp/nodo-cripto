@@ -3,10 +3,11 @@
 // CoinGecko es la única que da gráficas, variaciones y capitalización (eso lo pide server.js aparte);
 // aquí solo se piden los precios al contado de cada una. Cada fuente devuelve los pares que tenga:
 //   btc_eur, btc_usd, xmr_eur, xmr_usd, xmr_btc (números; el par que no tenga, no aparece).
+//   xbt_eur, xbt_usd: XBT, la moneda de la cadena BLAKE2b de Bitcoin Knots (NO es BTC; solo la da xbt.live).
 // En PRECIOS_FUENTES (nodo.conf) va la lista de las activas, en orden de prioridad: el precio que
 // se muestra en el panel de cada par es el de la primera fuente activa que lo tenga.
 
-const PARES = ['btc_eur', 'btc_usd', 'xmr_eur', 'xmr_usd', 'xmr_btc'];
+const PARES = ['btc_eur', 'btc_usd', 'xmr_eur', 'xmr_usd', 'xmr_btc', 'xbt_eur', 'xbt_usd'];
 
 const num = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : null; };
 function limpiar(o) {
@@ -55,8 +56,9 @@ async function mempool(get) {
 }
 
 async function xbtlive(get) {
+  // Precio de XBT (la cadena BLAKE2b de Knots), no de BTC
   const j = await get('https://xbt.live/api/v1/prices');
-  return limpiar({ btc_eur: j.EUR, btc_usd: j.USD });
+  return limpiar({ xbt_eur: j.EUR, xbt_usd: j.USD });
 }
 
 // coingecko: sin función propia, la rellena server.js con lo que ya pide (gráficas y variaciones)
@@ -66,7 +68,7 @@ const FUENTES = [
   { id: 'bitstamp', nombre: 'Bitstamp', web: 'https://www.bitstamp.net', pares: ['btc_eur', 'btc_usd'], pedir: bitstamp, nota: 'Bloquea las peticiones por Tor' },
   { id: 'coinbase', nombre: 'Coinbase', web: 'https://www.coinbase.com', pares: ['btc_eur', 'btc_usd'], pedir: coinbase },
   { id: 'mempool', nombre: 'mempool.space', web: 'https://mempool.space', pares: ['btc_eur', 'btc_usd'], pedir: mempool },
-  { id: 'xbtlive', nombre: 'xbt.live', web: 'https://xbt.live', pares: ['btc_eur', 'btc_usd'], pedir: xbtlive, nota: 'La que usa el mempool de Knots' },
+  { id: 'xbtlive', nombre: 'xbt.live', web: 'https://xbt.live', pares: ['xbt_eur', 'xbt_usd'], pedir: xbtlive, nota: 'XBT, la moneda de la cadena de Bitcoin Knots (no es BTC)' },
 ];
 const IDS = FUENTES.map((f) => f.id);
 const POR_ID = Object.fromEntries(FUENTES.map((f) => [f.id, f]));

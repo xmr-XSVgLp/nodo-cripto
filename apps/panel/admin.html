@@ -1115,7 +1115,8 @@ I18N.add({
   "Deja al menos una fuente activa (o elige «No pedirlos»).": "Leave at least one source active (or choose «Don't fetch»).",
   "Gráficas, variaciones y capitalización": "Charts, changes and market cap",
   "Monero no está en todos los países": "Monero isn't available in every country",
-  "La que usa el mempool de Knots": "The one the Knots mempool uses",
+  "XBT, la moneda de la cadena de Bitcoin Knots (no es BTC)": "XBT, the coin of the Bitcoin Knots chain (not BTC)",
+  "XBT: la moneda de la cadena de Bitcoin Knots": "XBT: the coin of the Bitcoin Knots chain",
   "Bloquea las peticiones por Tor": "Blocks requests over Tor",
   "desactivada": "off", "esperando…": "waiting…", "hace {t}": "{t} ago", "Subir": "Move up", "Bajar": "Move down",
   "Orden": "Order", "Fuente": "Source", "Próxima vuelta": "Next round", "Por dónde se piden": "How they're fetched",
@@ -2303,7 +2304,7 @@ const PR_HELP = {
   internet: 'Directo por internet: las fuentes ven la IP de tu red y que consultas precios de Bitcoin y Monero.',
   no: 'No se piden: la página Precios queda vacía y el nodo no contacta con ninguna fuente.',
 };
-const PR_PARES = { btc_eur: 'BTC/EUR', btc_usd: 'BTC/USD', xmr_eur: 'XMR/EUR', xmr_usd: 'XMR/USD', xmr_btc: 'XMR/BTC' };
+const PR_PARES = { btc_eur: 'BTC/EUR', btc_usd: 'BTC/USD', xmr_eur: 'XMR/EUR', xmr_usd: 'XMR/USD', xmr_btc: 'XMR/BTC', xbt_eur: 'XBT/EUR', xbt_usd: 'XBT/USD' };
 // prOrden: todas las fuentes (activas primero, por prioridad); prOn: las activas. Se cambian en la tabla y se guardan con «Guardar».
 let prMeta = null, prOrden = null, prOn = new Set(), prAjuste = null, prUltimo = null;
 function prDesdeAjustes(v) {
@@ -2327,7 +2328,7 @@ function prPintar() {
   const filas = prOrden.map((id, i) => {
     const m = prMeta.find((f) => f.id === id); const e = est[id] || {}; const on = prOn.has(id);
     const pr = e.precios || {};
-    const vals = ['btc_eur', 'btc_usd', 'xmr_eur', 'xmr_btc'].map((p) => `<td class="num" title="${PR_PARES[p]}">${m.pares.includes(p) || pr[p] ? fmt(p, pr[p]) : '<span class="st">·</span>'}</td>`).join('');
+    const vals = ['btc_eur', 'btc_usd', 'xmr_eur', 'xmr_btc', 'xbt_eur'].map((p) => `<td class="num" title="${PR_PARES[p]}">${m.pares.includes(p) || pr[p] ? fmt(p, pr[p]) : '<span class="st">·</span>'}</td>`).join('');
     const estado = !on ? `<span class="st">${esc(t('desactivada'))}</span>`
       : e.error ? `<span class="est bad" title="${esc(e.error)}">✗ ${esc(e.error.length > 60 ? `${e.error.slice(0, 60)}…` : e.error)}</span>`
       : e.actualizado ? `<span class="est">✓ ${esc(t('hace {t}', { t: hace(Date.now() - Date.parse(e.actualizado)) }))}</span>`
@@ -2338,7 +2339,7 @@ function prPintar() {
       <td><span class="fn"><a href="${esc(m.web)}" target="_blank" rel="noopener noreferrer">${esc(m.nombre)}</a></span><span class="sub">${esc(m.pares.map((p) => PR_PARES[p]).join(' · '))}${m.nota ? ` — ${esc(t(m.nota))}` : ''}</span></td>
       ${vals}<td>${estado}</td></tr>`;
   }).join('');
-  $('prFuentes').innerHTML = `<tr><th></th><th>${esc(t('Orden'))}</th><th>${esc(t('Fuente'))}</th><th class="num">BTC/EUR</th><th class="num">BTC/USD</th><th class="num">XMR/EUR</th><th class="num">XMR/BTC</th><th>${esc(t('Estado'))}</th></tr>${filas}`;
+  $('prFuentes').innerHTML = `<tr><th></th><th>${esc(t('Orden'))}</th><th>${esc(t('Fuente'))}</th><th class="num">BTC/EUR</th><th class="num">BTC/USD</th><th class="num">XMR/EUR</th><th class="num">XMR/BTC</th><th class="num" title="${esc(t('XBT: la moneda de la cadena de Bitcoin Knots'))}">XBT/EUR</th><th>${esc(t('Estado'))}</th></tr>${filas}`;
 }
 const nf = (v, d) => (v == null || !isFinite(v) ? '—' : Number(v).toLocaleString(I18N.locale, { minimumFractionDigits: d, maximumFractionDigits: d }));
 const hace = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`; };
@@ -2370,7 +2371,7 @@ async function prNow() {
     const j = await (await fetch('api/precios.json', { cache: 'no-store' })).json();
     prUltimo = j;
     if (!prMeta) { prMeta = j.fuentes.map(({ id, nombre, web, pares }) => ({ id, nombre, web, pares })); }
-    prMeta.forEach((m) => { m.nota = { coingecko: 'Gráficas, variaciones y capitalización', kraken: 'Monero no está en todos los países', bitstamp: 'Bloquea las peticiones por Tor', xbtlive: 'La que usa el mempool de Knots' }[m.id]; });
+    prMeta.forEach((m) => { m.nota = { coingecko: 'Gráficas, variaciones y capitalización', kraken: 'Monero no está en todos los países', bitstamp: 'Bloquea las peticiones por Tor', xbtlive: 'XBT, la moneda de la cadena de Bitcoin Knots (no es BTC)' }[m.id]; });
     const red = j.conexion === 'no' ? t('no se piden') : j.conexion === 'internet' ? t('internet (directo)') : 'Tor (127.0.0.1:9050)';
     const princ = Object.entries(j.precios || {}).map(([p, x]) => `${PR_PARES[p]} ${p === 'xmr_btc' ? nf(x.precio, 6) : nf(x.precio, x.precio >= 1000 ? 0 : 2)} (${String(x.fuente).split('+').map((f) => (prMeta.find((m) => m.id === f) || { nombre: f }).nombre).join(' + ')})`).join(' · ');
     $('prNow').innerHTML = `<span>${esc(t('Ahora'))}</span><span>${esc(red)}</span><span>${esc(t('Precios'))}</span><span>${esc(princ || '—')}</span>`

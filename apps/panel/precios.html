@@ -109,7 +109,7 @@ I18N.add({
   'Precio de {fuentes}; pedidos por {via} desde el nodo cada {min} min.': 'Price from {fuentes}; fetched over {via} by the node every {min} min.',
   'Gráficas y variaciones de CoinGecko (las gráficas cada 30 min, últimos 7 días).': 'Charts and changes from CoinGecko (charts every 30 min, last 7 days).',
   'Sin gráficas: CoinGecko está desactivada o no responde.': 'No charts: CoinGecko is turned off or not responding.',
-  'Fuente': 'Source', 'Todos los precios en JSON': 'All prices as JSON',
+  'Fuente': 'Source', 'XBT: la moneda de la cadena de Bitcoin Knots (no es BTC)': 'XBT: the coin of the Bitcoin Knots chain (not BTC)', 'Todos los precios en JSON': 'All prices as JSON',
   'Próxima actualización en {t}.': 'Next update in {t}.',
   'No se pudo contactar con el panel: {err}': 'Could not reach the panel: {err}',
   'precios de hace {t}': 'prices from {t} ago',
@@ -129,6 +129,9 @@ const PAIRS = [
   { key: 'xmr_eur', title: 'XMR / EUR', logo: '<img src="xmr.svg" alt="ɱ">', color: 'var(--xmr)', fmt: (v) => nf(v, 2), unit: '€', full: eur },
   { key: 'xmr_btc', title: 'XMR / BTC', logo: '<img src="xmr.svg" alt="ɱ">', color: 'var(--xmr)', fmt: (v) => nf(v, 8), unit: 'BTC', full: btcAmt,
     sub: (p) => t('{sats} sats por XMR · {xmr} XMR por BTC', { sats: nf(Math.round(p * 1e8), 0), xmr: nf(1 / p, 2) }) },
+  // XBT: la moneda de la cadena BLAKE2b de Bitcoin Knots (no es BTC). Solo sale si alguna fuente activa la da.
+  { key: 'xbt_eur', title: 'XBT / EUR', logo: '<img src="knots.svg" alt="K">', color: 'var(--btc)', fmt: (v) => nf(v, 2), unit: '€', full: eur, opcional: true,
+    sub: () => t('XBT: la moneda de la cadena de Bitcoin Knots (no es BTC)') },
 ];
 let data = null, last = 0, lastJ = null, loadErr = null;
 
@@ -151,21 +154,21 @@ function spark(points, color, full, times) {
 
 function render() {
   if (!data) return;
-  $('cards').innerHTML = PAIRS.map((P) => {
+  $('cards').innerHTML = PAIRS.filter((P) => !P.opcional || data[P.key]).map((P) => {
     const m = data[P.key];
     if (!m) return `<div class="card"><h2><span class="logo" style="background:${P.color}">${P.logo}</span><span class="pair">${P.title}</span></h2><div class="sub">${t('sin datos')}</div></div>`;
     return `<div class="card">
       <h2><span class="logo" style="background:${P.color}">${P.logo}</span><span class="pair">${P.title}</span></h2>
       <div class="price">${P.fmt(m.price)}<small>${P.unit}</small></div>
       <div class="sub">${P.sub ? esc(P.sub(m.price)) : ''}</div>
-      <div class="chg"><span class="badge"><span class="k">24 h</span>${pct(m.change24h)}</span><span class="badge"><span class="k">7 d</span>${pct(m.change7d)}</span></div>
+      ${m.change24h == null && m.change7d == null ? '' : `<div class="chg"><span class="badge"><span class="k">24 h</span>${pct(m.change24h)}</span><span class="badge"><span class="k">7 d</span>${pct(m.change7d)}</span></div>`}
       ${spark(m.sparkline, P.color, P.full, m.sparkTimes)}
       <dl>
-        <dt>${t('Máximo 24 h')}</dt><dd>${esc(P.full(m.high24h))}</dd>
-        <dt>${t('Mínimo 24 h')}</dt><dd>${esc(P.full(m.low24h))}</dd>
+        ${m.high24h != null ? `<dt>${t('Máximo 24 h')}</dt><dd>${esc(P.full(m.high24h))}</dd>
+        <dt>${t('Mínimo 24 h')}</dt><dd>${esc(P.full(m.low24h))}</dd>` : ''}
         ${m.fuente ? `<dt>${t('Fuente')}</dt><dd>${esc(m.fuente)}</dd>` : ''}
-        ${P.unit === '€' ? `<dt>${t('Capitalización')}</dt><dd>${big(m.marketCap)}${m.rank ? ` · ${t('n.º {rank}', { rank: m.rank })}` : ''}</dd><dt>${t('Volumen 24 h')}</dt><dd>${big(m.volume)}</dd>` : ''}
-        ${m.derived ? `<dt>${t('Cálculo')}</dt><dd>XMR/EUR ÷ BTC/EUR</dd>` : `<dt>${t('Máximo histórico')}</dt><dd>${esc(P.full(m.ath))}${m.athDate ? ` <span style="color:var(--dim)">(${new Date(m.athDate).toLocaleDateString(I18N.locale, { month: 'short', year: 'numeric' })})</span>` : ''}</dd>`}
+        ${P.unit === '€' && m.marketCap != null ? `<dt>${t('Capitalización')}</dt><dd>${big(m.marketCap)}${m.rank ? ` · ${t('n.º {rank}', { rank: m.rank })}` : ''}</dd><dt>${t('Volumen 24 h')}</dt><dd>${big(m.volume)}</dd>` : ''}
+        ${m.derived ? `<dt>${t('Cálculo')}</dt><dd>XMR/EUR ÷ BTC/EUR</dd>` : m.ath == null ? '' : `<dt>${t('Máximo histórico')}</dt><dd>${esc(P.full(m.ath))}${m.athDate ? ` <span style="color:var(--dim)">(${new Date(m.athDate).toLocaleDateString(I18N.locale, { month: 'short', year: 'numeric' })})</span>` : ''}</dd>`}
       </dl></div>`;
   }).join('');
   convFrom(lastField);
