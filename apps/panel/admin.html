@@ -1585,7 +1585,7 @@ for (const b of document.querySelectorAll('[data-ttab]')) b.addEventListener('cl
   sincroPedir();
 });
 const SINCRO_COL = { 'Bitcoin Core': 'y', electrs: 'y', 'Bitcoin Knots': 'm', 'electrs Knots': 'm', 'electrs Knots (tx)': 'm', 'electrs Knots (historial)': 'm', Monero: 'r', Ethereum: 'b' };
-let sincroDesde = 0, sincroOcupado = false;
+let sincroDesde = 0, sincroOcupado = false, sincroArranque = null;
 const sincroAncho = 26;
 function sincroLinea(l) {
   const hora = new Date(l.ts).toLocaleTimeString(I18N.locale, { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -1598,8 +1598,11 @@ async function sincroPedir() {
   sincroOcupado = true;
   try {
     const r = await fetch(`api/sincro?desde=${sincroDesde}`, { cache: 'no-store' }).then((x) => x.json());
-    const ls = (r && r.lineas) || [];
     const pre = $('syncLog');
+    // El panel se ha reiniciado (p. ej. al actualizar): su numeración empieza de nuevo, así que se pide todo otra vez
+    if (r && r.arranque && sincroArranque && r.arranque !== sincroArranque) { sincroArranque = r.arranque; sincroDesde = 0; sincroOcupado = false; return sincroPedir(); }
+    if (r && r.arranque) sincroArranque = r.arranque;
+    const ls = (r && r.lineas) || [];
     if (!sincroDesde && !ls.length) pre.textContent = t('(esperando a que avance alguna cadena…)');
     if (ls.length) {
       const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;

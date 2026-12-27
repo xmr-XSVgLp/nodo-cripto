@@ -674,6 +674,7 @@ setInterval(refresh, INTERVAL_MS);
 // alturas, lo mismo que ya da /api/status. Las últimas 500 líneas, en memoria.
 const SINCRO_MAX = 500;
 const sincroLineas = [];
+const SINCRO_ARRANQUE = Date.now();
 let sincroSeq = 0;
 const sincroVisto = {};
 let electrsKnotsIdx = {};   // altura del índice del electrs de Knots mientras indexa (de su registro)
@@ -838,7 +839,8 @@ http.createServer((req, res) => {
   if (url === '/api/sincro') {
     const desde = Number(new URL(req.url, 'http://x').searchParams.get('desde')) || 0;
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    return res.end(JSON.stringify({ lineas: sincroLineas.filter((l) => l.n > desde) }));
+    // arranque: cambia cada vez que se reinicia el panel (la numeración vuelve a empezar)
+    return res.end(JSON.stringify({ arranque: SINCRO_ARRANQUE, lineas: sincroLineas.filter((l) => l.n > desde) }));
   }
   if (url === '/api/status') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
