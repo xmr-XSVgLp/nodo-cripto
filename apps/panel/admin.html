@@ -2337,7 +2337,7 @@ const PR_HELP = {
   internet: 'Directo por internet: las fuentes ven la IP de tu red y que consultas precios de Bitcoin y Monero.',
   no: 'No se piden: la página Precios queda vacía y el nodo no contacta con ninguna fuente.',
 };
-// Nombres de los pares (la lista completa la da /api/prices.json en «pares»)
+// Nombres de los pares (la lista completa la da /api/precios.json en «pares»)
 let PR_PARES = { btc_eur: 'BTC/EUR', btc_usd: 'BTC/USD', xmr_eur: 'XMR/EUR', xmr_usd: 'XMR/USD', xmr_btc: 'XMR/BTC', eth_eur: 'ETH/EUR', eth_usd: 'ETH/USD', eth_btc: 'ETH/BTC', xbt_eur: 'XBT/EUR', xbt_usd: 'XBT/USD', xbt_btc: 'XBT/BTC' };
 // prOrden: todas las fuentes (activas primero, por prioridad); prOn: las activas. Se cambian en la tabla y se guardan con «Guardar».
 // prParesOn: pares activos (casillas de arriba), también se guardan con «Guardar».
@@ -2446,7 +2446,7 @@ $('prSave').addEventListener('click', () => {
 document.querySelectorAll('input[name="prred"]').forEach((r) => r.addEventListener('change', () => { $('prHelp').textContent = t(PR_HELP[radio('prred')] || ''); }));
 async function prNow() {
   try {
-    const j = await (await fetch('api/prices.json', { cache: 'no-store' })).json();
+    const j = await (await fetch('api/precios.json', { cache: 'no-store' })).json();
     prUltimo = j;
     prMeta = j.fuentes.map(({ id, nombre, web, pares, nota }) => ({ id, nombre, web, pares, nota }));
     if (Array.isArray(j.pares) && j.pares.length) PR_PARES = Object.fromEntries(j.pares.map((p) => [p.id, p.nombre]));

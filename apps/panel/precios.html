@@ -648,7 +648,7 @@ function pintarSwap(box, aviso, cargando) {
 }
 
 async function cargarFuentes() {
-  try { pj = await (await fetch('api/prices.json', { cache: 'no-store' })).json(); } catch { return; }
+  try { pj = await (await fetch('api/precios.json', { cache: 'no-store' })).json(); } catch { return; }
   pintarExtremos(); cargarExtremos(); pintarMenus(); pintarDetalle(); cargarHistorial();
 }
 function cambiarVista() {

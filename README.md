@@ -221,7 +221,7 @@ Al terminar, `./install.sh` muestra un resumen con todas las direcciones. Siempr
 | Atomic swaps (eigenwallet, asb) | Electrum `tcp://<IP>:50001` y nodo Monero `http://<IP>:18089` |
 | Desde fuera de casa | las direcciones `.onion` del resumen y del panel |
 | Multicartera (otro LXC) | `http://<IP>:8090/api/nodos.json`, solo desde `CARTERA_IPS` (ver abajo) |
-| Precios en JSON | `http://<IP>:8090/api/prices.json` (todas las fuentes) y `http://<IP>:8090/api/precios/historial?fuente=kraken&par=btc_eur&rango=7d` (historial guardado). Guía para usarlo en otras apps: [PRICES-API.md](apps/panel/PRICES-API.md) |
+| Precios en JSON | `http://<IP>:8090/api/prices.json` (todas las fuentes), `http://<IP>:8090/api/prices/history?source=kraken&pair=btc_eur&range=7d` (historial guardado) y `/api/prices/extremes?range=7d`, con los campos en inglés. Guía para usarla desde otras apps: [apps/panel/PRICES-API.md](apps/panel/PRICES-API.md) |
 
 ### nodos.json (para la multicartera)
 

@@ -653,7 +653,7 @@ async function priceRound() {
 // se reintenta más tarde (1 h, 2 h… hasta 6 h; si la fuente limita las peticiones, 429, a los 15 min). Va dentro
 // de la vuelta de precios, así que no se cruza con ella. De CoinGecko, una sola por vuelta (su límite es bajo y ya
 // se le piden los precios y las gráficas), y ninguna mientras sus precios estén fallando.
-const descargas = { pendientes: [], errores: {} };   // estado para /api/prices.json
+const descargas = { pendientes: [], errores: {} };   // estado para /api/precios.json
 const reintentos = {};
 async function descargarHistorial(max) {
   const dir = admin.precioDir(), q = admin.precioPares();
@@ -736,7 +736,7 @@ function preciosVista() {
   }
   return v;
 }
-// /api/prices.json: todos los precios de todas las fuentes
+// /api/precios.json: todos los precios de todas las fuentes (en inglés, /api/prices.json: ver pricesEn)
 async function preciosJson() {
   const red = admin.precioRed();
   const activas = admin.precioFuentes();
@@ -844,6 +844,65 @@ async function preciosExtremos(q) {
   const j = { rango, desde: new Date(desde).toISOString(), hasta: new Date(hasta).toISOString(), extremos: out };
   extremosCache.set(rango, { at: Date.now(), j });
   return j;
+}
+// ---- La misma API con los nombres en inglés (/api/prices.json, /api/prices/history, /api/prices/extremes) ----
+// Se traduce lo que dan preciosJson, preciosHistorial y preciosExtremos. «schema» es la versión de este formato:
+// sube solo si se quita, renombra o cambia de significado un campo (los nuevos se añaden sin subirlo).
+const RANGO_EN = { '1y': '1a', all: 'todo' }, RANGE_EN = { '1a': '1y', todo: 'all' };
+function qEn(q) {   // source, pair, range → fuente, par, rango
+  const o = new URLSearchParams();
+  if (q.get('source')) o.set('fuente', q.get('source'));
+  if (q.get('pair')) o.set('par', q.get('pair'));
+  if (q.get('range')) o.set('rango', RANGO_EN[q.get('range')] || q.get('range'));
+  return o;
+}
+const isoEn = (x) => x || null;
+const extremoEn = (m) => (m ? { price: m.precio, source: m.fuente } : null);
+function pricesEn(j) {
+  return {
+    generated: j.generado,
+    schema: 1,
+    api: {
+      history: '/api/prices/history?source=<id>&pair=<pair>&range=24h|7d|30d|1y|all',
+      extremes: '/api/prices/extremes?range=24h|7d|30d|1y',
+    },
+    connection: j.conexion === 'no' ? 'off' : j.conexion,     // tor | internet | off
+    interval_seconds: j.cada_segundos,
+    next_update: isoEn(j.proxima),
+    prices: Object.fromEntries(Object.entries(j.precios).map(([par, x]) => [par, {
+      price: x.precio, source: x.fuente, updated: x.actualizado, age_seconds: x.edad_segundos,
+      base: x.base, quote: x.cotiza, ...(x.calculado ? { computed: true } : {}),
+      across_exchanges: x.entre_exchanges ? {
+        sources: x.entre_exchanges.fuentes, max: extremoEn(x.entre_exchanges.max), min: extremoEn(x.entre_exchanges.min),
+        spread_pct: x.entre_exchanges.diferencia_pct,
+      } : null,
+    }])),
+    swaps: j.swaps.map((w) => ({
+      id: w.id, name: w.nombre,
+      sell_xmr: w.vender_xmr ? { btc_per_xmr: w.vender_xmr.btc_por_1_xmr, vs_market_pct: w.vender_xmr.vs_mercado_pct } : null,
+      buy_xmr: w.comprar_xmr ? { xmr_per_btc: w.comprar_xmr.xmr_por_1_btc, btc_cost_per_xmr: w.comprar_xmr.btc_por_xmr,
+        vs_market_pct: w.comprar_xmr.vs_mercado_pct } : null,
+      buy_sell_spread_pct: w.diferencia_compra_venta_pct,
+      updated: w.actualizado, error: w.error,
+    })),
+    pairs: j.pares.map((p) => ({ id: p.id, name: p.nombre, base: p.base, quote: p.cotiza, active: p.activo })),
+    sources: j.fuentes.map((f) => ({
+      id: f.id, name: f.nombre, website: f.web, pairs: f.pares, note: f.nota, ...(f.swap ? { swap: true } : {}),
+      active: f.activa, priority: f.prioridad, interval_minutes: f.cada_minutos, custom_interval: f.minutos_propios,
+      prices: f.precios, updated: f.actualizado, error: f.error, error_at: f.error_hora,
+    })),
+    history: { saved: j.historial.guardados, error: j.historial.error,
+      pending_downloads: j.historial.descargas_pendientes, download_errors: j.historial.errores_descarga },
+  };
+}
+function historyEn(j) {
+  return { range: RANGE_EN[j.rango] || j.rango, from: j.desde, to: j.hasta,
+    series: j.series.map((x) => ({ source: x.fuente, name: x.nombre, pair: x.par, points: x.puntos })) };
+}
+function extremesEn(j) {
+  return { range: RANGE_EN[j.rango] || j.rango, from: j.desde, to: j.hasta,
+    extremes: Object.fromEntries(Object.entries(j.extremos).map(([par, xs]) => [par,
+      xs.map((x) => ({ source: x.fuente, name: x.nombre, max: x.max, min: x.min }))])) };
 }
 // Al cambiar la conexión o las fuentes en Admin → Precios, se piden enseguida
 admin.alCambiarPrecios(() => { chartsAt = 0; cgNextAt = 0; pedidaAt = {}; priceLoop(); });
@@ -1162,28 +1221,25 @@ http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     return res.end(JSON.stringify(preciosVista()));
   }
-  // /api/precios.json es el nombre anterior: se mantiene para quien ya lo use
-  if (['/api/prices.json', '/api/precios.json', '/api/precios'].includes(url)) {
-    preciosJson().then((j) => {
+  // API de precios para otras apps, en inglés (guía en apps/panel/PRICES-API.md): /api/prices.json,
+  // /api/prices/history y /api/prices/extremes. Las de español (/api/precios.json, /api/precios/historial,
+  // /api/precios/extremos) son las que usa el propio panel y siguen igual.
+  const apiPrecios = (fn, en, codigoError) => {
+    fn().then((j) => {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
-      res.end(JSON.stringify(j, null, 2));
-    }, (e) => { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: e.message })); });
-    return;
+      j = en ? en(j) : j;
+      res.end(url.endsWith('.json') || url === '/api/precios' ? JSON.stringify(j, null, 2) : JSON.stringify(j));
+    }, (e) => { res.writeHead(codigoError, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: e.message })); });
+  };
+  const q = () => new URL(req.url, 'http://x').searchParams;
+  if (url === '/api/prices.json') return apiPrecios(preciosJson, pricesEn, 500);
+  if (url === '/api/prices/history') {
+    return apiPrecios(() => (q().get('source') || q().get('pair') ? preciosHistorial(qEn(q())) : Promise.reject(new Error('source or pair required'))), historyEn, 400);
   }
-  if (url === '/api/precios/extremos') {
-    preciosExtremos(new URL(req.url, 'http://x').searchParams).then((j) => {
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
-      res.end(JSON.stringify(j));
-    }, (e) => { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: e.message })); });
-    return;
-  }
-  if (url === '/api/precios/historial') {
-    preciosHistorial(new URL(req.url, 'http://x').searchParams).then((j) => {
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
-      res.end(JSON.stringify(j));
-    }, (e) => { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: e.message })); });
-    return;
-  }
+  if (url === '/api/prices/extremes') return apiPrecios(() => preciosExtremos(qEn(q())), extremesEn, 500);
+  if (url === '/api/precios.json' || url === '/api/precios') return apiPrecios(preciosJson, null, 500);
+  if (url === '/api/precios/extremos') return apiPrecios(() => preciosExtremos(q()), null, 500);
+  if (url === '/api/precios/historial') return apiPrecios(() => preciosHistorial(q()), null, 400);
   if (url === '/precios' || url === '/precios.html') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
     return fs.createReadStream(path.join(__dirname, 'precios.html')).pipe(res);
