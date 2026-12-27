@@ -275,14 +275,27 @@ function run(cmd, args, timeout = 15000) {
 // Se mira el log (journalctl no carga unidades) y, si aún no ha acabado, la lista de unidades cargadas.
 async function jobState() {
   if (!job) return null;
+  // Marcada con error porque el journal no tenía el final, pero el archivo dice que acabó bien: se corrige
+  if (job.done && !job.done.ok && !job.done.revisada) {
+    job.done.revisada = true;
+    try {
+      const f = fs.readFileSync(jobLogFile(job.unit), 'utf8');
+      if (/^nodo-admin: fin 0$/m.test(f)) {
+        job.done = { ok: true, revisada: true, log: f.split('\n').slice(-400).join('\n').replace(/^nodo-admin: fin \d+\n?/m, '').replace(/\x1b\[[0-9;?]*[A-La-ln-z]/g, '').replace(/\r/g, '') };
+      }
+    } catch { /* sin copia */ }
+    saveJob();
+  }
   if (job.done) return { unit: job.unit, steps: job.steps, started: job.started, running: false, finished: true, ...job.done };
   let log = '';
   try { log = await run('journalctl', ['--user', '-u', job.unit, '-o', 'cat', '--no-pager', '-n', '400']); } catch { /* sin log */ }
   // Fuera los mensajes del propio systemd sobre la unidad temporal ("Started …", "Failed to open …/transient/…")
   log = log.split('\n').filter((l) => !l.startsWith(`${job.unit}.service:`) && !/^(Started|Finished|Stopped) nodo-admin-/.test(l) && !/^\S*\[systemd-run\]/.test(l)).join('\n');
-  // Sin salida en el journal (aparte de la línea de fin): la copia en archivo (últimas 400 líneas)
-  if (!log.replace(/^nodo-admin: fin \d+$/m, '').trim()) {
-    try { const f = fs.readFileSync(jobLogFile(job.unit), 'utf8').split('\n').slice(-400).join('\n'); if (f.trim()) log = f; } catch { /* sin copia */ }
+  // La copia en archivo (últimas 400 líneas) manda si el journal no tiene salida o no tiene la línea de fin: el
+  // journal del usuario puede perder líneas o guardarlas tarde (p. ej. cuando la tarea reinicia el propio panel)
+  const finRe = /^nodo-admin: fin \d+$/m;
+  if (!log.replace(finRe, '').trim() || !finRe.test(log)) {
+    try { const f = fs.readFileSync(jobLogFile(job.unit), 'utf8').split('\n').slice(-400).join('\n'); if (f.trim() && (finRe.test(f) || !log.trim())) log = f; } catch { /* sin copia */ }
   }
   // El envoltorio escribe "nodo-admin: fin <código>" al acabar install.sh
   const fin = log.match(/^nodo-admin: fin (\d+)$/m);
