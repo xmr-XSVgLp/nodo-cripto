@@ -904,6 +904,21 @@ function extremesEn(j) {
     extremes: Object.fromEntries(Object.entries(j.extremos).map(([par, xs]) => [par,
       xs.map((x) => ({ source: x.fuente, name: x.nombre, max: x.max, min: x.min }))])) };
 }
+// Herramientas → Alertas de precios (avisa por SimpleX): el precio principal de cada par y los swaps, solo recientes
+require('./alertas-precios').iniciar({
+  aviso: require('./avisos').avisar,
+  precios: () => {
+    const activas = admin.precioFuentes(), swaps = {}, nombres = {};
+    for (const f of FP.FUENTES) {
+      nombres[f.id] = f.nombre;
+      const e = fuentesEstado[f.id];
+      if (f.swap && activas.includes(f.id) && e && e.precios && Date.now() - e.at < PRICE_FRESH_MS(f.id)) {
+        swaps[f.id] = { xmr_btc: e.precios.xmr_btc || null, btc_xmr: e.precios.btc_xmr || null };
+      }
+    }
+    return { pares: preciosPrincipales(), swaps, nombres };
+  },
+});
 // Al cambiar la conexión o las fuentes en Admin → Precios, se piden enseguida
 admin.alCambiarPrecios(() => { chartsAt = 0; cgNextAt = 0; pedidaAt = {}; priceLoop(); });
 priceLoop();

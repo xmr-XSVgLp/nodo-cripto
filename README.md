@@ -307,6 +307,15 @@ En la página **Herramientas** del panel (con la contraseña de admin) puedes vi
 
 **Monero** necesita la dirección principal de la cartera (empieza por 4) y su **clave privada de visualización** (nunca la de gasto). Con ellas se crea una cartera de solo lectura en `monero-wallet-rpc` (del mismo paquete oficial que monerod, servicio `monero-vigilancia`, solo en `127.0.0.1:18086`) contra tu monerod; la clave no se guarda en ningún otro sitio. Ve las entradas (también sin confirmar, y las de sus subdirecciones), pero no las salidas: una cartera de solo lectura no sabe qué se ha gastado, así que muestra lo recibido. «Mirar desde» (la fecha en que creaste la cartera) decide desde qué bloque revisa la cadena la primera vez; vacío, desde hoy. Las carteras están en `~/.local/share/nodo-xmr-vigilancia/`.
 
+### Herramientas: alertas de precios
+
+En **Herramientas → Alertas de precios** (con la contraseña de admin) creas alertas que avisan por SimpleX cuando un precio pasa **por encima** o **por debajo** de un valor:
+
+- **Por par**: el precio principal del par, el mismo de la página Precios, por la prioridad de fuentes de Admin → Precios.
+- **Por swap**: lo que da Wagyu o ChangeNOW, o el mejor de los dos, en un sentido: BTC por 1 XMR, o XMR por 1 BTC.
+
+Se mira cada 30 s con los precios que ya recoge el nodo, sin peticiones nuevas. Después de avisar, la alerta se vuelve a armar cuando el precio se aleja un 0,5 % al otro lado del valor, para no avisar sin parar si baila justo en el límite. Con «Solo una vez», la alerta queda en pausa después de avisar. Se guardan en `~/.config/nodo-cripto/alertas-precios.json`. Los avisos también se apuntan en la página.
+
 ### Herramientas: analizador de carteras
 
 En **Herramientas → Analizador de carteras** (con la contraseña de admin) puedes subir archivos, una carpeta entera o un `.zip` y el panel busca dentro carteras: `wallet.dat` de Bitcoin (Berkeley DB o SQLite), keystore de Ethereum (JSON v3, incluidos los `UTC--…`) y archivos `.keys` de Monero. De cada una dice el tipo y si está **protegida con contraseña** (🔒) o no (🔓). **No se piden ni se prueban contraseñas**: si está cifrada, solo sale el candado.

@@ -82,6 +82,18 @@
   .warnbox { border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); background: color-mix(in srgb, var(--warn) 8%, transparent); color: var(--warn); border-radius: 8px; padding: 8px 12px; font-size: 12.5px; margin-top: 10px; }
   .warnbox a { color: inherit; font-weight: 600; }
   .tool svg { stroke: var(--info); }
+  /* Alertas de precios */
+  .alform { display: grid; grid-template-columns: 110px 1fr 150px 150px auto; gap: 8px; align-items: center; }
+  .alform [hidden], .alform .swapsel[hidden] { display: none; }
+  .alform .swapsel { display: flex; gap: 8px; } .alform .swapsel select { flex: 1; min-width: 0; }
+  .alform input.valor { font-variant-numeric: tabular-nums; }
+  .alopts { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-top: 8px; font-size: 13px; }
+  .alopts input[type="text"] { flex: 1; min-width: 180px; }
+  .alopts .now { color: var(--muted); font-size: 12.5px; } .alopts .now b { color: var(--text); font-variant-numeric: tabular-nums; }
+  .cond { font-size: 12.5px; color: var(--muted); } .cond b { color: var(--text); font-variant-numeric: tabular-nums; }
+  .st { font-size: 12px; } .st.on { color: var(--ok); } .st.hit { color: var(--warn); } .st.off { color: var(--dim); }
+  .act li.encima { border-left-color: var(--ok); } .act li.debajo { border-left-color: var(--warn); }
+  @media (max-width: 760px) { .alform { grid-template-columns: 1fr 1fr; } }
   /* Analizador */
   .drop { border: 1.5px dashed var(--line); border-radius: 10px; padding: 26px 16px; text-align: center; color: var(--muted); transition: border-color .15s, background .15s; }
   .drop.over { border-color: var(--info); background: color-mix(in srgb, var(--info) 7%, transparent); }
@@ -133,6 +145,10 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
         <span><b data-i18n>Vigilar direcciones</b><small data-i18n>Aviso por SimpleX cuando entra o sale dinero</small></span>
       </a>
+      <a class="tool" data-tool="alertas" href="#alertas">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+        <span><b data-i18n>Alertas de precios</b><small data-i18n>Aviso por SimpleX si un precio o un swap pasa de un valor</small></span>
+      </a>
       <a class="tool" data-tool="analizar" href="#analizar">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><circle cx="11" cy="14" r="3"/><path d="M13.2 16.2 15 18"/></svg>
         <span><b data-i18n>Analizador de carteras</b><small data-i18n>Busca carteras en archivos y carpetas</small></span>
@@ -177,6 +193,39 @@
     <section>
       <div style="display:flex;align-items:baseline;gap:10px"><h2 style="flex:1" data-i18n>Movimientos</h2><button id="borrar" data-i18n>Borrar la lista</button></div>
       <ul class="act" id="actividad"></ul>
+    </section>
+    </div>
+
+    <div data-panel="alertas" hidden>
+    <section>
+      <h2 data-i18n>Alertas de precios</h2>
+      <p class="note" data-i18n>Te avisa por SimpleX cuando un precio pasa por encima o por debajo del valor que pongas. Para un par se usa el precio principal de la página Precios; para un swap, lo que da Wagyu o ChangeNOW (o el mejor de los dos) en el sentido que elijas. Se mira cada 30 s con los precios que ya recoge el nodo. Después de avisar, la alerta se vuelve a armar cuando el precio se aleja un 0,5 % al otro lado.</p>
+      <form id="alForm" class="alform">
+        <select id="alTipo" aria-label="Tipo" data-i18n-attr="aria-label"><option value="par" data-i18n>Par</option><option value="swap" data-i18n>Swap</option></select>
+        <select id="alPar" aria-label="Par" data-i18n-attr="aria-label"></select>
+        <div class="swapsel" id="alSwapSel" hidden>
+          <select id="alSwap" aria-label="Swap"></select>
+          <select id="alSentido" aria-label="Sentido" data-i18n-attr="aria-label"><option value="xmr_btc" data-i18n>1 XMR → BTC</option><option value="btc_xmr" data-i18n>1 BTC → XMR</option></select>
+        </div>
+        <select id="alCond" aria-label="Condición" data-i18n-attr="aria-label"><option value="encima" data-i18n>por encima de</option><option value="debajo" data-i18n>por debajo de</option></select>
+        <input id="alValor" class="valor" inputmode="decimal" placeholder="Precio" data-i18n-attr="placeholder" autocomplete="off" required>
+        <button class="primary" id="alBtn" data-i18n>Crear alerta</button>
+      </form>
+      <div class="alopts">
+        <span class="now" id="alAhora"></span>
+        <input type="text" id="alNota" maxlength="60" placeholder="Nota para el aviso (opcional)" data-i18n-attr="placeholder" autocomplete="off">
+        <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="alUnaVez"> <span data-i18n>Solo una vez</span></label>
+      </div>
+      <div class="msg" id="alMsg" style="margin-top:8px"></div>
+      <div id="alAvisosWarn"></div>
+      <table>
+        <thead><tr><th data-i18n>Alerta</th><th class="num" data-i18n>Ahora</th><th data-i18n>Estado</th><th></th></tr></thead>
+        <tbody id="alLista"></tbody>
+      </table>
+    </section>
+    <section>
+      <div style="display:flex;align-items:baseline;gap:10px"><h2 style="flex:1" data-i18n>Avisos enviados</h2><button id="alBorrar" data-i18n>Borrar la lista</button></div>
+      <ul class="act" id="alActividad"></ul>
     </section>
     </div>
 
@@ -260,6 +309,18 @@ I18N.add({
   'Leer el saldo y las direcciones de carteras de Bitcoin y Monero es un paso que aún no está hecho.': 'Reading the balance and addresses of Bitcoin and Monero wallets is a step that is not done yet.',
   'Esta cartera está cifrada; aun así, la dirección de Ethereum va en claro y por eso se puede ver su saldo.': 'This wallet is encrypted; even so, the Ethereum address is in the clear, so its balance can be shown.',
   'Subida fallida: {e}': 'Upload failed: {e}',
+  'Alertas de precios': 'Price alerts', 'Aviso por SimpleX si un precio o un swap pasa de un valor': 'SimpleX alert when a price or a swap crosses a value',
+  'Te avisa por SimpleX cuando un precio pasa por encima o por debajo del valor que pongas. Para un par se usa el precio principal de la página Precios; para un swap, lo que da Wagyu o ChangeNOW (o el mejor de los dos) en el sentido que elijas. Se mira cada 30 s con los precios que ya recoge el nodo. Después de avisar, la alerta se vuelve a armar cuando el precio se aleja un 0,5 % al otro lado.': 'You get a SimpleX alert when a price goes above or below the value you set. For a pair, the main price from the Prices page is used; for a swap, what Wagyu or ChangeNOW (or the best of both) gives in the direction you choose. Checked every 30 s with the prices the node already collects. After alerting, the alert re-arms once the price moves 0.5% back to the other side.',
+  'Tipo': 'Type', 'Par': 'Pair', 'Swap': 'Swap', 'Sentido': 'Direction', 'Condición': 'Condition', '1 XMR → BTC': '1 XMR → BTC', '1 BTC → XMR': '1 BTC → XMR',
+  'por encima de': 'above', 'por debajo de': 'below', 'Precio': 'Price', 'Crear alerta': 'Create alert', 'Nota para el aviso (opcional)': 'Note for the alert (optional)',
+  'Solo una vez': 'Only once', 'Pon un precio mayor que 0.': 'Enter a price greater than 0.', 'Elige el par.': 'Choose the pair.', 'Elige el swap.': 'Choose the swap.', 'Elige el sentido del cambio.': 'Choose the exchange direction.', 'No encuentro esa alerta.': 'Alert not found.', 'Como mucho 100 alertas.': 'At most 100 alerts.', 'Alerta': 'Alert', 'Ahora': 'Now', 'Avisos enviados': 'Alerts sent', 'el mejor de los dos': 'the best of both',
+  'Aún no hay alertas.': 'No alerts yet.', 'Sin avisos todavía.': 'No alerts sent yet.', 'Pausar': 'Pause', 'Activar': 'Resume',
+  'vigilando': 'watching', 'en pausa': 'paused', 'cumplida: espera a que vuelva al otro lado': 'met: waiting for it to go back to the other side',
+  'avisó {t} a {p}': 'alerted {t} at {p}', 'ahora: {v}': 'now: {v}', 'ahora: sin precio reciente': 'now: no recent price',
+  '¿Quitar la alerta {n}?': 'Remove the alert {n}?', 'Alerta creada.': 'Alert created.', 'sin precio reciente': 'no recent price',
+  'No hay pares con precio: mira Admin → Precios.': 'No pairs with a price: check Admin → Prices.', 'No hay swaps activos con precio: mira Admin → Precios.': 'No active swaps with a price: check Admin → Prices.',
+  '¿Borrar la lista de avisos? (Solo la de esta página; los avisos ya enviados se quedan en SimpleX.)': 'Clear the alert list? (Only on this page; alerts already sent stay in SimpleX.)',
+  'Los avisos por SimpleX no están activados o nadie los recibe: las alertas solo se apuntan aquí. Actívalos en <a href="admin#avisos">Admin → Avisos</a>.': 'SimpleX alerts are off or nobody receives them: alerts are only logged here. Turn them on in <a href="admin#avisos">Admin → Alerts</a>.',
 });
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -279,10 +340,14 @@ async function empezar() {
   const s = await api('session');
   if (!s.configured || !s.auth) return verLogin();
   $('loginBox').hidden = true; $('app').hidden = false; $('logout').hidden = false;
-  anaCargado = false; mostrarTool();
+  anaCargado = false; alCargado = false; mostrarTool();
   await cargar();
-  api('avisos').then((a) => { $('avisosWarn').innerHTML = a.conectado && a.contactos.length ? '' : `<div class="warnbox">${t('Los avisos por SimpleX no están activados o nadie los recibe: los movimientos solo se apuntan aquí. Actívalos en <a href="admin#avisos">Admin → Avisos</a>.')}</div>`; }).catch(() => {});
-  if (!timer) timer = setInterval(() => cargar().catch(() => {}), 15000);
+  api('avisos').then((a) => {
+    const ok = a.conectado && a.contactos.length;
+    $('avisosWarn').innerHTML = ok ? '' : `<div class="warnbox">${t('Los avisos por SimpleX no están activados o nadie los recibe: los movimientos solo se apuntan aquí. Actívalos en <a href="admin#avisos">Admin → Avisos</a>.')}</div>`;
+    $('alAvisosWarn').innerHTML = ok ? '' : `<div class="warnbox">${t('Los avisos por SimpleX no están activados o nadie los recibe: las alertas solo se apuntan aquí. Actívalos en <a href="admin#avisos">Admin → Avisos</a>.')}</div>`;
+  }).catch(() => {});
+  if (!timer) timer = setInterval(() => { cargar().catch(() => {}); if (alCargado) cargarAl().catch(() => {}); }, 15000);
 }
 async function cargar() {
   const [d, st] = await Promise.all([api('vigilancia'), fetch('api/status', { cache: 'no-store' }).then((r) => r.json()).catch(() => null)]);
@@ -359,12 +424,89 @@ $('logout').addEventListener('click', async () => { try { await api('logout', {}
 // ---------- cambio de herramienta ----------
 let anaCargado = false;
 function mostrarTool() {
-  const tool = (location.hash.slice(1) === 'analizar') ? 'analizar' : 'vigilar';
+  const h = location.hash.slice(1), tool = ['analizar', 'alertas'].includes(h) ? h : 'vigilar';
   document.querySelectorAll('[data-panel]').forEach((d) => { d.hidden = d.dataset.panel !== tool; });
   document.querySelectorAll('.tool[data-tool]').forEach((a) => a.classList.toggle('on', a.dataset.tool === tool));
   if (tool === 'analizar' && !anaCargado) { anaCargado = true; cargarAna().catch(() => {}); }
+  if (tool === 'alertas' && !alCargado) { alCargado = true; cargarAl().catch((err) => msg($('alMsg'), err.message, false)); }
 }
 window.addEventListener('hashchange', mostrarTool);
+
+// ---------- alertas de precios ----------
+let AL = null, alCargado = false;
+const SWAPNOM = { mejor: 'el mejor de los dos' };
+async function cargarAl() { AL = await api('alertas'); pintarAl(); }
+function alFormOpciones() {
+  if (!AL) return;
+  const par = $('alPar').value, sw = $('alSwap').value;
+  $('alPar').innerHTML = AL.pares.length ? AL.pares.map((p) => `<option value="${esc(p.id)}">${esc(p.nombre)}</option>`).join('') : `<option value="">—</option>`;
+  if (AL.pares.some((p) => p.id === par)) $('alPar').value = par;
+  $('alSwap').innerHTML = (AL.swaps.length ? [...AL.swaps.map((x) => [x.id, x.nombre]), ...(AL.swaps.length > 1 ? [['mejor', t(SWAPNOM.mejor)]] : [])] : [['', '—']])
+    .map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join('');
+  if ([...$('alSwap').options].some((o) => o.value === sw)) $('alSwap').value = sw;
+  alAhora();
+}
+const fmtNum = (v) => Number(v).toLocaleString(I18N.locale, { maximumFractionDigits: v >= 100 ? 2 : v >= 1 ? 4 : 8 });
+// Precio de ahora de lo elegido en el formulario (para saber qué valor poner)
+function alAhora() {
+  if (!AL) return;
+  const swap = $('alTipo').value === 'swap';
+  $('alPar').hidden = swap; $('alSwapSel').hidden = !swap;
+  let v = null, mon = '';
+  if (!swap) { const p = AL.pares.find((x) => x.id === $('alPar').value); if (p) { v = p.ahora; mon = p.moneda; } }
+  else {
+    const s = $('alSentido').value, ids = $('alSwap').value === 'mejor' ? AL.swaps : AL.swaps.filter((x) => x.id === $('alSwap').value);
+    for (const x of ids) { const y = x.ahora && x.ahora[s]; if (y && (v == null || y > v)) v = y; }
+    mon = s === 'xmr_btc' ? 'BTC' : 'XMR';
+  }
+  const vacio = swap ? !AL.swaps.length : !AL.pares.length;
+  $('alAhora').innerHTML = vacio ? esc(t(swap ? 'No hay swaps activos con precio: mira Admin → Precios.' : 'No hay pares con precio: mira Admin → Precios.'))
+    : v != null ? t('ahora: {v}', { v: `<b>${esc(fmtNum(v))} ${esc(mon)}</b>` }) : esc(t('ahora: sin precio reciente'));
+  $('alBtn').disabled = vacio;
+}
+function pintarAl() {
+  if (!AL) return;
+  alFormOpciones();
+  $('alLista').innerHTML = AL.alertas.length ? AL.alertas.map((a) => {
+    const tit = a.tipo === 'swap' && a.swap === 'mejor' ? a.titulo.replace('el mejor swap', t('el mejor de los dos')) : a.titulo;
+    const st = !a.activa ? `<span class="st off">${esc(t('en pausa'))}</span>` : !a.armada ? `<span class="st hit">${esc(t('cumplida: espera a que vuelva al otro lado'))}</span>` : `<span class="st on">${esc(t('vigilando'))}</span>`;
+    const av = a.avisada ? `<div class="sub">${esc(t('avisó {t} a {p}', { t: fecha(a.avisada), p: fmtNum(a.precioAviso) }))}</div>` : '';
+    return `<tr>
+      <td><div class="nm">${a.tipo === 'swap' ? '⇄ ' : ''}${esc(tit)}</div><div class="cond">${esc(t(a.cond === 'encima' ? 'por encima de' : 'por debajo de'))} <b>${esc(a.valorTxt)}</b>${a.unaVez ? ` · ${esc(t('Solo una vez'))}` : ''}${a.nota ? ` · ${esc(a.nota)}` : ''}</div></td>
+      <td class="num">${a.ahoraTxt ? esc(a.ahoraTxt) : `<span class="sub">${esc(t('sin precio reciente'))}</span>`}</td>
+      <td>${st}${av}</td>
+      <td class="acts"><button data-alact="${esc(a.id)}" data-on="${a.activa ? '0' : '1'}">${esc(t(a.activa ? 'Pausar' : 'Activar'))}</button><button data-alquitar="${esc(a.id)}">${esc(t('Quitar'))}</button></td></tr>`;
+  }).join('') : `<tr><td colspan="4" class="empty">${esc(t('Aún no hay alertas.'))}</td></tr>`;
+  $('alActividad').innerHTML = AL.actividad.length ? AL.actividad.map((x) => `<li class="${esc(x.tipo)}"><time>${esc(fecha(x.ts))}</time><div>${simplexHtml(x.texto)}</div></li>`).join('')
+    : `<li><time></time><div style="color:var(--muted)">${esc(t('Sin avisos todavía.'))}</div></li>`;
+  $('alBorrar').hidden = !AL.actividad.length;
+}
+['alTipo', 'alPar', 'alSwap', 'alSentido'].forEach((id) => $(id).addEventListener('change', alAhora));
+$('alForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const b = $('alBtn'); b.disabled = true; $('alMsg').textContent = '…'; $('alMsg').className = 'msg';
+  try {
+    const tipo = $('alTipo').value;
+    const body = { tipo, cond: $('alCond').value, valor: $('alValor').value.trim(), nota: $('alNota').value.trim(), unaVez: $('alUnaVez').checked };
+    if (tipo === 'par') body.par = $('alPar').value; else { body.swap = $('alSwap').value; body.sentido = $('alSentido').value; }
+    AL = await api('alertas/nueva', body); pintarAl();
+    $('alValor').value = ''; $('alNota').value = ''; $('alUnaVez').checked = false;
+    msg($('alMsg'), t('Alerta creada.'), true);
+  } catch (err) { msg($('alMsg'), err.message, false); }
+  finally { b.disabled = false; alAhora(); }
+});
+$('alLista').addEventListener('click', async (e) => {
+  const q = e.target.closest('[data-alquitar]'), p = e.target.closest('[data-alact]');
+  const id = q ? q.dataset.alquitar : p ? p.dataset.alact : null;
+  const a = AL && AL.alertas.find((x) => x.id === id);
+  if (!a) return;
+  try {
+    if (q) { if (!confirm(t('¿Quitar la alerta {n}?', { n: `${a.titulo} ${t(a.cond === 'encima' ? 'por encima de' : 'por debajo de')} ${a.valorTxt}` }))) return; AL = await api('alertas/quitar', { id }); }
+    else AL = await api('alertas/activar', { id, activa: p.dataset.on === '1' });
+    pintarAl();
+  } catch (err) { msg($('alMsg'), err.message, false); }
+});
+$('alBorrar').addEventListener('click', async () => { if (!confirm(t('¿Borrar la lista de avisos? (Solo la de esta página; los avisos ya enviados se quedan en SimpleX.)'))) return; try { AL = await api('alertas/borrar-actividad', {}); pintarAl(); } catch (err) { msg($('alMsg'), err.message, false); } });
 
 // ---------- analizador de carteras ----------
 const gb = (b) => b == null ? '—' : b >= 1e9 ? `${(b / 1e9).toLocaleString(I18N.locale, { maximumFractionDigits: 1 })} GB` : b >= 1e6 ? `${Math.round(b / 1e6)} MB` : b >= 1e3 ? `${Math.round(b / 1e3)} kB` : `${b} B`;

@@ -14,6 +14,7 @@ const { execFile } = require('child_process');
 const eth = require('./eth');
 const avisos = require('./avisos');
 const vigilancia = require('./vigilancia');
+const alertasPrecios = require('./alertas-precios');
 const analizador = require('./analizador');
 const FP = require('./fuentes-precios');
 
@@ -805,6 +806,7 @@ async function handle(req, res, url, services) {
     }
     if (route === 'avisos' || route.startsWith('avisos/')) return await avisos.admin(req, res, route, send, readBody);
     if (route === 'vigilancia' || route.startsWith('vigilancia/')) return await vigilancia.admin(req, res, route, send, readBody);
+    if (route === 'alertas' || route.startsWith('alertas/')) return await alertasPrecios.admin(req, res, route, send, readBody);
     if (route === 'analizar' || route.startsWith('analizar/')) return await analizador.admin(req, res, route, send, readBody);
 
     if (req.method === 'GET' && route === 'job') return send(res, 200, { job: await jobState() });
