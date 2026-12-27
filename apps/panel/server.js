@@ -632,8 +632,44 @@ async function priceRound() {
   }
   // Las que se han desactivado dejan de salir
   for (const id of Object.keys(fuentesEstado)) if (!activas.includes(id)) delete fuentesEstado[id];
+  // Historial previo: unas pocas descargas por vuelta (las que falten de las fuentes y pares activos)
+  try { await descargarHistorial(10); } catch (e) { console.error(`Historial de precios: ${e.message}`); }
   prices.nextAt = Date.now() + PRICE_INTERVAL_MS();
   priceTimer = setTimeout(priceLoop, PRICE_INTERVAL_MS());
+}
+// Historial previo de cada fuente y par activos (una sola vez; ver historial en fuentes-precios.js). Si falla,
+// se reintenta más tarde (1 h, 2 h… hasta 6 h). Va dentro de la vuelta de precios, así que no se cruza con ella.
+const descargas = { pendientes: [], errores: {} };   // estado para /api/precios.json
+const reintentos = {};
+async function descargarHistorial(max) {
+  const dir = admin.precioDir(), q = admin.precioPares();
+  const pendientes = [];
+  for (const id of admin.precioFuentes()) {
+    const f = FP.POR_ID[id];
+    if (!f || !f.historial) continue;
+    for (const par of f.pares) if (q.has(par) && !(await HP.descargado(dir, id, par))) pendientes.push([f, par]);
+  }
+  descargas.pendientes = pendientes.map(([f, par]) => `${f.id}/${par}`);
+  let hechas = 0;
+  for (const [f, par] of pendientes) {
+    const k = `${f.id}/${par}`;
+    if (hechas >= max) break;
+    if (reintentos[k] && Date.now() < reintentos[k].at) continue;
+    hechas++;
+    try {
+      const pts = await f.historial(getJson, par);
+      const n = await HP.mezclar(dir, f.id, par, pts || []);   // null: esa fuente no tiene historial de ese par
+      console.log(`Historial de precios: ${f.nombre} ${FP.NOMBRE_PAR[par]}: ${n} precios descargados`);
+      delete reintentos[k]; delete descargas.errores[k];
+      descargas.pendientes = descargas.pendientes.filter((x) => x !== k);
+    } catch (e) {
+      const n = ((reintentos[k] || {}).n || 0) + 1;
+      reintentos[k] = { n, at: Date.now() + Math.min(n, 6) * 3600e3 };
+      descargas.errores[k] = `${e.message}`.slice(0, 200);
+      console.error(`Historial de precios (${f.nombre} ${FP.NOMBRE_PAR[par]}): ${descargas.errores[k]}`);
+    }
+    await sleep(3000);
+  }
 }
 // Precio principal de cada par: el de la primera fuente activa (por prioridad) que lo tenga reciente
 function preciosPrincipales() {
@@ -709,7 +745,9 @@ async function preciosJson() {
       };
     }),
     // Qué hay en el historial (por fuente, los pares con precios guardados); se lee en /api/precios/historial
-    historial: { guardados: await HP.guardados(admin.precioDir()), error: (HP.ultimoError() || {}).mensaje || null },
+    historial: { guardados: await HP.guardados(admin.precioDir()), error: (HP.ultimoError() || {}).mensaje || null,
+      // descargas del historial previo que faltan («fuente/par») y las que han fallado (se reintentan)
+      descargas_pendientes: descargas.pendientes, errores_descarga: descargas.errores },
   };
 }
 // /api/precios/historial?fuente=kraken&par=btc_eur&rango=7d: precios guardados. Sin fuente, todas las que

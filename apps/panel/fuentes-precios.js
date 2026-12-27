@@ -125,13 +125,68 @@ async function changenow(get) {
   return limpiar({ xmr_btc: j.estimatedAmount });
 }
 
+// ---------- historial (se descarga una vez por fuente y par, para rellenar el historial guardado) ----------
+// Cada función recibe (get, par) y devuelve [[milisegundos, precio], …], o null si esa fuente no tiene
+// historial de ese par. Se piden velas diarias (lo más antiguo que dé cada una) y horarias (lo reciente);
+// de cada vela se usa el cierre.
+const velas = (lista, t, v) => (lista || []).map((x) => [Number(t(x)), num(v(x))]).filter((p) => p[1] != null && p[0] > 0);
+const BASE = { btc: 'XBT', xmr: 'XMR', eth: 'ETH' };
+async function krakenHist(get, par) {   // 720 velas: diarias (≈2 años) y horarias (30 días)
+  const [b, c] = par.split('_');
+  if (!BASE[b] || !['eur', 'usd', 'btc'].includes(c) || b === 'btc' && c === 'btc') return null;
+  const out = [];
+  for (const iv of [1440, 60]) {
+    const j = await get(`https://api.kraken.com/0/public/OHLC?pair=${BASE[b]}${c === 'btc' ? 'XBT' : c.toUpperCase()}&interval=${iv}`);
+    if (j.error && j.error.length && !j.result) throw new Error(String(j.error[0]));
+    const k = Object.keys(j.result || {}).find((x) => x !== 'last');
+    out.push(...velas(k && j.result[k], (x) => x[0] * 1000, (x) => x[4]));
+  }
+  return out;
+}
+async function bitstampHist(get, par) {   // 1000 velas: diarias (≈3 años) y horarias (≈6 semanas)
+  if (!['btc_eur', 'btc_usd', 'eth_eur', 'eth_usd', 'eth_btc'].includes(par)) return null;
+  const out = [];
+  for (const step of [86400, 3600]) {
+    const j = await get(`https://www.bitstamp.net/api/v2/ohlc/${par.replace('_', '')}/?step=${step}&limit=1000`);
+    out.push(...velas(j && j.data && j.data.ohlc, (x) => x.timestamp * 1000, (x) => x.close));
+  }
+  return out;
+}
+async function coinbaseHist(get, par) {   // 300 velas: diarias (≈10 meses) y horarias (≈12 días)
+  if (!['btc_eur', 'btc_usd', 'eth_eur', 'eth_usd', 'eth_btc'].includes(par)) return null;
+  const out = [];
+  for (const g of [86400, 3600]) {
+    const j = await get(`https://api.exchange.coinbase.com/products/${par.replace('_', '-').toUpperCase()}/candles?granularity=${g}`);
+    if (!Array.isArray(j)) throw new Error(String((j && j.message) || 'respuesta inesperada'));
+    out.push(...velas(j, (x) => x[0] * 1000, (x) => x[4]));   // [hora, mín, máx, apertura, cierre, volumen]
+  }
+  return out;
+}
+async function mempoolHist(get, par) {   // todo el historial de BTC de mempool.space
+  if (!['btc_eur', 'btc_usd'].includes(par)) return null;
+  const m = par.slice(4).toUpperCase();
+  const j = await get(`https://mempool.space/api/v1/historical-price?currency=${m}`);
+  return velas(j && j.prices, (x) => x.time * 1000, (x) => x[m]);
+}
+const CG_ID = { btc: 'bitcoin', xmr: 'monero', eth: 'ethereum' };
+async function coingeckoHist(get, par) {   // la API gratuita da como mucho 365 días: diario y, de 90 días, por horas
+  const [b, c] = par.split('_');
+  if (!CG_ID[b] || !['eur', 'btc'].includes(c) || b === 'btc' && c === 'btc') return null;
+  const out = [];
+  for (const dias of [365, 90]) {
+    const j = await get(`https://api.coingecko.com/api/v3/coins/${CG_ID[b]}/market_chart?vs_currency=${c}&days=${dias}`);
+    out.push(...velas(j && j.prices, (x) => x[0], (x) => x[1]));
+  }
+  return out;
+}
+
 // coingecko: sin función propia, la rellena server.js con lo que ya pide (gráficas y variaciones)
 const FUENTES = [
-  { id: 'coingecko', nombre: 'CoinGecko', web: 'https://www.coingecko.com', pares: ['btc_eur', 'xmr_eur', 'xmr_btc', 'eth_eur', 'eth_btc'], nota: 'Gráficas, variaciones y capitalización' },
-  { id: 'kraken', nombre: 'Kraken', web: 'https://www.kraken.com', pares: ['btc_eur', 'btc_usd', 'xmr_eur', 'xmr_usd', 'xmr_btc', 'eth_eur', 'eth_usd', 'eth_btc'], pedir: kraken, nota: 'Monero no está en todos los países' },
-  { id: 'bitstamp', nombre: 'Bitstamp', web: 'https://www.bitstamp.net', pares: ['btc_eur', 'btc_usd', 'eth_eur', 'eth_usd', 'eth_btc'], pedir: bitstamp, nota: 'Bloquea las peticiones por Tor' },
-  { id: 'coinbase', nombre: 'Coinbase', web: 'https://www.coinbase.com', pares: ['btc_eur', 'btc_usd', 'eth_eur', 'eth_usd', 'eth_btc'], pedir: coinbase },
-  { id: 'mempool', nombre: 'mempool.space', web: 'https://mempool.space', pares: ['btc_eur', 'btc_usd'], pedir: mempool },
+  { id: 'coingecko', nombre: 'CoinGecko', web: 'https://www.coingecko.com', pares: ['btc_eur', 'xmr_eur', 'xmr_btc', 'eth_eur', 'eth_btc'], historial: coingeckoHist, nota: 'Gráficas, variaciones y capitalización' },
+  { id: 'kraken', nombre: 'Kraken', web: 'https://www.kraken.com', pares: ['btc_eur', 'btc_usd', 'xmr_eur', 'xmr_usd', 'xmr_btc', 'eth_eur', 'eth_usd', 'eth_btc'], pedir: kraken, historial: krakenHist, nota: 'Monero no está en todos los países' },
+  { id: 'bitstamp', nombre: 'Bitstamp', web: 'https://www.bitstamp.net', pares: ['btc_eur', 'btc_usd', 'eth_eur', 'eth_usd', 'eth_btc'], pedir: bitstamp, historial: bitstampHist, nota: 'Bloquea las peticiones por Tor' },
+  { id: 'coinbase', nombre: 'Coinbase', web: 'https://www.coinbase.com', pares: ['btc_eur', 'btc_usd', 'eth_eur', 'eth_usd', 'eth_btc'], pedir: coinbase, historial: coinbaseHist },
+  { id: 'mempool', nombre: 'mempool.space', web: 'https://mempool.space', pares: ['btc_eur', 'btc_usd'], pedir: mempool, historial: mempoolHist },
   { id: 'nonkyc', nombre: 'NonKYC', web: 'https://nonkyc.io', pares: ['xbt_btc', 'xbt_usd', 'xmr_btc', 'xmr_usd', 'eth_btc', 'eth_usd', 'btc_usd'], pedir: nonkyc, nota: 'XBT, XMR y ETH contra BTC y USDT (como USD)' },
   { id: 'wagyu', nombre: 'Wagyu', web: 'https://wagyu.xyz', pares: ['xmr_btc'], pedir: wagyu, nota: 'Cotización de cambio de 1 XMR (con comisión)' },
   { id: 'changenow', nombre: 'ChangeNOW', web: 'https://changenow.io', pares: ['xmr_btc'], pedir: changenow, nota: 'Cotización de cambio de 1 XMR (con comisión)' },

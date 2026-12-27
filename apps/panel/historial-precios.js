@@ -11,6 +11,13 @@ const PAR = /^[a-z0-9]+_[a-z0-9]+$/;
 const mes = (t) => { const d = new Date(t); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`; };
 
 let error = null;   // último fallo al escribir: { mensaje, at }
+// Lo que escribe en un mismo archivo va en cola (añadir precios y mezclar un historial descargado)
+const colas = new Map();
+function enCola(file, fn) {
+  const p = (colas.get(file) || Promise.resolve()).then(fn, fn);
+  colas.set(file, p.catch(() => {}));
+  return p;
+}
 // Guarda los precios de una vuelta de una fuente: { btc_eur: 81234, … }
 async function guardar(dir, fuente, precios, t = Date.now()) {
   if (!dir || !ID.test(fuente)) return;
@@ -19,7 +26,8 @@ async function guardar(dir, fuente, precios, t = Date.now()) {
     const d = path.join(dir, fuente, par);
     try {
       await fs.promises.mkdir(d, { recursive: true });
-      await fs.promises.appendFile(path.join(d, `${mes(t)}.csv`), `${t},${v}\n`);
+      const file = path.join(d, `${mes(t)}.csv`);
+      await enCola(file, () => fs.promises.appendFile(file, `${t},${v}\n`));
       error = null;
     } catch (e) {
       if (!error) console.error(`Historial de precios (${dir}): ${e.message}`);
@@ -78,4 +86,51 @@ async function leer(dir, fuente, par, desde = 0, hasta = Date.now(), max = 500) 
   return out.map((x) => x.p);
 }
 
-module.exports = { guardar, guardados, leer, ultimoError: () => error };
+// Historial descargado de una fuente (una vez por fuente y par): se mezcla con lo guardado, mes a mes.
+// Un precio guardado no se pisa; los descargados que caen a menos de un minuto de uno guardado se descartan.
+// Al terminar se deja <carpeta>/<fuente>/<par>/.descargado para no volver a pedirlo.
+const MARCA = '.descargado';
+async function descargado(dir, fuente, par) {
+  try { await fs.promises.access(path.join(dir, fuente, par, MARCA)); return true; } catch { return false; }
+}
+async function mezclar(dir, fuente, par, puntos) {
+  if (!ID.test(fuente) || !PAR.test(par)) throw new Error('fuente o par no válidos');
+  const d = path.join(dir, fuente, par);
+  await fs.promises.mkdir(d, { recursive: true });
+  const porMes = new Map();
+  for (const [t, v] of puntos) {
+    if (!(t > 0) || !(v > 0) || t > Date.now()) continue;
+    const m = mes(t);
+    if (!porMes.has(m)) porMes.set(m, []);
+    porMes.get(m).push([Math.round(t), v]);
+  }
+  let n = 0;
+  for (const [m, nuevos] of porMes) {
+    const file = path.join(d, `${m}.csv`);
+    await enCola(file, async () => {
+      let txt = '';
+      try { txt = await fs.promises.readFile(file, 'utf8'); } catch { /* mes nuevo */ }
+      const hay = [];
+      for (const l of txt.split('\n')) { const i = l.indexOf(','); if (i > 0) { const t = +l.slice(0, i), v = +l.slice(i + 1); if (t > 0 && v > 0) hay.push([t, v]); } }
+      hay.sort((a, b) => a[0] - b[0]);
+      const cerca = (t) => {   // ¿hay uno guardado a menos de 1 minuto? (búsqueda binaria)
+        let lo = 0, hi = hay.length - 1;
+        while (lo <= hi) { const mi = (lo + hi) >> 1; if (Math.abs(hay[mi][0] - t) < 60e3) return true; if (hay[mi][0] < t) lo = mi + 1; else hi = mi - 1; }
+        return false;
+      };
+      const vistos = new Set();
+      const add = nuevos.filter(([t]) => !cerca(t) && !vistos.has(t) && vistos.add(t));
+      if (!add.length) return;
+      const todo = hay.concat(add).sort((a, b) => a[0] - b[0]);
+      const tmp = `${file}.tmp`;
+      await fs.promises.writeFile(tmp, todo.map(([t, v]) => `${t},${v}\n`).join(''));
+      await fs.promises.rename(tmp, file);
+      n += add.length;
+    });
+  }
+  await fs.promises.writeFile(path.join(d, MARCA), `${new Date().toISOString()} ${n}\n`);
+  indiceAt = 0;
+  return n;
+}
+
+module.exports = { guardar, guardados, leer, descargado, mezclar, ultimoError: () => error };

@@ -167,6 +167,7 @@ I18N.add({
   'principal': 'main', 'desactivada': 'turned off', 'Principal: {f}': 'Main: {f}', 'calculado': 'calculated',
   'Exchange': 'Exchange', 'Precio': 'Price', 'Dif. con el principal': 'Diff. from main', 'Cambio ({r})': 'Change ({r})', 'Actualizado': 'Updated',
   'Ninguna fuente activa da este par.': 'No active source gives this pair.',
+  'Descargando el historial previo de las fuentes ({n} pendientes): unos pocos en cada vuelta de precios.': 'Downloading the sources\' earlier history ({n} pending): a few on every price round.',
   '24 h': '24 h', '30 días': '30 days', '1 año': '1 year', 'Todo': 'All',
 });
 document.title = t('Precios · nodo');
@@ -377,9 +378,9 @@ function pintarMenus() {
 function grafica(series, full, alto = 150) {
   series = series.filter((s) => s.puntos.length);
   const todos = series.flatMap((s) => s.puntos);
-  if (todos.length < 2) return `<div class="vacio">${esc(t('Aún no hay precios guardados en este rango: se guardan en cada vuelta (cada {min} min).', { min: Math.round(((pj && pj.cada_segundos) || 300) / 60) }))}</div>`;
+  if (!todos.length) return `<div class="vacio">${esc(t('Aún no hay precios guardados en este rango: se guardan en cada vuelta (cada {min} min).', { min: Math.round(((pj && pj.cada_segundos) || 300) / 60) }))}</div>`;
   const W = 600, H = alto;
-  const t0 = Math.min(...todos.map((p) => p[0])), t1 = Math.max(...todos.map((p) => p[0])), ts = t1 - t0 || 1;
+  const t1 = Math.max(...todos.map((p) => p[0])), t0 = Math.min(t1 - 3600e3, ...todos.map((p) => p[0])), ts = t1 - t0;
   const min = Math.min(...todos.map((p) => p[1])), max = Math.max(...todos.map((p) => p[1])), span = max - min || max * 0.001 || 1;
   const X = (tm) => (tm - t0) / ts * W, Y = (v) => H - 4 - (v - min) / span * (H - 8);
   const una = series.length === 1;
@@ -388,7 +389,9 @@ function grafica(series, full, alto = 150) {
     const id = 'g' + Math.random().toString(36).slice(2, 8);
     return (una ? `<defs><linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${s.color}" stop-opacity=".25"/><stop offset="1" stop-color="${s.color}" stop-opacity="0"/></linearGradient></defs>
       <path d="${d}L${X(s.puntos[s.puntos.length - 1][0]).toFixed(1)} ${H}L${X(s.puntos[0][0]).toFixed(1)} ${H}Z" fill="url(#${id})"/>` : '')
-      + `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${una ? 2 : 1.6}" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>`;
+      + `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${una ? 2 : 1.6}" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>`
+      // con un solo precio no hay línea: se marca el punto
+      + (s.puntos.length === 1 ? `<circle cx="${X(s.puntos[0][0]).toFixed(1)}" cy="${Y(s.puntos[0][1]).toFixed(1)}" r="4" fill="${s.color}" vector-effect="non-scaling-stroke"/>` : '');
   }).join('');
   const fecha = (tm) => new Date(tm).toLocaleString(I18N.locale, ts <= 2 * 864e5 ? { weekday: 'short', hour: '2-digit', minute: '2-digit' } : ts <= 400 * 864e5 ? { day: 'numeric', month: 'short' } : { month: 'short', year: 'numeric' });
   const datos = { t0, t1, min, span, H, s: series.map((s) => ({ n: s.nombre, c: s.color, p: s.puntos })) };
@@ -430,7 +433,25 @@ function resumenSerie(puntos, ahora) {
 }
 const hace = (iso) => (iso ? t('hace {t}', { t: ago(Date.now() - Date.parse(iso)) }) : '—');
 const rangosHtml = () => `<div class="rangos">${RANGOS.map(([k, l]) => `<a data-r="${k}" class="${k === rango ? 'on' : ''}">${esc(t(l))}</a>`).join('')}</div>`;
-const serie = (f, p) => ((hist && hist.series) || []).find((s) => s.fuente === f && s.par === p);
+// Serie guardada de una fuente y un par, con el último precio de la fuente al final si es más nuevo
+function serie(f, p) {
+  const s = ((hist && hist.series) || []).find((x) => x.fuente === f && x.par === p);
+  const fu = pj && pj.fuentes.find((x) => x.id === f);
+  const v = fu && fu.precios[p], t = fu && fu.actualizado && Date.parse(fu.actualizado);
+  if (v == null || !t) return s;
+  const pts = s ? s.puntos.slice() : [];
+  if (!pts.length || pts[pts.length - 1][0] < t - 1000) pts.push([t, v]);
+  return { ...(s || { fuente: f, par: p }), puntos: pts };
+}
+// Aviso mientras se descarga el historial previo de las fuentes
+function avisoDescarga(filtro) {
+  const h = (pj && pj.historial) || {};
+  const pend = (h.descargas_pendientes || []).filter(filtro);
+  const errs = Object.entries(h.errores_descarga || {}).filter(([k]) => filtro(k));
+  if (!pend.length) return '';
+  return `<p class="estado" style="margin:-6px 0 14px">⏳ ${esc(t('Descargando el historial previo de las fuentes ({n} pendientes): unos pocos en cada vuelta de precios.', { n: pend.length }))}`
+    + (errs.length ? ` <span class="bad">${esc(errs.map(([k, e]) => `${fuenteNombre(k.split('/')[0])} ${parInfo(k.split('/')[1]).title}: ${e}`).join(' · '))}</span>` : '') + '</p>';
+}
 
 async function cargarHistorial(forzar) {
   if (vista === 'resumen' || !sel) return;
@@ -460,7 +481,7 @@ function pintarDetalle() {
     const estado = !f.activa ? `<span>${esc(t('Desactivada en Admin → Precios: solo se ve lo que se guardó.'))}</span>`
       : f.error ? `<span class="bad">✗ ${esc(f.error)}</span>${f.actualizado ? ` · ${esc(t('último precio bueno {h}', { h: hace(f.actualizado) }))}` : ''}`
       : f.actualizado ? `<span class="up">✓</span> ${esc(t('actualizado {h}', { h: hace(f.actualizado) }))} · ${esc(t('prioridad {n}', { n: f.prioridad }))}` : esc(t('aún sin precios'));
-    box.innerHTML = `${aviso}<div class="cab"><div class="card">
+    box.innerHTML = `${aviso}${avisoDescarga((k) => k.startsWith(`${f.id}/`))}<div class="cab"><div class="card">
         <h2><span class="dot" style="width:12px;height:12px;border-radius:50%;background:${colorFuente(f.id)}"></span><span class="pair" style="font-size:16px">${esc(f.nombre)}</span>
           ${f.web ? `<a href="${esc(f.web)}" target="_blank" rel="noopener noreferrer" style="color:var(--muted);font-size:12.5px;font-weight:400">${esc(f.web.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a>` : ''}</h2>
         ${f.nota ? `<div class="estado">${esc(f.nota)}</div>` : ''}<div class="estado">${estado}</div>
@@ -493,7 +514,7 @@ function pintarDetalle() {
       <td class="num" style="font-family:inherit;color:var(--muted)">${esc(hace(f.actualizado))}</td></tr>`;
   }).join('');
   const conSerie = series.filter((x) => x.s);
-  box.innerHTML = `${aviso}<div class="cab"><div class="card" data-par="${sel}">
+  box.innerHTML = `${aviso}${avisoDescarga((k) => k.endsWith(`/${sel}`))}<div class="cab"><div class="card" data-par="${sel}">
       <h2>${P.logo ? `<span class="logo" style="background:${P.color}">${P.logo}</span>` : ''}<span class="pair" style="font-size:16px">${esc(P.title)}</span></h2>
       <div class="price">${pr ? P.fmt(pr.precio) : '—'}<small>${P.unit}</small></div>
       <div class="sub">${pr ? esc(t('Principal: {f}', { f: String(pr.fuente).split('+').map(fuenteNombre).join(' + ') })) + (pr.calculado ? ' · ' + esc(t('calculado')) : '') : ''}${P.sub && pr ? ' · ' + esc(P.sub(pr.precio)) : ''}</div>
