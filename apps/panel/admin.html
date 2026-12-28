@@ -1216,7 +1216,7 @@ I18N.add({
   'Bitcoin, electrs, mempool, Monero y la web de los exploradores. Tor, I2P y el panel siguen en marcha.': 'Bitcoin, electrs, mempool, Monero and the explorers website. Tor, I2P and the panel keep running.',
   'Reiniciar': 'Restart', 'Parar': 'Stop', 'Arrancar': 'Start',
   'Knots está desactivado: se puede mover o copiar sin que arranque.': 'Knots is disabled: it can be moved or copied without it starting.',
-  'Parar grupo': 'Stop group', 'Arrancar grupo': 'Start group', 'parado desde el panel (sin avisos)': 'stopped from the panel (no alerts)',
+  'Parar grupo': 'Stop group', 'Marcar como parado': 'Mark as stopped', 'Arrancar grupo': 'Start group', 'parado desde el panel (sin avisos)': 'stopped from the panel (no alerts)',
   'Electrum (electrs)': 'Electrum (electrs)', 'Web, red y avisos': 'Website, network and alerts',
   '¿Parar Bitcoin Core? También se paran electrs y mempool, que dependen de él. Puede tardar varios minutos.': 'Stop Bitcoin Core? electrs and mempool, which depend on it, stop too. It can take several minutes.',
   '¿Parar Electrum (electrs)? También se para el backend de mempool, que lo necesita.': 'Stop Electrum (electrs)? The mempool backend, which needs it, stops too.',
@@ -1590,8 +1590,10 @@ function renderServices() {
       estados = list.map((s) => (live[s.id] || {}).active || 'unknown');
     }
     const gbtn = (act, cls, txt) => `<button class="${cls}" data-g="${esc(g.id)}" data-a="${act}" data-gname="${esc(t(g.nombre))}">${esc(t(txt))}</button>`;
-    const acts = g.sinGrupo ? '' : (estados.some(svcOn) ? gbtn('stop', 'danger', 'Parar grupo') : '')
+    let acts = g.sinGrupo ? '' : (estados.some(svcOn) ? gbtn('stop', 'danger', 'Parar grupo') : '')
       + (estados.some((a) => !svcOn(a) && a !== 'unknown' && a !== 'deactivating') ? gbtn('start', 'go', 'Arrancar grupo') : '');
+    // LXC de Ethereum apagado o sin contestar: se puede marcar como parado a propósito (sin avisos)
+    if (g.eth && ETH.error) acts = ((ST.parados || []).includes('reth') ? gbtn('start', 'go', 'Arrancar grupo') : gbtn('stop', 'danger', 'Marcar como parado'));
     html += `<tbody class="grp"><tr class="gh"><th>${esc(t(g.nombre))}</th><td class="acts">${acts}</td></tr>${rows}</tbody>`;
   }
   $('svc').innerHTML = html;

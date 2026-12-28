@@ -639,8 +639,10 @@ async function grupoAccion(services, grupo, action) {
   if (!pl) return null;
   if (pl.g.eth) {
     if (!eth.instalado()) return { unidades: [] };
-    parados.marcar(pl.unidades, stop);
-    await eth.todos(stop);
+    // Con el LXC apagado o sin contestar, «Parar» solo lo marca como parado a propósito (sin avisos)
+    const fuera = !!(eth.snapshot() || {}).error;
+    parados.marcar(pl.unidades, stop, fuera);
+    if (!fuera) await eth.todos(stop);
     return { unidades: pl.unidades };
   }
   const list = stop ? pl.unidades : await enabledOnly(pl.unidades);

@@ -44,12 +44,13 @@ function guardar() {
   } catch { /* sin disco: queda en memoria */ }
 }
 
-function marcar(unidades, parado) {
+// visto: ya se sabe que está parado (p. ej. el LXC de Ethereum apagado: si vuelve en marcha, se quita la marca)
+function marcar(unidades, parado, visto = false) {
   cargar();
   let cambio = false;
   for (const u of unidades) {
-    if (parado && !P[u]) { P[u] = { desde: Date.now(), visto: false }; cambio = true; }
-    else if (parado && P[u]) { P[u].desde = Date.now(); cambio = true; }
+    if (parado && !P[u]) { P[u] = { desde: Date.now(), visto }; cambio = true; }
+    else if (parado && P[u]) { P[u].desde = Date.now(); if (visto) P[u].visto = true; cambio = true; }
     else if (!parado && P[u]) { delete P[u]; cambio = true; }
   }
   if (cambio) guardar();

@@ -1046,7 +1046,8 @@ let webOff = { btc: false, knots: false, xmr: false, eth: false };
 function revisarParados() {
   const estados = {};
   for (const s of Array.isArray(snapshot.services) ? snapshot.services : []) estados[s.id] = s.active;
-  const e = eth.snapshot(), es = e && e.fase === 'instalado' && e.estado && e.estado.services;
+  // Si el LXC no contesta, su último estado es viejo: no sirve para quitar marcas
+  const e = eth.snapshot(), es = e && e.fase === 'instalado' && !e.error && e.estado && e.estado.services;
   if (es) for (const id of ['reth', 'nimbus']) if (es[id] && es[id].active) estados[id] = es[id].active;
   try {
     parados.revisar(estados);

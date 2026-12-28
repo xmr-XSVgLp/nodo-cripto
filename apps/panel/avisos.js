@@ -243,7 +243,10 @@ function cadenas(S) {
   if (e && e.fase === 'instalado') {
     const es = e.estado || null;
     const r = es && es.reth, n = es && es.nimbus;
-    out.push({ clave: 'eth', nombre: 'Ethereum', eth: true, d: r || { error: e.error || 'sin datos del LXC' }, ethErr: e.error, ethTs: e.ts,
+    // Reth y Nimbus parados sin error (a mano, dentro del LXC): parado, no es un fallo
+    const sv = (es && es.services) || {};
+    const apagado = !e.error && ['reth', 'nimbus'].every((id) => sv[id] && sv[id].active === 'inactive');
+    out.push({ clave: 'eth', nombre: 'Ethereum', eth: true, apagado, d: r || { error: e.error || 'sin datos del LXC' }, ethErr: e.error, ethTs: e.ts,
       s: r && sn.eth ? sn.eth('eth', JSON.parse(JSON.stringify(r)), n) : null, h: r && !r.error ? r.block : null, peers: r && !r.error ? r.peers : null, sinBloque: 15 * MIN, servicios: es && es.services });
   }
   return out;
@@ -274,7 +277,7 @@ function problemas(S) {
     }
   }
   for (const c of cadenas(S)) {
-    if (c.eth ? parados.es('reth') || parados.es('nimbus') : c.svc && parados.es(c.svc.id)) continue;
+    if (c.eth ? c.apagado || parados.es('reth') || parados.es('nimbus') : c.svc && parados.es(c.svc.id)) continue;
     if (c.eth) {
       if (!al.eth) continue;
       if (c.ethErr && (!c.ethTs || Date.now() - c.ethTs > 5 * MIN)) { p['eth:lxc'] = { texto: `🔴 *Ethereum*: el panel no llega a su LXC (${String(c.ethErr).slice(0, 120)})`, ok: '✅ *Ethereum*: el panel vuelve a llegar a su LXC', espera: 10 * MIN }; continue; }
@@ -400,6 +403,7 @@ function arranque() {
 const ICO = { ok: '✅', sync: '🔄', espera: '⏳', mal: '🔴' };
 function lineaCadena(c) {
   if (c.eth ? parados.es('reth') || parados.es('nimbus') : c.svc && parados.es(c.svc.id)) return `⏸️ *${c.nombre}*: parado desde el panel`;
+  if (c.apagado) return `⏸️ *${c.nombre}*: parado`;
   if (c.svc && c.svc.active === 'failed') return `🔴 *${c.nombre}*: caído (con error)`;
   if (c.svc && c.svc.active !== 'active') return `⏸️ *${c.nombre}*: ${c.svc.active === 'inactive' ? 'parado' : c.svc.active}`;
   if (c.d && c.d.error) return `🔴 *${c.nombre}*: no contesta`;
