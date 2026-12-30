@@ -1,0 +1,36 @@
+diff --git a/backend/src/tasks/price-updater.ts b/backend/src/tasks/price-updater.ts
+index 34646e3..a296ca2 100644
+--- a/backend/src/tasks/price-updater.ts
++++ b/backend/src/tasks/price-updater.ts
+@@ -8,6 +8,7 @@ import BitflyerApi from './price-feeds/bitflyer-api';
+ import CoinbaseApi from './price-feeds/coinbase-api';
+ import GeminiApi from './price-feeds/gemini-api';
+ import KrakenApi from './price-feeds/kraken-api';
++import PanelApi from './price-feeds/panel-api'; // nodo-cripto
+ import FreeCurrencyApi from './price-feeds/free-currency-api';
+ 
+ export interface PriceFeed {
+@@ -67,11 +68,8 @@ class PriceUpdater {
+     this.latestPrices = this.getEmptyPricesObj();
+     this.latestGoodPrices = this.getEmptyPricesObj();
+ 
+-    this.feeds.push(new BitflyerApi()); // Does not have historical endpoint
+-    this.feeds.push(new KrakenApi());
+-    this.feeds.push(new CoinbaseApi());
+-    this.feeds.push(new BitfinexApi());
+-    this.feeds.push(new GeminiApi());
++    // nodo-cripto: solo los precios del panel del nodo (ningún exchange)
++    this.feeds.push(new PanelApi());
+ 
+     this.currencyConversionFeed = new FreeCurrencyApi();
+     this.setCyclePosition();
+@@ -337,8 +335,7 @@ class PriceUpdater {
+       logger.debug(`Inserted ${insertedCount} MtGox USD weekly price history into db`, logger.tags.mining);
+     }
+ 
+-    // Insert Kraken weekly prices
+-    await new KrakenApi().$insertHistoricalPrice();
++    // nodo-cripto: sin Kraken; el historial sale del panel ($insertMissingRecentPrices)
+ 
+     // Insert missing recent hourly prices
+     await this.$insertMissingRecentPrices('day');

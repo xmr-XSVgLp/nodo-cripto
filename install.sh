@@ -832,6 +832,20 @@ SQL
   ok "mempool compilado"
   BTC_RPC_PASS="$(secreto BTC_RPC_PASS)"; export BTC_RPC_PASS
   local c=0 f=0
+  # Precios de BTC en EUR y USD sacados del panel del nodo (apps/mempool/precios-panel): mempool no conecta con
+  # ningún exchange y los pide por donde diga Admin → Precios (Tor, internet o nada). Se aplica sobre el código
+  # de mempool y solo se recompila el backend cuando cambia.
+  local pp="$REPO/apps/mempool/precios-panel" huella
+  huella="$MEMPOOL_VERSION $(cat "$pp/panel-api.ts" "$pp/price-updater.patch" | sha256sum | cut -d' ' -f1)"
+  if [[ "$(cat "$d/.nodo-precios" 2>/dev/null)" != "$huella" ]]; then
+    info "mempool: precios del panel (se recompila el backend, unos minutos)…"
+    git -C "$d" checkout -q -- backend/src/tasks/price-updater.ts
+    install -m 644 "$pp/panel-api.ts" "$d/backend/src/tasks/price-feeds/panel-api.ts"
+    git -C "$d" apply "$pp/price-updater.patch" || fallo "no se puede aplicar precios-panel/price-updater.patch a mempool $MEMPOOL_VERSION"
+    (cd "$d/backend" && npm run build --silent) || fallo "no se ha podido recompilar el backend de mempool"
+    echo "$huella" > "$d/.nodo-precios"
+    c=1
+  fi
   generar mempool-config.json "$d/backend/mempool-config.json" 600 && c=1 || true
   local w
   for w in serve-frontend.js inicio.html knots-logo.svg; do

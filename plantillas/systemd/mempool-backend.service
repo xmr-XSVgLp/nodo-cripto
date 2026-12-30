@@ -6,6 +6,8 @@ After=bitcoind.service electrs.service
 [Service]
 Type=simple
 WorkingDirectory=${HOME_DIR}/mempool/backend
+# Precios de BTC en EUR/USD: los lee del panel (apps/mempool/precios-panel), no de los exchanges
+Environment=NODO_PANEL_URL=http://127.0.0.1:${PANEL_PORT}
 ExecStart=/usr/bin/node --max-old-space-size=2048 dist/index.js
 Restart=on-failure
 RestartSec=30

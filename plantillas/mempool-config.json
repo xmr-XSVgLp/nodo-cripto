@@ -16,6 +16,7 @@
     "INITIAL_BLOCKS_AMOUNT": 8,
     "MEMPOOL_BLOCKS_AMOUNT": 8,
     "INDEXING_BLOCKS_AMOUNT": 11000,
+    "PRICE_UPDATES_PER_HOUR": 12,
     "BLOCKS_SUMMARIES_INDEXING": false,
     "GOGGLES_INDEXING": false,
     "AUTOMATIC_POOLS_UPDATE": false,
@@ -61,6 +62,6 @@
     "ENABLED": false
   },
   "FIAT_PRICE": {
-    "ENABLED": false
+    "ENABLED": true
   }
 }

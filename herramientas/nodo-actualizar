@@ -79,7 +79,8 @@ pasos_var() { # VARIABLE
     I2PD_VERSION|I2PD_DEB_SHA256|I2P_ACTIVO) echo i2p ;;
     ALLOW_IPS) echo rpcproxy; echo panel ;;
     EXTRA_SANS) echo ssl ;;
-    PANEL_PORT|CARTERA_IPS|HORARIO|HORARIO_*) echo panel ;;
+    PANEL_PORT) echo panel; echo mempool ;;   # el backend de mempool lee los precios del panel
+    CARTERA_IPS|HORARIO|HORARIO_*) echo panel ;;
     BACKUP_*) echo backups ;;
     SIMPLEX_*|INSTALL_AVISOS) echo avisos ;;
     JOBS|PRECIOS_RED|PRECIOS_FUENTES|PRECIOS_MINUTOS|PRECIOS_MINUTOS_FUENTE|PRECIOS_PARES|PRECIOS_DIR) ;;   # los de precios los lee el panel en cada vuelta
