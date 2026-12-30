@@ -232,8 +232,16 @@ if(window.fetch){var f=window.fetch;window.fetch=function(i,n){return f.call(thi
 var W=window.WebSocket;function S(u,p){return p===undefined?new W(fix(u)):new W(fix(u),p)}S.prototype=W.prototype;
 ['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(function(k){S[k]=W[k]});window.WebSocket=S;})();</script>`;
 
+// Knots usa electrs de mempool (Esplora): como en el nginx de mempool, /api/v1/… va al backend y el resto de /api/…
+// (bloques, transacciones y direcciones al estilo Esplora: /api/block/<hash>/txs/0…) va directo a la API REST de
+// electrs (127.0.0.1:3011), sin el /api. El backend de mempool no tiene esas rutas con BACKEND «esplora».
+const KNOTS_ELECTRS_PORT = 3011;
 function knotsApi(req, res) {
   const rest = req.url.slice(KNOTS_PREFIX.length);
+  if (rest.startsWith('/api/') && !rest.startsWith('/api/v1/') && !rest.startsWith('/api/v1?')) {
+    proxy(req, res, rest.slice('/api'.length), KNOTS_ELECTRS_PORT);
+    return true;
+  }
   const target = backendPath(rest);
   if (!target) return false;
   proxy(req, res, target, KNOTS_BACKEND_PORT);
