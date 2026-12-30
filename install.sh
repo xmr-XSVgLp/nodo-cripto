@@ -816,6 +816,7 @@ SQL
   # Ya compilado en esta versión: ni se vuelve a descargar ni se compila
   if [[ "$(cat "$d/.nodo-version" 2>/dev/null)" != "$MEMPOOL_VERSION" || ! -f "$d/backend/dist/index.js" || ! -d "$d/frontend/dist/mempool/browser" ]]; then
     clonar https://github.com/mempool/mempool.git "$d" "$MEMPOOL_VERSION"
+    rm -f "$d/.nodo-precios"   # código recién descargado: hay que volver a aplicar los precios del panel
     info "compilando el backend (incluye la parte en Rust)…"
     # La parte en Rust (rust/gbt) se compila y se copia a backend/rust-gbt antes de instalar el
     # backend: con el npm de Debian (< 9.4.2) "npm ci" busca esa carpeta antes de crearla.
