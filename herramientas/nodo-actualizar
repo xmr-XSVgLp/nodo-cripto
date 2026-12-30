@@ -15,6 +15,10 @@ mkdir -p "$CACHE"
 PASOS=(ssl tor i2p bitcoin knots electrs mempool monero rpcproxy explorador panel backups)
 # Último commit aplicado entero y bien (lo escriben esta herramienta e install.sh sin pasos)
 APLICADO="$CACHE/aplicado"
+# Desde dónde se actualiza (Admin → Actualizaciones, ⚙): {"origen": "github"|"forgejo", "forgejo": "http://…"}.
+# GitHub es el remoto «origin» de siempre; el Forgejo (o Gitea) local, el remoto «forgejo». La dirección solo se
+# guarda en este archivo del nodo, nunca en el repositorio.
+ORIGEN_FILE="$HOME/.config/nodo-cripto/actualizar-origen.json"
 
 # Pasos que tocan los cambios de install.sh, según la función donde cae cada trozo cambiado (la cabecera
 # «@@ … @@ función() {» de git diff). Fuera de una función conocida (cargar_config, utilidades que usan
@@ -142,6 +146,22 @@ pasos_para() { # desde hasta
 info() { echo "$(date '+%T') $*"; }
 g() { git -C "$REPO" "$@"; }
 
+# Remoto del que actualizar (origin o forgejo); deja el remoto forgejo apuntando a la dirección elegida
+remoto_elegido() {
+  local o="" url=""
+  IFS=$'\t' read -r o url < <(python3 -I -c '
+import json, sys
+try: j = json.load(open(sys.argv[1]))
+except Exception: j = {}
+print(j.get("origen", "github"), j.get("forgejo", ""), sep="\t")' "$ORIGEN_FILE" 2>/dev/null) || true
+  if [[ "$o" == forgejo && "$url" =~ ^https?://[A-Za-z0-9.:/_~-]+$ ]]; then
+    if g remote get-url forgejo >/dev/null 2>&1; then g remote set-url forgejo "$url"; else g remote add forgejo "$url"; fi
+    echo forgejo
+  else
+    echo origin
+  fi
+}
+
 escribir() { # error
   local rama local_ remoto upstream cambios="" sucio=0 pend="" sistema=0 pasos=
   rama="$(g rev-parse --abbrev-ref HEAD 2>/dev/null || echo '?')"
@@ -171,10 +191,18 @@ PY
 
 comprobar() {
   [[ -d "$REPO/.git" ]] || { escribir "no es un repositorio de git: $REPO"; echo "ERROR: $REPO no es un repositorio de git" >&2; return 1; }
-  local salida
-  if ! salida="$(GIT_TERMINAL_PROMPT=0 timeout 120 git -C "$REPO" fetch --quiet --prune origin 2>&1)"; then
-    escribir "no se pudo consultar el repositorio: ${salida##*$'\n'}"
-    echo "ERROR: git fetch: $salida" >&2; return 1
+  local salida rem nombre rama
+  rem="$(remoto_elegido)"
+  [[ "$rem" == forgejo ]] && nombre="el Forgejo local" || nombre="GitHub"
+  if ! salida="$(GIT_TERMINAL_PROMPT=0 timeout 120 git -C "$REPO" fetch --quiet --prune "$rem" 2>&1)"; then
+    escribir "no se pudo consultar $nombre: ${salida##*$'\n'}"
+    echo "ERROR: git fetch ($nombre): $salida" >&2; return 1
+  fi
+  # La rama sigue a la del origen elegido (al cambiar de origen, cambia también lo que se compara)
+  rama="$(g symbolic-ref --short -q HEAD || true)"
+  if [[ -n "$rama" ]] && ! g branch -q --set-upstream-to="$rem/$rama" "$rama" 2>/dev/null; then
+    escribir "$nombre no tiene la rama $rama"
+    echo "ERROR: $nombre no tiene la rama $rama" >&2; return 1
   fi
   escribir ""
   local n; n="$(python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["pendientes"]))' "$OUT" 2>/dev/null || echo 0)"

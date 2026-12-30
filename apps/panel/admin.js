@@ -381,6 +381,20 @@ async function netState() {
 
 function readJson(f) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } }
 
+// Desde dónde actualiza nodo-actualizar: GitHub (por defecto) o un Forgejo/Gitea de la red local. Solo en el nodo.
+const ORIGEN_FILE = path.join(HOME, '.config', 'nodo-cripto', 'actualizar-origen.json');
+const URL_GIT = /^https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?(\/[A-Za-z0-9._~-]+)+\/?$/;
+function leerOrigen() {
+  const j = readJson(ORIGEN_FILE) || {};
+  return { origen: j.origen === 'forgejo' ? 'forgejo' : 'github', forgejo: typeof j.forgejo === 'string' ? j.forgejo : '' };
+}
+function guardarOrigen(o) {
+  fs.mkdirSync(path.dirname(ORIGEN_FILE), { recursive: true });
+  const tmp = `${ORIGEN_FILE}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(o), { mode: 0o600 });
+  fs.renameSync(tmp, ORIGEN_FILE);
+}
+
 let helperCache = null;
 async function helperOk() {
   if (helperCache && Date.now() - helperCache.at < 60000) return helperCache.ok;
@@ -740,6 +754,7 @@ async function handle(req, res, url, services) {
         net: await netState(),
         backup: readJson(path.join(CACHE, 'backup.json')),
         updates: readJson(path.join(CACHE, 'actualizaciones.json')),
+        updOrigen: leerOrigen(),
         secrets: { BACKUP_PASS: !!readSecret('BACKUP_PASS'), BACKUP_SMB_PASS: !!readSecret('BACKUP_SMB_PASS') },
         helper: await helperOk(),
         container: await inContainer(),
@@ -936,9 +951,19 @@ async function handle(req, res, url, services) {
 
     // Actualizar nodo-cripto desde su repositorio: comprobar (al momento) o instalar (tarea aparte)
     if (req.method === 'POST' && route === 'update') {
-      const { action } = await readBody(req);
+      const { action, origen, forgejo } = await readBody(req);
       const bin = path.join(BIN, 'nodo-actualizar');
       if (!fs.existsSync(bin)) return send(res, 409, { error: 'Falta nodo-actualizar: ejecuta ./install.sh panel en el nodo.' });
+      // Origen de las actualizaciones (⚙ en Actualizaciones): se guarda y se comprueba enseguida con el nuevo
+      if (action === 'origen') {
+        if (!['github', 'forgejo'].includes(origen)) return send(res, 400, { error: 'Origen no válido.' });
+        const url = String(forgejo || '').trim();
+        if (url && !URL_GIT.test(url)) return send(res, 400, { error: 'La dirección del Forgejo tiene que ser como http://IP:3000/usuario/repositorio (sin usuario ni contraseña).' });
+        if (origen === 'forgejo' && !url) return send(res, 400, { error: 'Pon la dirección del repositorio en tu Forgejo.' });
+        guardarOrigen({ origen, forgejo: url });
+        try { await run(bin, ['comprobar'], 150000); } catch (e) { /* el error queda en el JSON */ }
+        return send(res, 200, { ok: true, updOrigen: leerOrigen(), updates: readJson(path.join(CACHE, 'actualizaciones.json')) });
+      }
       if (action === 'check') {
         try { await run(bin, ['comprobar'], 150000); } catch (e) { /* el error queda en el JSON */ }
         return send(res, 200, { ok: true, updates: readJson(path.join(CACHE, 'actualizaciones.json')) });

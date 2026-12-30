@@ -848,7 +848,10 @@
   <!-- ============ Actualizaciones ============ -->
   <div data-page="actualizar">
     <section>
-      <h2 data-i18n>Actualizaciones de nodo-cripto</h2>
+      <div class="row" style="justify-content:space-between;align-items:center;margin:0">
+        <h2 data-i18n>Actualizaciones de nodo-cripto</h2>
+        <button type="button" class="ico-btn" id="updCfg" title="Desde dónde actualizar" aria-label="Desde dónde actualizar" data-i18n-attr="title,aria-label">⚙</button>
+      </div>
       <p class="note" data-i18n>Los scripts, el panel y las plantillas, desde el repositorio de git del nodo. Se comprueba cada día si hay cambios, pero no se instala nada hasta que pulses «Actualizar ahora». Las versiones de Bitcoin Core, Monero, electrs… solo cambian si el repositorio las cambia. <code>nodo.conf</code> no se toca.</p>
       <div class="grid" id="updInfo"></div>
       <div id="updWarn"></div>
@@ -858,6 +861,20 @@
         <button id="updCheck" data-i18n>Comprobar ahora</button>
         <span class="msg" id="updMsg"></span>
       </div>
+      <dialog id="updDlg" class="dlg" aria-labelledby="udTitle">
+        <div class="dlg-head"><b id="udTitle" data-i18n>Desde dónde actualizar</b><button type="button" class="ico-btn" id="udClose" aria-label="Cerrar" data-i18n-attr="aria-label">✕</button></div>
+        <h3 data-i18n>Origen</h3>
+        <label class="row" style="margin:6px 0 0;gap:8px"><input type="radio" name="udOrigen" value="github" id="udGithub"> <span data-i18n>GitHub (el repositorio público)</span></label>
+        <label class="row" style="margin:6px 0 0;gap:8px"><input type="radio" name="udOrigen" value="forgejo" id="udForgejo"> <span data-i18n>Mi Forgejo local</span></label>
+        <h3 data-i18n>Dirección del repositorio en Forgejo</h3>
+        <input type="text" id="udUrl" placeholder="http://ip-del-forgejo:3000/usuario/nodo-cripto" spellcheck="false" autocomplete="off" style="width:100%">
+        <p class="note" data-i18n>La de «Clonar» por HTTP en Forgejo. El repositorio tiene que ser público (o visible sin iniciar sesión) y tener la rama del nodo, normalmente <code>main</code>. Recuerda subir allí los cambios: el nodo solo ve lo que tenga ese repositorio. La dirección se guarda solo en el nodo.</p>
+        <div class="row" style="margin-top:14px">
+          <button class="primary" id="udSave" data-i18n>Guardar y comprobar</button>
+          <button id="udCancel" data-i18n>Cancelar</button>
+          <span class="msg" id="udMsg"></span>
+        </div>
+      </dialog>
       <p class="note" style="margin-top:12px" data-i18n>Al actualizar se traen los cambios (solo si avanzan sin mezclar) y se aplican con <code>./install.sh</code>, solo en los pasos que tocan los archivos cambiados (todos, si cambia el propio instalador): solo se reinicia lo que cambia. Si cambia el panel, se reinicia (la sesión sigue abierta). El progreso sale abajo, en «Última tarea».</p>
     </section>
   </div>
@@ -1332,6 +1349,10 @@ I18N.add({
   'Actualizaciones': 'Updates', 'Actualizaciones de nodo-cripto': 'nodo-cripto updates',
   'Los scripts, el panel y las plantillas, desde el repositorio de git del nodo. Se comprueba cada día si hay cambios, pero no se instala nada hasta que pulses «Actualizar ahora». Las versiones de Bitcoin Core, Monero, electrs… solo cambian si el repositorio las cambia. <code>nodo.conf</code> no se toca.': 'The scripts, the panel and the templates, from the node\'s git repository. It checks for changes every day, but nothing is installed until you press "Update now". The versions of Bitcoin Core, Monero, electrs… only change if the repository changes them. <code>nodo.conf</code> is not touched.',
   'Actualizar ahora': 'Update now', 'Comprobar ahora': 'Check now',
+  'Desde dónde actualizar': 'Where to update from', 'Origen': 'Source', 'GitHub (el repositorio público)': 'GitHub (the public repository)',
+  'Mi Forgejo local': 'My local Forgejo', 'Dirección del repositorio en Forgejo': 'Repository address in Forgejo',
+  'La de «Clonar» por HTTP en Forgejo. El repositorio tiene que ser público (o visible sin iniciar sesión) y tener la rama del nodo, normalmente <code>main</code>. Recuerda subir allí los cambios: el nodo solo ve lo que tenga ese repositorio. La dirección se guarda solo en el nodo.': 'The HTTP "Clone" address in Forgejo. The repository must be public (or visible without signing in) and have the node\'s branch, usually <code>main</code>. Remember to push your changes there: the node only sees what that repository has. The address is only stored on the node.',
+  'Guardar y comprobar': 'Save and check',
   'Al actualizar se traen los cambios (solo si avanzan sin mezclar) y se aplican con <code>./install.sh</code>, solo en los pasos que tocan los archivos cambiados (todos, si cambia el propio instalador): solo se reinicia lo que cambia. Si cambia el panel, se reinicia (la sesión sigue abierta). El progreso sale abajo, en «Última tarea».': 'Updating fetches the changes (only as a fast-forward, never a merge) and applies them with <code>./install.sh</code>, only in the steps touched by the changed files (all of them if the installer itself changes): only what changes is restarted. If the panel changes, it restarts (your session stays open). Progress is shown below, under "Last task".',
   'Última comprobación': 'Last check', 'todavía ninguna: pulsa «Comprobar ahora»': 'none yet: press "Check now"',
   'Versión instalada': 'Installed version', 'Rama': 'Branch', 'Estado': 'Status', 'Al día': 'Up to date',
@@ -2899,6 +2920,7 @@ function renderUpdates() {
   const a = u.actual;
   $('updInfo').innerHTML =
     `<span class="lbl">${esc(t('Versión instalada'))}</span><span>${a ? `<code>${esc(a.hash)}</code> · ${esc(fdate(a.fecha))} · ${esc(a.asunto)}` : '—'}</span>` +
+    `<span class="lbl">${esc(t('Origen'))}</span><span>${(ST.updOrigen || {}).origen === 'forgejo' ? `${esc(t('Mi Forgejo local'))} · <code>${esc(ST.updOrigen.forgejo)}</code>` : 'GitHub'}</span>` +
     `<span class="lbl">${esc(t('Rama'))}</span><span><code>${esc(u.rama)}</code>${u.origen ? ` ← <code>${esc(u.origen)}</code>` : ''}</span>` +
     `<span class="lbl">${esc(t('Última comprobación'))}</span><span>${esc(fdate(u.comprobado))}${u.error ? ` · <b style="color:var(--bad)">${esc(t('error'))}: ${esc(u.error)}</b>` : ''}</span>` +
     `<span class="lbl">${esc(t('Estado'))}</span><span>${pend.length ? `<b style="color:var(--warn)">${esc(t('{n} cambio(s) nuevo(s)', { n: pend.length }))}</b>` : `<b style="color:var(--ok)">${esc(t('Al día'))}</b>`}</span>` +
@@ -2918,6 +2940,34 @@ $('updCheck').addEventListener('click', async () => {
   try { const r = await api('update', { action: 'check' }); ST.updates = r.updates; renderUpdates(); $('updMsg').textContent = ''; }
   catch (err) { msg($('updMsg'), err.message, false); }
   finally { $('updCheck').disabled = false; }
+});
+// ⚙ Origen de las actualizaciones: GitHub o un Forgejo de la red local
+function udForm() {
+  const forgejo = document.querySelector('input[name="udOrigen"]:checked')?.value === 'forgejo';
+  $('udUrl').disabled = !forgejo;
+}
+$('updCfg').addEventListener('click', () => {
+  const o = (ST && ST.updOrigen) || { origen: 'github', forgejo: '' };
+  $(o.origen === 'forgejo' ? 'udForgejo' : 'udGithub').checked = true;
+  $('udUrl').value = o.forgejo || '';
+  $('udMsg').textContent = '';
+  udForm();
+  $('updDlg').showModal();
+});
+$('updDlg').addEventListener('change', udForm);
+$('udClose').addEventListener('click', () => $('updDlg').close());
+$('udCancel').addEventListener('click', () => $('updDlg').close());
+$('updDlg').addEventListener('click', (e) => { if (e.target === $('updDlg')) $('updDlg').close(); });   // clic fuera
+$('udSave').addEventListener('click', async () => {
+  const origen = document.querySelector('input[name="udOrigen"]:checked')?.value || 'github';
+  $('udSave').disabled = true; msg($('udMsg'), t('comprobando…'), true);
+  try {
+    const r = await api('update', { action: 'origen', origen, forgejo: $('udUrl').value.trim() });
+    ST.updOrigen = r.updOrigen; ST.updates = r.updates; renderUpdates();
+    if (r.updates && r.updates.error) msg($('udMsg'), r.updates.error, false);
+    else $('updDlg').close();
+  } catch (err) { msg($('udMsg'), err.message, false); }
+  finally { $('udSave').disabled = false; }
 });
 $('updGo').addEventListener('click', async () => {
   const n = ((ST.updates || {}).pendientes || []).length;
